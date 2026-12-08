@@ -86,7 +86,7 @@ func (rt *authRoundTripper) send(req *http.Request, token string) (*http.Respons
 	}
 	resp, err := rt.base.RoundTrip(clone)
 	if err == nil {
-		rt.up.noteStatus(resp.StatusCode)
+		noteStatus(req.Context(), resp.StatusCode)
 	}
 	if err == nil && !isEventStream(resp.Header.Get("Content-Type")) {
 		// One JSON-RPC answer; SSE streams (GET, or a streamed POST answer) stay uncapped.

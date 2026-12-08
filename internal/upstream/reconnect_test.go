@@ -1,9 +1,11 @@
 package upstream
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -18,10 +20,11 @@ import (
 // restartable serves a fresh MCP server per generation; a restart drops all
 // session IDs, so the old ones get HTTP 404 as from a restarted upstream.
 type restartable struct {
-	mu     sync.Mutex
-	h      http.Handler
-	calls  atomic.Int32
-	status atomic.Int32
+	mu            sync.Mutex
+	h             http.Handler
+	calls         atomic.Int32
+	status        atomic.Int32
+	restartOnCall atomic.Bool
 }
 
 func (r *restartable) restart() {
@@ -42,10 +45,26 @@ func (r *restartable) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, http.StatusText(code), code)
 		return
 	}
+	if r.restartOnCall.Load() && isToolsCall(req) {
+		r.restartOnCall.Store(false)
+		r.restart()
+	}
 	r.mu.Lock()
 	h := r.h
 	r.mu.Unlock()
 	h.ServeHTTP(w, req)
+}
+
+func isToolsCall(req *http.Request) bool {
+	if req.Method != http.MethodPost {
+		return false
+	}
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
+		return false
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	return bytes.Contains(body, []byte(`"tools/call"`))
 }
 
 func newRestartableUpstream(t *testing.T) (*restartable, *Upstream) {
@@ -75,14 +94,54 @@ func TestCallReconnectsAfterUpstreamRestart(t *testing.T) {
 	}
 }
 
+func TestCallIsNeverSentTwice(t *testing.T) {
+	ctx := context.Background()
+	r, u := newRestartableUpstream(t)
+	if _, err := u.Call(ctx, "ping", nil); err != nil {
+		t.Fatalf("first call: %v", err)
+	}
+	r.restartOnCall.Store(true)
+	_, err := u.Call(ctx, "ping", nil)
+	if err == nil || FailureReason(err) != ReasonClosed {
+		t.Fatalf("a call whose session vanished after the ping must fail as closed, got %v", err)
+	}
+	if r.calls.Load() != 1 {
+		t.Fatalf("the failed call must not be retried, executed %d times", r.calls.Load())
+	}
+	if _, err := u.Call(ctx, "ping", nil); err != nil {
+		t.Fatalf("the next call must reconnect: %v", err)
+	}
+}
+
 func TestCallKeepsSessionOnNonConnectionError(t *testing.T) {
 	ctx := context.Background()
 	_, u := newRestartableUpstream(t)
+	if err := u.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := u.session
 	if _, err := u.Call(ctx, "ping", []byte(`not json`)); err == nil {
 		t.Fatal("bad arguments must fail")
 	}
 	if _, err := u.Call(ctx, "ping", nil); err != nil {
 		t.Fatalf("session must survive a non-connection error: %v", err)
+	}
+	if u.session != before {
+		t.Fatal("a non-connection error must not replace the session")
+	}
+}
+
+func TestClosedUpstreamDoesNotReconnect(t *testing.T) {
+	ctx := context.Background()
+	_, u := newRestartableUpstream(t)
+	if err := u.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.Call(ctx, "ping", nil); !errors.Is(err, ErrClosed) {
+		t.Fatalf("want ErrClosed, got %v", err)
 	}
 }
 
@@ -91,31 +150,25 @@ func TestFailureReasonAuth(t *testing.T) {
 	r, u := newRestartableUpstream(t)
 	r.status.Store(http.StatusUnauthorized)
 	_, err := u.Call(ctx, "ping", nil)
-	if err == nil {
-		t.Fatal("a 401 upstream must fail")
-	}
-	if got := u.FailureReason(err); got != ReasonAuth {
-		t.Fatalf("401: got reason %q, want %q", got, ReasonAuth)
+	if got := FailureReason(err); got != ReasonAuth {
+		t.Fatalf("401: got reason %q (%v), want %q", got, err, ReasonAuth)
 	}
 	r.status.Store(0)
 	if _, err := u.Call(ctx, "ping", nil); err != nil {
 		t.Fatalf("recovered upstream: %v", err)
 	}
-	if got := u.FailureReason(errors.New("boom")); got != ReasonOther {
-		t.Fatalf("auth flag must clear after a good answer, got %q", got)
-	}
 }
 
 func TestFailureReasonCategories(t *testing.T) {
-	u := &Upstream{}
 	cases := map[error]string{
-		fmt.Errorf("x: %w", mcp.ErrConnectionClosed):  ReasonClosed,
-		fmt.Errorf("x: %w", mcp.ErrSessionMissing):    ReasonClosed,
-		fmt.Errorf("x: %w", context.DeadlineExceeded): ReasonTimeout,
-		errors.New("boom"):                            ReasonOther,
+		fmt.Errorf("x: %w", mcp.ErrConnectionClosed):                    ReasonClosed,
+		fmt.Errorf("x: %w", mcp.ErrSessionMissing):                      ReasonClosed,
+		fmt.Errorf("x: %w", context.DeadlineExceeded):                   ReasonTimeout,
+		fmt.Errorf("%w: %w", ErrAuthRejected, context.DeadlineExceeded): ReasonAuth,
+		errors.New("boom"): ReasonOther,
 	}
 	for in, want := range cases {
-		if got := u.FailureReason(in); got != want {
+		if got := FailureReason(in); got != want {
 			t.Errorf("%v: got %q, want %q", in, got, want)
 		}
 	}

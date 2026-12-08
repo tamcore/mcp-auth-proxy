@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os/exec"
 	"sync"
-	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -24,6 +23,9 @@ import (
 
 // ErrUnknownUpstream is returned when a name is not configured.
 var ErrUnknownUpstream = errors.New("upstream: unknown upstream")
+
+// ErrClosed is returned by an Upstream after Close.
+var ErrClosed = errors.New("upstream: closed")
 
 // Upstream is one connected (or lazily connectable) MCP server.
 type Upstream struct {
@@ -36,8 +38,7 @@ type Upstream struct {
 	client  *mcp.Client
 	session *mcp.ClientSession
 	tools   []mcp.Tool
-	// authRejected tracks whether the last HTTP answer was a 401/403.
-	authRejected atomic.Bool
+	closed  bool
 }
 
 // Pool is the set of configured upstreams by name.
@@ -97,29 +98,38 @@ func (p *Pool) Config(name string) (config.UpstreamConfig, error) {
 
 // Connect lazily connects and lists tools. It is idempotent.
 func (u *Upstream) Connect(ctx context.Context) error {
+	_, _, _, err := u.connect(ctx)
+	return err
+}
+
+// connect returns the current session and tools, connecting first if needed;
+// fresh reports that this call opened the session.
+func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools []mcp.Tool, fresh bool, err error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.session != nil {
-		return nil
+	if u.closed {
+		return nil, nil, false, fmt.Errorf("upstream %s: %w", u.cfg.Name, ErrClosed)
 	}
-	transport := u.transport()
+	if u.session != nil {
+		return u.session, u.tools, false, nil
+	}
 	client := mcp.NewClient(version.Implementation(), nil)
-	sess, err := client.Connect(ctx, transport, nil)
+	sess, err = client.Connect(ctx, u.transport(), nil)
 	if err != nil {
-		return fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, err)
+		return nil, nil, false, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, err)
 	}
 	res, err := sess.ListTools(ctx, nil)
 	if err != nil {
 		_ = sess.Close()
-		return fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, err)
+		return nil, nil, false, fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, err)
 	}
-	u.client = client
-	u.session = sess
+	tools = make([]mcp.Tool, 0, len(res.Tools))
 	for _, t := range res.Tools {
-		u.tools = append(u.tools, *t)
+		tools = append(tools, *t)
 	}
-	u.logger.Info("upstream connected", "upstream", u.cfg.Name, "tools", len(res.Tools))
-	return nil
+	u.client, u.session, u.tools = client, sess, tools
+	u.logger.Info("upstream connected", "upstream", u.cfg.Name, "tools", len(tools))
+	return sess, tools, true, nil
 }
 
 func (u *Upstream) transport() mcp.Transport {
@@ -151,31 +161,32 @@ func (u *Upstream) httpClientWithAuth() *http.Client {
 	return &http.Client{Transport: rt}
 }
 
-// Close ends the upstream session (and a stdio child process), if any.
+// Close ends the upstream session (and a stdio child process), if any. A
+// closed Upstream never reconnects.
 func (u *Upstream) Close() error {
 	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.session == nil {
+	u.closed = true
+	sess := u.session
+	u.session, u.client, u.tools = nil, nil, nil
+	u.mu.Unlock()
+	if sess == nil {
 		return nil
 	}
-	err := u.session.Close()
-	u.session, u.client, u.tools = nil, nil, nil
-	return err
+	return sess.Close()
 }
 
 // Tools returns the upstream's tool list, connecting if needed.
 func (u *Upstream) Tools(ctx context.Context) ([]mcp.Tool, error) {
-	if err := u.Connect(ctx); err != nil {
+	_, tools, _, err := u.connect(ctx)
+	if err != nil {
 		return nil, err
 	}
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return append([]mcp.Tool(nil), u.tools...), nil
+	return append([]mcp.Tool(nil), tools...), nil
 }
 
-// Call forwards a tool call with the client's own raw arguments. When the
-// upstream dropped the session (e.g. after a restart, HTTP 404), it reconnects
-// and retries once.
+// Call forwards a tool call with the client's own raw arguments. The call is
+// sent at most once; a reused session is pinged first, so a session the
+// upstream forgot (e.g. after a restart) is replaced before the call.
 func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	params := &mcp.CallToolParams{Name: name}
 	if len(args) > 0 {
@@ -185,59 +196,56 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		}
 		params.Arguments = m
 	}
-	res, err := u.callOnce(ctx, params)
-	if sessionGone(err) {
-		res, err = u.callOnce(ctx, params)
-	}
-	return res, err
-}
-
-func (u *Upstream) callOnce(ctx context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
-	if err := u.Connect(ctx); err != nil {
-		return nil, err
-	}
-	u.mu.Lock()
-	sess := u.session
-	u.mu.Unlock()
-	if sess == nil {
-		return nil, fmt.Errorf("upstream %s: not connected", u.cfg.Name)
+	ctx, status := withCallStatus(ctx)
+	sess, err := u.liveSession(ctx)
+	if err != nil {
+		return nil, status.wrap(err)
 	}
 	res, err := sess.CallTool(ctx, params)
 	if err != nil {
 		if sessionGone(err) {
 			u.drop(sess)
 		}
-		return nil, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, params.Name, err)
+		return nil, status.wrap(fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, err))
 	}
 	return res, nil
+}
+
+// liveSession returns a session that answered a ping, reconnecting once if
+// the reused one did not.
+func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, error) {
+	sess, _, fresh, err := u.connect(ctx)
+	if err != nil || fresh {
+		return sess, err
+	}
+	perr := sess.Ping(ctx, nil)
+	if perr == nil {
+		return sess, nil
+	}
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("upstream %s: ping: %w", u.cfg.Name, perr)
+	}
+	u.logger.Info("upstream session lost, reconnecting", "upstream", u.cfg.Name, "error", perr)
+	u.drop(sess)
+	sess, _, _, err = u.connect(ctx)
+	return sess, err
 }
 
 // drop forgets sess if it is still the current session, so the next call
 // reconnects; a session another caller already replaced stays untouched.
 func (u *Upstream) drop(sess *mcp.ClientSession) {
 	u.mu.Lock()
-	defer u.mu.Unlock()
 	if u.session != sess {
+		u.mu.Unlock()
 		return
 	}
-	_ = sess.Close()
 	u.session, u.client, u.tools = nil, nil, nil
+	u.mu.Unlock()
+	_ = sess.Close()
 }
 
 // Status reports whether the upstream is connected and how many tools it has.
 func (u *Upstream) Status(ctx context.Context) (connected bool, tools int, err error) {
-	u.mu.Lock()
-	connected = u.session != nil
-	tools = len(u.tools)
-	u.mu.Unlock()
-	if !connected {
-		err = u.Connect(ctx)
-		if err == nil {
-			u.mu.Lock()
-			connected = true
-			tools = len(u.tools)
-			u.mu.Unlock()
-		}
-	}
-	return connected, tools, err
+	sess, list, _, err := u.connect(ctx)
+	return sess != nil, len(list), err
 }

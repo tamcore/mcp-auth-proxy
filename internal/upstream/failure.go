@@ -44,24 +44,35 @@ func sessionGone(err error) bool {
 
 type callStatusKey struct{}
 
-// callStatus records the HTTP status of the requests one Call sends; the
+// callStatus records the HTTP status of the last request one Call sent; the
 // SDK issues them with the call's context.
-type callStatus struct{ authRejected atomic.Bool }
+type callStatus struct{ code atomic.Int32 }
 
 func withCallStatus(ctx context.Context) (context.Context, *callStatus) {
 	cs := &callStatus{}
 	return context.WithValue(ctx, callStatusKey{}, cs), cs
 }
 
-func noteStatus(ctx context.Context, code int) {
-	if cs, ok := ctx.Value(callStatusKey{}).(*callStatus); ok {
-		cs.authRejected.Store(code == http.StatusUnauthorized || code == http.StatusForbidden)
+// noteStatus skips DELETE: the SDK's session cleanup must not mask the
+// status of the request that failed.
+func noteStatus(req *http.Request, code int) {
+	if req.Method == http.MethodDelete {
+		return
+	}
+	if cs, ok := req.Context().Value(callStatusKey{}).(*callStatus); ok {
+		cs.code.Store(int32(code))
 	}
 }
 
+// wrap marks err by the last HTTP status: 401/403 as ErrAuthRejected, 404 as
+// a session the upstream no longer knows.
 func (cs *callStatus) wrap(err error) error {
-	if cs.authRejected.Load() {
+	switch cs.code.Load() {
+	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Errorf("%w: %w", ErrAuthRejected, err)
+	case http.StatusNotFound:
+		return fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)
+	default:
+		return err
 	}
-	return err
 }

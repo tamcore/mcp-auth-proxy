@@ -3,6 +3,7 @@ package upstream
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ type restartable struct {
 	calls         atomic.Int32
 	status        atomic.Int32
 	restartOnCall atomic.Bool
+	noPing        atomic.Bool
 }
 
 func (r *restartable) restart() {
@@ -45,7 +47,10 @@ func (r *restartable) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, http.StatusText(code), code)
 		return
 	}
-	if r.restartOnCall.Load() && isToolsCall(req) {
+	if r.noPing.Load() && rejectPing(w, req) {
+		return
+	}
+	if r.restartOnCall.Load() && isMethod(req, "tools/call") {
 		r.restartOnCall.Store(false)
 		r.restart()
 	}
@@ -55,7 +60,7 @@ func (r *restartable) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	h.ServeHTTP(w, req)
 }
 
-func isToolsCall(req *http.Request) bool {
+func isMethod(req *http.Request, method string) bool {
 	if req.Method != http.MethodPost {
 		return false
 	}
@@ -64,7 +69,22 @@ func isToolsCall(req *http.Request) bool {
 		return false
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
-	return bytes.Contains(body, []byte(`"tools/call"`))
+	var msg struct{ Method string }
+	return json.Unmarshal(body, &msg) == nil && msg.Method == method
+}
+
+// rejectPing answers a ping with "method not found", as a server without
+// ping support does.
+func rejectPing(w http.ResponseWriter, req *http.Request) bool {
+	if !isMethod(req, "ping") {
+		return false
+	}
+	var msg struct{ ID json.RawMessage }
+	body, _ := io.ReadAll(req.Body)
+	_ = json.Unmarshal(body, &msg)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"method not found"}}`, msg.ID)
+	return true
 }
 
 func newRestartableUpstream(t *testing.T) (*restartable, *Upstream) {
@@ -108,8 +128,27 @@ func TestCallIsNeverSentTwice(t *testing.T) {
 	if r.calls.Load() != 1 {
 		t.Fatalf("the failed call must not be retried, executed %d times", r.calls.Load())
 	}
+	if sess, _, _ := u.current(); sess != nil {
+		t.Fatal("a session the upstream forgot must be dropped right away")
+	}
 	if _, err := u.Call(ctx, "ping", nil); err != nil {
 		t.Fatalf("the next call must reconnect: %v", err)
+	}
+}
+
+func TestCallKeepsSessionWithoutPingSupport(t *testing.T) {
+	ctx := context.Background()
+	r, u := newRestartableUpstream(t)
+	if err := u.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before, _, _ := u.current()
+	r.noPing.Store(true)
+	if _, err := u.Call(ctx, "ping", nil); err != nil {
+		t.Fatalf("an upstream without ping support must still serve calls: %v", err)
+	}
+	if after, _, _ := u.current(); after != before {
+		t.Fatal("a ping answered with method not found must not replace the session")
 	}
 }
 
@@ -119,14 +158,14 @@ func TestCallKeepsSessionOnNonConnectionError(t *testing.T) {
 	if err := u.Connect(ctx); err != nil {
 		t.Fatal(err)
 	}
-	before := u.session
-	if _, err := u.Call(ctx, "ping", []byte(`not json`)); err == nil {
-		t.Fatal("bad arguments must fail")
+	before, _, _ := u.current()
+	if _, err := u.Call(ctx, "no-such-tool", nil); err == nil {
+		t.Fatal("an unknown tool must fail upstream")
 	}
 	if _, err := u.Call(ctx, "ping", nil); err != nil {
 		t.Fatalf("session must survive a non-connection error: %v", err)
 	}
-	if u.session != before {
+	if after, _, _ := u.current(); after != before {
 		t.Fatal("a non-connection error must not replace the session")
 	}
 }

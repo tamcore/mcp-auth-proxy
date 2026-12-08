@@ -126,11 +126,11 @@ func (p *Proxy) build(ctx context.Context, key *store.Key) (*mcp.Server, bool) {
 }
 
 func (p *Proxy) addUpstreamTools(ctx context.Context, srv *mcp.Server, key *store.Key, name string) error {
-	u, err := p.resolveUpstream(ctx, key, name)
-	if err != nil {
+	var tools []mcp.Tool
+	err := p.useUpstream(ctx, key, name, func(u *upstream.Upstream) (err error) {
+		tools, err = u.Tools(ctx)
 		return err
-	}
-	tools, err := u.Tools(ctx)
+	})
 	if errors.Is(err, upstream.ErrNoToken) {
 		return fmt.Errorf("mcpserver: upstream %s is not linked for this user; link it in the web portal: %w", name, err)
 	}
@@ -148,74 +148,6 @@ func (p *Proxy) addUpstreamTools(ctx context.Context, srv *mcp.Server, key *stor
 		})
 	}
 	return nil
-}
-
-// resolveUpstream finds a named upstream for a key: the key owner's own
-// database upstreams win over same-named global ones, and a global OAuth
-// upstream runs with the key owner's own token.
-func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string) (*upstream.Upstream, error) {
-	if key.UserID == nil {
-		return p.pool.Get(name)
-	}
-	cache, err := p.userCache(ctx, *key.UserID)
-	if err != nil {
-		return nil, err
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if u, ok := cache[name]; ok {
-		return u, nil
-	}
-	u, err := p.pool.Get(name)
-	if err != nil || !u.OAuth() {
-		return u, err
-	}
-	owned := u.WithOwner(*key.UserID)
-	cache[name] = owned
-	return owned, nil
-}
-
-// ForgetUser drops the user's cached upstreams and per-key servers after
-// they changed their own upstreams; the next request reads them anew.
-func (p *Proxy) ForgetUser(userID string) {
-	p.mu.Lock()
-	dropped := p.userUps[userID]
-	delete(p.userUps, userID)
-	for id, c := range p.servers {
-		if c.userID == userID {
-			delete(p.servers, id)
-		}
-	}
-	p.mu.Unlock()
-	for _, u := range dropped {
-		_ = u.Close()
-	}
-}
-
-// userCache returns the user's upstream cache, seeded with their database
-// upstreams on first use.
-func (p *Proxy) userCache(ctx context.Context, userID string) (map[string]*upstream.Upstream, error) {
-	p.mu.Lock()
-	cache, ok := p.userUps[userID]
-	p.mu.Unlock()
-	if ok {
-		return cache, nil
-	}
-	ups, err := p.store.RunnableUserUpstreams(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	cache = map[string]*upstream.Upstream{}
-	for _, row := range ups {
-		cache[row.Name] = upstream.NewFromConfig(row.Config(), p.store, p.userClient, p.logger)
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if existing, ok := p.userUps[userID]; ok {
-		return existing, nil
-	}
-	p.userUps[userID] = cache
-	return cache, nil
 }
 
 // audit records one proxied call for the portal audit log.
@@ -261,15 +193,18 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 	if blocked := p.gateBlocked(ctx, key, who, upstreamName, toolName); blocked != nil {
 		return blocked, nil
 	}
-	u, err := p.resolveUpstream(ctx, key, upstreamName)
-	if err != nil {
+	start := time.Now()
+	var res *mcp.CallToolResult
+	err := p.useUpstream(ctx, key, upstreamName, func(u *upstream.Upstream) (err error) {
+		res, err = u.Call(ctx, toolName, args)
+		return err
+	})
+	took := time.Since(start)
+	if errors.Is(err, errNotConfigured) {
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, 0)
 		msg := fmt.Sprintf("Tool %q failed: upstream %q is not configured.", fullName, upstreamName)
 		return errorResult(msg), nil
 	}
-	start := time.Now()
-	res, err := u.Call(ctx, toolName, args)
-	took := time.Since(start)
 	if err != nil {
 		// Sanitized: name the upstream, tool, and a fixed reason, never headers, URLs, or payloads.
 		p.logger.Error("upstream call failed", "upstream", upstreamName, "tool", toolName, "error", err)

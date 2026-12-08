@@ -64,15 +64,18 @@ func noteStatus(req *http.Request, code int) {
 	}
 }
 
-// wrap marks err by the last HTTP status: 401/403 as ErrAuthRejected, 404 as
-// a session the upstream no longer knows.
+// wrap marks err as ErrAuthRejected when the last HTTP status was 401/403.
 func (cs *callStatus) wrap(err error) error {
 	switch cs.code.Load() {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Errorf("%w: %w", ErrAuthRejected, err)
-	case http.StatusNotFound:
-		return fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)
 	default:
 		return err
 	}
+}
+
+// lost reports a 404 that is not a per-request "method not found", i.e. the
+// upstream no longer knows the session.
+func (cs *callStatus) lost(err error) bool {
+	return cs.code.Load() == http.StatusNotFound && !methodNotFound(err)
 }

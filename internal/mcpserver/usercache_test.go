@@ -8,6 +8,7 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/egress"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 const (
@@ -15,23 +16,33 @@ const (
 	mineName = "mine"
 )
 
-func TestForgetUserDropsADeletedOwnUpstream(t *testing.T) {
+const ownUpstreamID = "us_1"
+
+// seedOwnUpstream stores a user with one own upstream and returns a key on it.
+func seedOwnUpstream(t *testing.T, p *Proxy) *store.Key {
+	t.Helper()
 	ctx := context.Background()
-	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
 	now := time.Now().UTC()
 	if err := p.store.CreateUser(ctx, &store.User{ID: ownerID, Username: "own", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	own := &store.UserUpstream{ID: "us_1", UserID: ownerID, Name: mineName, URL: echoUpstream(t).URL, CreatedAt: now}
+	own := &store.UserUpstream{ID: ownUpstreamID, UserID: ownerID, Name: mineName,
+		URL: echoUpstream(t).URL, CreatedAt: now}
 	if err := p.store.CreateUserUpstream(ctx, own); err != nil {
 		t.Fatal(err)
 	}
 	owner := ownerID
-	key := &store.Key{ID: "k_a", UserID: &owner, Upstreams: []string{mineName}}
+	return &store.Key{ID: "k_a", UserID: &owner, Upstreams: []string{mineName}}
+}
+
+func TestForgetUserDropsADeletedOwnUpstream(t *testing.T) {
+	ctx := context.Background()
+	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
+	key := seedOwnUpstream(t, p)
 	if _, err := p.resolveUpstream(ctx, key, mineName); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.store.DeleteUserUpstream(ctx, ownerID, "us_1"); err != nil {
+	if err := p.store.DeleteUserUpstream(ctx, ownerID, ownUpstreamID); err != nil {
 		t.Fatal(err)
 	}
 	p.ForgetUser(ownerID)
@@ -59,5 +70,23 @@ func TestOwnUpstreamsDialThroughTheEgressGuard(t *testing.T) {
 	}
 	if _, err := u.Tools(ctx); err == nil || !strings.Contains(err.Error(), "egress") {
 		t.Fatalf("own upstream on loopback must be refused by the guard, got %v", err)
+	}
+}
+
+func TestUseUpstreamResolvesAgainAfterForgetUser(t *testing.T) {
+	ctx := context.Background()
+	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
+	key := seedOwnUpstream(t, p)
+	var seen []*upstream.Upstream
+	err := p.useUpstream(ctx, key, mineName, func(u *upstream.Upstream) error {
+		seen = append(seen, u)
+		if len(seen) == 1 {
+			p.ForgetUser(ownerID)
+		}
+		_, err := u.Tools(ctx)
+		return err
+	})
+	if err != nil || len(seen) != 2 || seen[0] == seen[1] {
+		t.Fatalf("an evicted upstream must be resolved anew once: err=%v attempts=%d", err, len(seen))
 	}
 }

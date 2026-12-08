@@ -37,8 +37,11 @@ type Upstream struct {
 	session *mcp.ClientSession
 	tools   []mcp.Tool
 	closed  bool
-	// dialing admits one connect at a time; waiters give up with their context.
-	dialing chan struct{}
+	// dialing admits one connect at a time; waiters give up with their
+	// context or when done closes (Close), which also cancels the dial.
+	dialing    chan struct{}
+	done       chan struct{}
+	cancelDial context.CancelFunc
 }
 
 // Pool is the set of configured upstreams by name.

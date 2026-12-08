@@ -23,28 +23,36 @@ func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools 
 	if sess, tools, err := u.current(); sess != nil || err != nil {
 		return sess, tools, false, err
 	}
-	dialing := u.dialSlot()
-	select {
-	case dialing <- struct{}{}:
-	case <-ctx.Done():
-		return nil, nil, false, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, ctx.Err())
-	}
-	defer func() { <-dialing }()
-	if sess, tools, err := u.current(); sess != nil || err != nil {
-		return sess, tools, false, err
-	}
-	client, sess, tools, err := u.dial(ctx)
+	release, err := u.acquireDial(ctx)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	u.mu.Lock()
-	if u.closed {
-		u.mu.Unlock()
-		_ = sess.Close()
-		return nil, nil, false, fmt.Errorf("upstream %s: %w", u.cfg.Name, ErrClosed)
+	defer release()
+	if sess, tools, err := u.current(); sess != nil || err != nil {
+		return sess, tools, false, err
 	}
-	u.client, u.session, u.tools = client, sess, tools
+	dctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	u.mu.Lock()
+	u.cancelDial = cancel
 	u.mu.Unlock()
+	client, sess, tools, err := u.dial(dctx)
+	u.mu.Lock()
+	u.cancelDial = nil
+	closed := u.closed
+	if err == nil && !closed {
+		u.client, u.session, u.tools = client, sess, tools
+	}
+	u.mu.Unlock()
+	switch {
+	case closed:
+		if sess != nil {
+			_ = sess.Close()
+		}
+		return nil, nil, false, fmt.Errorf("upstream %s: %w", u.cfg.Name, ErrClosed)
+	case err != nil:
+		return nil, nil, false, err
+	}
 	u.logger.Info("upstream connected", "upstream", u.cfg.Name, "tools", len(tools))
 	return sess, tools, true, nil
 }
@@ -58,13 +66,27 @@ func (u *Upstream) current() (*mcp.ClientSession, []mcp.Tool, error) {
 	return u.session, u.tools, nil
 }
 
-func (u *Upstream) dialSlot() chan struct{} {
+// acquireDial takes the single dial slot; it gives up when ctx ends or the
+// upstream closes.
+func (u *Upstream) acquireDial(ctx context.Context) (release func(), err error) {
 	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.dialing == nil {
-		u.dialing = make(chan struct{}, 1)
+	dialing, done := u.slotsLocked()
+	u.mu.Unlock()
+	select {
+	case dialing <- struct{}{}:
+		return func() { <-dialing }, nil
+	case <-done:
+		return nil, fmt.Errorf("upstream %s: %w", u.cfg.Name, ErrClosed)
+	case <-ctx.Done():
+		return nil, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, ctx.Err())
 	}
-	return u.dialing
+}
+
+func (u *Upstream) slotsLocked() (dialing, done chan struct{}) {
+	if u.dialing == nil {
+		u.dialing, u.done = make(chan struct{}, 1), make(chan struct{})
+	}
+	return u.dialing, u.done
 }
 
 func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, []mcp.Tool, error) {
@@ -89,10 +111,17 @@ func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, [
 // closed Upstream never reconnects.
 func (u *Upstream) Close() error {
 	u.mu.Lock()
-	u.closed = true
-	sess := u.session
+	if !u.closed {
+		u.closed = true
+		_, done := u.slotsLocked()
+		close(done)
+	}
+	cancel, sess := u.cancelDial, u.session
 	u.session, u.client, u.tools = nil, nil, nil
 	u.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if sess == nil {
 		return nil
 	}
@@ -127,14 +156,18 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		}
 		params.Arguments = m
 	}
-	ctx, status := withCallStatus(ctx)
-	sess, err := u.liveSession(ctx)
+	lctx, lstatus := withCallStatus(ctx)
+	sess, err := u.liveSession(lctx)
 	if err != nil {
-		return nil, status.wrap(err)
+		return nil, lstatus.wrap(err)
 	}
-	res, err := sess.CallTool(ctx, params)
+	cctx, status := withCallStatus(ctx)
+	res, err := sess.CallTool(cctx, params)
 	if err != nil {
 		err = status.wrap(fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, err))
+		if status.lost(err) {
+			err = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)
+		}
 		if sessionGone(err) {
 			u.drop(sess)
 		}
@@ -145,15 +178,17 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 
 // liveSession returns a session that answered a ping, reconnecting once if
 // the reused one did not. An upstream without ping support counts as alive.
+// Stdio upstreams are not pinged: a dead child closes the connection, and a
+// ping could queue behind a blocked stdin write.
 func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, error) {
 	sess, _, fresh, err := u.connect(ctx)
-	if err != nil || fresh {
+	if err != nil || fresh || u.cfg.URL == "" {
 		return sess, err
 	}
 	pctx, cancel := context.WithTimeout(ctx, pingTimeout)
 	perr := sess.Ping(pctx, nil)
 	cancel()
-	if perr == nil || pingUnsupported(perr) {
+	if perr == nil || methodNotFound(perr) {
 		return sess, nil
 	}
 	if ctx.Err() != nil {
@@ -165,7 +200,7 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, error) 
 	return sess, err
 }
 
-func pingUnsupported(err error) bool {
+func methodNotFound(err error) bool {
 	var werr *jsonrpc.Error
 	return errors.As(err, &werr) && werr.Code == jsonrpc.CodeMethodNotFound
 }

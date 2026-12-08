@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -288,25 +287,4 @@ func isToolsCall(r *http.Request) bool {
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	var msg struct{ Method string }
 	return json.Unmarshal(body, &msg) == nil && msg.Method == "tools/call"
-}
-
-func TestUseUpstreamResolvesAgainAfterClose(t *testing.T) {
-	proxy, _, key := newTestProxy(t, "http://unused")
-	var seen []*upstream.Upstream
-	err := proxy.useUpstream(context.Background(), key, "echo", func(u *upstream.Upstream) error {
-		seen = append(seen, u)
-		if len(seen) == 1 {
-			return fmt.Errorf("x: %w", upstream.ErrClosed)
-		}
-		return nil
-	})
-	if err != nil || len(seen) != 2 {
-		t.Fatalf("a closed upstream must be resolved again once: err=%v attempts=%d", err, len(seen))
-	}
-	err = proxy.useUpstream(context.Background(), key, "echo", func(*upstream.Upstream) error {
-		return upstream.ErrClosed
-	})
-	if !errors.Is(err, upstream.ErrClosed) {
-		t.Fatalf("a second ErrClosed must be returned, got %v", err)
-	}
 }

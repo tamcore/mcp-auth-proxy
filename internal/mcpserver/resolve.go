@@ -13,8 +13,8 @@ import (
 var errNotConfigured = errors.New("mcpserver: upstream not configured")
 
 // useUpstream runs fn on the key's named upstream. An upstream that
-// ForgetUser closed meanwhile fails with ErrClosed before it sends anything,
-// so it is resolved again once.
+// ForgetUser closed meanwhile fails with ErrClosed before the tool call is
+// sent, so it is resolved again once.
 func (p *Proxy) useUpstream(ctx context.Context, key *store.Key, name string, fn func(*upstream.Upstream) error) error {
 	for attempt := 0; ; attempt++ {
 		u, err := p.resolveUpstream(ctx, key, name)
@@ -57,7 +57,11 @@ func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string
 // they changed their own upstreams; the next request reads them anew.
 func (p *Proxy) ForgetUser(userID string) {
 	p.mu.Lock()
-	dropped := p.userUps[userID]
+	p.forgets++
+	dropped := make([]*upstream.Upstream, 0, len(p.userUps[userID]))
+	for _, u := range p.userUps[userID] {
+		dropped = append(dropped, u)
+	}
 	delete(p.userUps, userID)
 	for id, c := range p.servers {
 		if c.userID == userID {
@@ -75,6 +79,7 @@ func (p *Proxy) ForgetUser(userID string) {
 func (p *Proxy) userCache(ctx context.Context, userID string) (map[string]*upstream.Upstream, error) {
 	p.mu.Lock()
 	cache, ok := p.userUps[userID]
+	forgets := p.forgets
 	p.mu.Unlock()
 	if ok {
 		return cache, nil
@@ -88,10 +93,18 @@ func (p *Proxy) userCache(ctx context.Context, userID string) (map[string]*upstr
 		cache[row.Name] = upstream.NewFromConfig(row.Config(), p.store, p.userClient, p.logger)
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if existing, ok := p.userUps[userID]; ok {
-		return existing, nil
+	existing, ok := p.userUps[userID]
+	stale := p.forgets != forgets
+	if !ok && !stale {
+		p.userUps[userID] = cache
 	}
-	p.userUps[userID] = cache
+	p.mu.Unlock()
+	switch {
+	case ok:
+		return existing, nil
+	case stale:
+		// The rows may predate a ForgetUser; read them again.
+		return p.userCache(ctx, userID)
+	}
 	return cache, nil
 }

@@ -46,6 +46,8 @@ type Proxy struct {
 	mu      sync.Mutex
 	servers map[string]cachedServer
 	userUps map[string]map[string]*upstream.Upstream
+	// forgets counts ForgetUser calls, so a cache read that raced one is not published.
+	forgets uint64
 }
 
 // Options configures the proxy.

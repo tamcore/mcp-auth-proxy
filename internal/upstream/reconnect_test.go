@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -26,7 +27,11 @@ type restartable struct {
 	calls         atomic.Int32
 	status        atomic.Int32
 	restartOnCall atomic.Bool
+	jsonNotFound  atomic.Bool
 	noPing        atomic.Bool
+	stall         atomic.Bool
+	unstall       chan struct{}
+	callPosts     atomic.Int32
 }
 
 func (r *restartable) restart() {
@@ -47,8 +52,23 @@ func (r *restartable) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, http.StatusText(code), code)
 		return
 	}
+	if r.stall.Load() {
+		select {
+		case <-req.Context().Done():
+		case <-r.unstall:
+		}
+		return
+	}
 	if r.noPing.Load() && rejectPing(w, req) {
 		return
+	}
+	if isMethod(req, "tools/call") {
+		r.callPosts.Add(1)
+		if r.jsonNotFound.CompareAndSwap(true, false) {
+			r.restart()
+			writeRPCError(w, http.StatusNotFound, req, -32001)
+			return
+		}
 	}
 	if r.restartOnCall.Load() && isMethod(req, "tools/call") {
 		r.restartOnCall.Store(false)
@@ -79,20 +99,26 @@ func rejectPing(w http.ResponseWriter, req *http.Request) bool {
 	if !isMethod(req, "ping") {
 		return false
 	}
+	writeRPCError(w, http.StatusOK, req, -32601)
+	return true
+}
+
+func writeRPCError(w http.ResponseWriter, status int, req *http.Request, code int) {
 	var msg struct{ ID json.RawMessage }
 	body, _ := io.ReadAll(req.Body)
 	_ = json.Unmarshal(body, &msg)
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"method not found"}}`, msg.ID)
-	return true
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":%d,"message":"rejected"}}`, msg.ID, code)
 }
 
 func newRestartableUpstream(t *testing.T) (*restartable, *Upstream) {
 	t.Helper()
-	r := &restartable{}
+	r := &restartable{unstall: make(chan struct{})}
 	r.restart()
 	ts := httptest.NewServer(r)
 	t.Cleanup(ts.Close)
+	t.Cleanup(func() { close(r.unstall) })
 	u := NewFromConfig(config.UpstreamConfig{Name: "up", URL: ts.URL}, nil, ts.Client(), nil)
 	t.Cleanup(func() { _ = u.Close() })
 	return r, u
@@ -133,6 +159,59 @@ func TestCallIsNeverSentTwice(t *testing.T) {
 	}
 	if _, err := u.Call(ctx, "ping", nil); err != nil {
 		t.Fatalf("the next call must reconnect: %v", err)
+	}
+}
+
+func TestCallDropsSessionOnNotFoundWithRPCBody(t *testing.T) {
+	ctx := context.Background()
+	r, u := newRestartableUpstream(t)
+	if _, err := u.Call(ctx, "ping", nil); err != nil {
+		t.Fatalf("first call: %v", err)
+	}
+	r.jsonNotFound.Store(true)
+	posts := r.callPosts.Load()
+	_, err := u.Call(ctx, "ping", nil)
+	if FailureReason(err) != ReasonClosed {
+		t.Fatalf("a 404 with a JSON-RPC body must read as a lost session, got %v", err)
+	}
+	if got := r.callPosts.Load() - posts; got != 1 {
+		t.Fatalf("the call must be posted exactly once, got %d", got)
+	}
+	if sess, _, _ := u.current(); sess != nil {
+		t.Fatal("the lost session must be dropped")
+	}
+	if _, err := u.Call(ctx, "ping", nil); err != nil {
+		t.Fatalf("the next call must reconnect: %v", err)
+	}
+}
+
+// sdkDialAbort bounds how long go-sdk takes to give up a stalled initialize
+// after its context is cancelled (about 5 s in v1.8.0).
+const sdkDialAbort = 15 * time.Second
+
+func TestCloseWakesDialAndWaiters(t *testing.T) {
+	r, u := newRestartableUpstream(t)
+	r.stall.Store(true)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := u.Call(context.Background(), "ping", nil)
+			errs <- err
+		}()
+	}
+	time.Sleep(50 * time.Millisecond)
+	if err := u.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []time.Duration{time.Second, sdkDialAbort} {
+		select {
+		case err := <-errs:
+			if !errors.Is(err, ErrClosed) {
+				t.Fatalf("want ErrClosed, got %v", err)
+			}
+		case <-time.After(limit):
+			t.Fatalf("Close must wake the waiter at once and the dial within %v", sdkDialAbort)
+		}
 	}
 }
 

@@ -149,6 +149,7 @@ func TestCallIsNeverSentTwice(t *testing.T) {
 		t.Fatalf("first call: %v", err)
 	}
 	r.restartOnCall.Store(true)
+	genBefore := u.Generation()
 	_, err := u.Call(ctx, "ping", nil)
 	if err == nil || FailureReason(err) != ReasonClosed {
 		t.Fatalf("a call whose session vanished after the ping must fail as closed, got %v", err)
@@ -158,6 +159,9 @@ func TestCallIsNeverSentTwice(t *testing.T) {
 	}
 	if sess, _, _ := u.current(); sess != nil {
 		t.Fatal("a session the upstream forgot must be dropped right away")
+	}
+	if u.Generation() != genBefore+1 {
+		t.Fatalf("a dropped session must change the generation: %d -> %d", genBefore, u.Generation())
 	}
 	if _, err := u.Call(ctx, "ping", nil); err != nil {
 		t.Fatalf("the next call must reconnect: %v", err)

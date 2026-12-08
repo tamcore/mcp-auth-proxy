@@ -146,8 +146,8 @@ func (u *Upstream) Tools(ctx context.Context) ([]mcp.Tool, error) {
 	return tools, err
 }
 
-// ToolSet returns the tool list and the generation (connect count) it came
-// from, connecting if needed.
+// ToolSet returns the tool list and the generation it came from, connecting
+// if needed.
 func (u *Upstream) ToolSet(ctx context.Context) ([]mcp.Tool, uint64, error) {
 	if _, _, _, err := u.connect(ctx); err != nil {
 		return nil, 0, err
@@ -160,8 +160,8 @@ func (u *Upstream) ToolSet(ctx context.Context) ([]mcp.Tool, uint64, error) {
 	return append([]mcp.Tool(nil), u.tools...), u.gen, nil
 }
 
-// Generation returns the current connect count; it changes when a reconnect
-// may have brought a new tool list.
+// Generation changes whenever the session is replaced or dropped, i.e. when
+// the tool list may change.
 func (u *Upstream) Generation() uint64 {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -195,7 +195,7 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 	res, err := sess.CallTool(cctx, params)
 	if err != nil {
 		err = status.wrap(ctx, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, err))
-		if status.lost(err) {
+		if ctx.Err() == nil && status.lost(err) {
 			err = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)
 		}
 		if sessionGone(err) {
@@ -248,6 +248,7 @@ func (u *Upstream) drop(sess *mcp.ClientSession) {
 		return
 	}
 	u.session, u.client, u.tools = nil, nil, nil
+	u.gen++
 	u.mu.Unlock()
 	go func() { _ = sess.Close() }()
 }

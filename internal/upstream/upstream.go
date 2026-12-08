@@ -37,7 +37,7 @@ type Upstream struct {
 	session *mcp.ClientSession
 	tools   []mcp.Tool
 	closed  bool
-	// gen counts connects; a new session may bring a new tool list.
+	// gen changes with every new or dropped session (see Generation).
 	gen uint64
 	// dialing admits one connect at a time; waiters give up with their
 	// context or when done closes (Close), which also cancels the dial.

@@ -120,3 +120,20 @@ func TestServerBuiltAcrossForgetUserIsRebuilt(t *testing.T) {
 		t.Fatalf("a build across ForgetUser must be redone from the fresh cache: cached=%v %+v", cached, c)
 	}
 }
+
+func TestCachedServerTiedToUpstreamInstance(t *testing.T) {
+	ctx := context.Background()
+	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
+	key := seedOwnUpstream(t, p)
+	u, err := p.resolveUpstream(ctx, key, mineName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := upstream.NewFromConfig(config.UpstreamConfig{Name: mineName, URL: "http://unused"}, nil, nil, nil)
+	if !p.reusable(ctx, key, cachedServer{toolGens: map[string]toolGen{mineName: {up: u, gen: u.Generation()}}}) {
+		t.Fatal("a server built from the current upstream must be reusable")
+	}
+	if p.reusable(ctx, key, cachedServer{toolGens: map[string]toolGen{mineName: {up: other, gen: u.Generation()}}}) {
+		t.Fatal("a server built from a replaced upstream instance must be rebuilt, even with an equal generation")
+	}
+}

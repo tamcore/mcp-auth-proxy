@@ -28,14 +28,11 @@ func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools 
 		return nil, nil, false, err
 	}
 	defer release()
-	if sess, tools, err := u.current(); sess != nil || err != nil {
-		return sess, tools, false, err
-	}
 	dctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	u.mu.Lock()
-	u.cancelDial = cancel
-	u.mu.Unlock()
+	if sess, tools, err := u.startDial(cancel); sess != nil || err != nil {
+		return sess, tools, false, err
+	}
 	client, sess, tools, err := u.dial(dctx)
 	u.mu.Lock()
 	u.cancelDial = nil
@@ -55,6 +52,20 @@ func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools 
 	}
 	u.logger.Info("upstream connected", "upstream", u.cfg.Name, "tools", len(tools))
 	return sess, tools, true, nil
+}
+
+// startDial registers the dial's cancel func, unless the upstream is closed or
+// another caller connected meanwhile.
+func (u *Upstream) startDial(cancel context.CancelFunc) (*mcp.ClientSession, []mcp.Tool, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.closed {
+		return nil, nil, fmt.Errorf("upstream %s: %w", u.cfg.Name, ErrClosed)
+	}
+	if u.session == nil {
+		u.cancelDial = cancel
+	}
+	return u.session, u.tools, nil
 }
 
 func (u *Upstream) current() (*mcp.ClientSession, []mcp.Tool, error) {
@@ -159,12 +170,12 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 	lctx, lstatus := withCallStatus(ctx)
 	sess, err := u.liveSession(lctx)
 	if err != nil {
-		return nil, lstatus.wrap(err)
+		return nil, lstatus.wrap(ctx, err)
 	}
 	cctx, status := withCallStatus(ctx)
 	res, err := sess.CallTool(cctx, params)
 	if err != nil {
-		err = status.wrap(fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, err))
+		err = status.wrap(ctx, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, err))
 		if status.lost(err) {
 			err = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)
 		}
@@ -196,6 +207,7 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, error) 
 	}
 	u.logger.Info("upstream session lost, reconnecting", "upstream", u.cfg.Name, "reason", FailureReason(perr))
 	u.drop(sess)
+	resetStatus(ctx)
 	sess, _, _, err = u.connect(ctx)
 	return sess, err
 }

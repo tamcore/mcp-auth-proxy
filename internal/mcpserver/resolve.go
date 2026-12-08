@@ -30,17 +30,30 @@ func (p *Proxy) useUpstream(ctx context.Context, key *store.Key, name string, fn
 
 // resolveUpstream finds a named upstream for a key: the key owner's own
 // database upstreams win over same-named global ones, and a global OAuth
-// upstream runs with the key owner's own token.
+// upstream runs with the key owner's own token. A cache that ForgetUser
+// dropped meanwhile is never used.
 func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string) (*upstream.Upstream, error) {
 	if key.UserID == nil {
 		return p.pool.Get(name)
 	}
-	cache, err := p.userCache(ctx, *key.UserID)
-	if err != nil {
-		return nil, err
+	userID := *key.UserID
+	for {
+		cache, gen, err := p.userCache(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		if p.forgets[userID] != gen {
+			p.mu.Unlock()
+			continue
+		}
+		u, err := p.resolveLocked(cache, userID, name)
+		p.mu.Unlock()
+		return u, err
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+}
+
+func (p *Proxy) resolveLocked(cache map[string]*upstream.Upstream, userID, name string) (*upstream.Upstream, error) {
 	if u, ok := cache[name]; ok {
 		return u, nil
 	}
@@ -48,7 +61,7 @@ func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string
 	if err != nil || !u.OAuth() {
 		return u, err
 	}
-	owned := u.WithOwner(*key.UserID)
+	owned := u.WithOwner(userID)
 	cache[name] = owned
 	return owned, nil
 }
@@ -57,7 +70,7 @@ func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string
 // they changed their own upstreams; the next request reads them anew.
 func (p *Proxy) ForgetUser(userID string) {
 	p.mu.Lock()
-	p.forgets++
+	p.forgets[userID]++
 	dropped := make([]*upstream.Upstream, 0, len(p.userUps[userID]))
 	for _, u := range p.userUps[userID] {
 		dropped = append(dropped, u)
@@ -75,36 +88,35 @@ func (p *Proxy) ForgetUser(userID string) {
 }
 
 // userCache returns the user's upstream cache, seeded with their database
-// upstreams on first use.
-func (p *Proxy) userCache(ctx context.Context, userID string) (map[string]*upstream.Upstream, error) {
-	p.mu.Lock()
-	cache, ok := p.userUps[userID]
-	forgets := p.forgets
-	p.mu.Unlock()
-	if ok {
-		return cache, nil
-	}
-	ups, err := p.store.RunnableUserUpstreams(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	cache = map[string]*upstream.Upstream{}
-	for _, row := range ups {
-		cache[row.Name] = upstream.NewFromConfig(row.Config(), p.store, p.userClient, p.logger)
-	}
-	p.mu.Lock()
-	existing, ok := p.userUps[userID]
-	stale := p.forgets != forgets
-	if !ok && !stale {
-		p.userUps[userID] = cache
-	}
-	p.mu.Unlock()
-	switch {
-	case ok:
-		return existing, nil
-	case stale:
+// upstreams on first use, and the user's ForgetUser generation it belongs to.
+func (p *Proxy) userCache(ctx context.Context, userID string) (map[string]*upstream.Upstream, uint64, error) {
+	for {
+		p.mu.Lock()
+		cache, ok := p.userUps[userID]
+		gen := p.forgets[userID]
+		p.mu.Unlock()
+		if ok {
+			return cache, gen, nil
+		}
+		ups, err := p.store.RunnableUserUpstreams(ctx, userID)
+		if err != nil {
+			return nil, 0, err
+		}
+		cache = map[string]*upstream.Upstream{}
+		for _, row := range ups {
+			cache[row.Name] = upstream.NewFromConfig(row.Config(), p.store, p.userClient, p.logger)
+		}
+		p.mu.Lock()
+		if p.forgets[userID] == gen {
+			if existing, ok := p.userUps[userID]; ok {
+				cache = existing
+			} else {
+				p.userUps[userID] = cache
+			}
+			p.mu.Unlock()
+			return cache, gen, nil
+		}
 		// The rows may predate a ForgetUser; read them again.
-		return p.userCache(ctx, userID)
+		p.mu.Unlock()
 	}
-	return cache, nil
 }

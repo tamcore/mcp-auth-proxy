@@ -31,6 +31,7 @@ type restartable struct {
 	noPing        atomic.Bool
 	stall         atomic.Bool
 	unstall       chan struct{}
+	stalled       atomic.Int32
 	callPosts     atomic.Int32
 }
 
@@ -53,6 +54,7 @@ func (r *restartable) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if r.stall.Load() {
+		r.stalled.Add(1)
 		select {
 		case <-req.Context().Done():
 		case <-r.unstall:
@@ -199,7 +201,10 @@ func TestCloseWakesDialAndWaiters(t *testing.T) {
 			errs <- err
 		}()
 	}
-	time.Sleep(50 * time.Millisecond)
+	for r.stalled.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // let the second caller queue for the dial slot
 	if err := u.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -289,5 +294,46 @@ func TestFailureReasonCategories(t *testing.T) {
 		if got := FailureReason(in); got != want {
 			t.Errorf("%v: got %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestEndedContextWinsOverAuthStatus(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cctx, status := withCallStatus(ctx)
+	req := httptest.NewRequestWithContext(cctx, http.MethodPost, "/", nil)
+	noteStatus(req, http.StatusForbidden)
+	if got := FailureReason(status.wrap(ctx, errors.New("x"))); got != ReasonAuth {
+		t.Fatalf("live ctx: got %q, want %q", got, ReasonAuth)
+	}
+	resetStatus(cctx)
+	if got := FailureReason(status.wrap(ctx, errors.New("x"))); got != ReasonOther {
+		t.Fatalf("after reset: got %q, want %q", got, ReasonOther)
+	}
+	noteStatus(req, http.StatusForbidden)
+	cancel()
+	if err := status.wrap(ctx, errors.New("x")); !errors.Is(err, context.Canceled) || errors.Is(err, ErrAuthRejected) {
+		t.Fatalf("an ended ctx must win over a late 403, got %v", err)
+	}
+}
+
+func TestPostRedirectIsNotFollowed(t *testing.T) {
+	r, _ := newRestartableUpstream(t)
+	var posts atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost {
+			posts.Add(1)
+		}
+		r.ServeHTTP(w, req)
+	}))
+	t.Cleanup(target.Close)
+	redirect := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusTemporaryRedirect))
+	t.Cleanup(redirect.Close)
+	u := NewFromConfig(config.UpstreamConfig{Name: "up", URL: redirect.URL}, nil, redirect.Client(), nil)
+	t.Cleanup(func() { _ = u.Close() })
+	if err := u.Connect(context.Background()); err == nil {
+		t.Fatal("a redirected POST must fail")
+	}
+	if posts.Load() != 0 {
+		t.Fatalf("a POST must not follow a redirect, target got %d", posts.Load())
 	}
 }

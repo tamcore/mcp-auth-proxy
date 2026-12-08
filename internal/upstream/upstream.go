@@ -131,5 +131,20 @@ func (u *Upstream) httpClientWithAuth() *http.Client {
 	}
 	// No client timeout: it would cut the SDK's long-lived SSE streams; the
 	// caller's request context bounds each call.
-	return &http.Client{Transport: rt}
+	return &http.Client{Transport: rt, CheckRedirect: refusePostRedirect}
 }
+
+// refusePostRedirect stops a 307/308 from resending a POST (a tool call) to
+// another endpoint; the SDK then sees the redirect as an error.
+func refusePostRedirect(req *http.Request, via []*http.Request) error {
+	if req.Method != http.MethodGet {
+		return http.ErrUseLastResponse
+	}
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("upstream: stopped after %d redirects", maxRedirects)
+	}
+	return nil
+}
+
+// maxRedirects matches net/http's default policy.
+const maxRedirects = 10

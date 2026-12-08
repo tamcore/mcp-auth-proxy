@@ -2,10 +2,13 @@ package mcpserver
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/egress"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
@@ -88,5 +91,32 @@ func TestUseUpstreamResolvesAgainAfterForgetUser(t *testing.T) {
 	})
 	if err != nil || len(seen) != 2 || seen[0] == seen[1] {
 		t.Fatalf("an evicted upstream must be resolved anew once: err=%v attempts=%d", err, len(seen))
+	}
+}
+
+func TestServerBuiltAcrossForgetUserIsNotCached(t *testing.T) {
+	ctx := context.Background()
+	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
+	key := seedOwnUpstream(t, p)
+	cache, _, err := p.userCache(ctx, ownerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forgetting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		p.ForgetUser(ownerID)
+		http.Error(w, "gone", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(forgetting.Close)
+	p.mu.Lock()
+	cache[mineName] = upstream.NewFromConfig(config.UpstreamConfig{Name: mineName, URL: forgetting.URL}, nil, nil, nil)
+	p.mu.Unlock()
+	if _, err := p.ServerFor(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	p.mu.Lock()
+	_, cached := p.servers[key.ID]
+	p.mu.Unlock()
+	if cached {
+		t.Fatal("a server built across ForgetUser must not be cached")
 	}
 }

@@ -46,8 +46,9 @@ type Proxy struct {
 	mu      sync.Mutex
 	servers map[string]cachedServer
 	userUps map[string]map[string]*upstream.Upstream
-	// forgets counts ForgetUser calls, so a cache read that raced one is not published.
-	forgets uint64
+	// forgets counts ForgetUser calls per user, so a cache read or server
+	// build that raced one is not used or published.
+	forgets map[string]uint64
 }
 
 // Options configures the proxy.
@@ -72,6 +73,7 @@ func New(o Options) *Proxy {
 		pool: o.Pool, store: o.Store, gate: o.Gate, metrics: o.Metrics, logger: o.Logger,
 		auditEnabled: o.AuditEnabled, logResponses: o.LogResponses, userClient: o.UserClient,
 		servers: map[string]cachedServer{}, userUps: map[string]map[string]*upstream.Upstream{},
+		forgets: map[string]uint64{},
 	}
 }
 
@@ -98,16 +100,22 @@ func (p *Proxy) ServerFor(ctx context.Context, key *store.Key) (*mcp.Server, err
 	if ok && c.upstreams == sig && (c.retryAt.IsZero() || time.Now().Before(c.retryAt)) {
 		return c.srv, nil
 	}
-	srv, complete := p.build(ctx, key)
-	c = cachedServer{srv: srv, upstreams: sig}
+	c = cachedServer{upstreams: sig}
 	if key.UserID != nil {
 		c.userID = *key.UserID
 	}
+	p.mu.Lock()
+	gen := p.forgets[c.userID]
+	p.mu.Unlock()
+	srv, complete := p.build(ctx, key)
+	c.srv = srv
 	if !complete {
 		c.retryAt = time.Now().Add(rebuildAfter)
 	}
 	p.mu.Lock()
-	p.servers[key.ID] = c
+	if p.forgets[c.userID] == gen {
+		p.servers[key.ID] = c
+	}
 	p.mu.Unlock()
 	return srv, nil
 }

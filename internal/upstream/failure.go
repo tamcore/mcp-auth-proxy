@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sync/atomic"
 
@@ -37,9 +38,10 @@ func FailureReason(err error) string {
 }
 
 // sessionGone reports that the upstream session is unusable: the server
-// forgot it (HTTP 404) or the connection closed.
+// forgot it (HTTP 404), the connection closed, or a stdio child exited (EOF).
 func sessionGone(err error) bool {
-	return errors.Is(err, mcp.ErrSessionMissing) || errors.Is(err, mcp.ErrConnectionClosed)
+	return errors.Is(err, mcp.ErrSessionMissing) || errors.Is(err, mcp.ErrConnectionClosed) ||
+		errors.Is(err, io.EOF)
 }
 
 type callStatusKey struct{}
@@ -55,6 +57,12 @@ func withCallStatus(ctx context.Context) (context.Context, *callStatus) {
 
 // noteStatus skips DELETE: the SDK's session cleanup must not mask the
 // status of the request that failed.
+func resetStatus(ctx context.Context) {
+	if cs, ok := ctx.Value(callStatusKey{}).(*callStatus); ok {
+		cs.code.Store(0)
+	}
+}
+
 func noteStatus(req *http.Request, code int) {
 	if req.Method == http.MethodDelete {
 		return
@@ -64,8 +72,16 @@ func noteStatus(req *http.Request, code int) {
 	}
 }
 
-// wrap marks err as ErrAuthRejected when the last HTTP status was 401/403.
-func (cs *callStatus) wrap(err error) error {
+// wrap marks err as ErrAuthRejected when the last HTTP status was 401/403. An
+// ended ctx wins: late requests (e.g. the SDK's cancel notice) must not turn a
+// timeout into an auth failure.
+func (cs *callStatus) wrap(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); cerr != nil {
+		if errors.Is(err, cerr) {
+			return err
+		}
+		return fmt.Errorf("%w: %w", cerr, err)
+	}
 	switch cs.code.Load() {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return fmt.Errorf("%w: %w", ErrAuthRejected, err)

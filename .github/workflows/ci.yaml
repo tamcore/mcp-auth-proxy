@@ -162,7 +162,6 @@ jobs:
             github.com/tamcore/mcp-auth-proxy/internal/config
             github.com/tamcore/mcp-auth-proxy/internal/webui
             github.com/tamcore/mcp-auth-proxy/internal/oauthserver
-            github.com/tamcore/mcp-auth-proxy/internal/mcpserver
         run: |
           set -o pipefail
           awk -v floor="${COVERAGE_FLOOR}" -v except="${COVERAGE_EXCEPTIONS}" '

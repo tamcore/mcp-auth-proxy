@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os/exec"
 	"sync"
+	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -35,6 +36,8 @@ type Upstream struct {
 	client  *mcp.Client
 	session *mcp.ClientSession
 	tools   []mcp.Tool
+	// authRejected tracks whether the last HTTP answer was a 401/403.
+	authRejected atomic.Bool
 }
 
 // Pool is the set of configured upstreams by name.
@@ -148,7 +151,6 @@ func (u *Upstream) httpClientWithAuth() *http.Client {
 	return &http.Client{Transport: rt}
 }
 
-// Tools returns the upstream's tool list, connecting if needed.
 // Close ends the upstream session (and a stdio child process), if any.
 func (u *Upstream) Close() error {
 	u.mu.Lock()
@@ -161,6 +163,7 @@ func (u *Upstream) Close() error {
 	return err
 }
 
+// Tools returns the upstream's tool list, connecting if needed.
 func (u *Upstream) Tools(ctx context.Context) ([]mcp.Tool, error) {
 	if err := u.Connect(ctx); err != nil {
 		return nil, err
@@ -170,8 +173,26 @@ func (u *Upstream) Tools(ctx context.Context) ([]mcp.Tool, error) {
 	return append([]mcp.Tool(nil), u.tools...), nil
 }
 
-// Call forwards a tool call with the client's own raw arguments.
+// Call forwards a tool call with the client's own raw arguments. When the
+// upstream dropped the session (e.g. after a restart, HTTP 404), it reconnects
+// and retries once.
 func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
+	params := &mcp.CallToolParams{Name: name}
+	if len(args) > 0 {
+		var m map[string]any
+		if err := json.Unmarshal(args, &m); err != nil {
+			return nil, fmt.Errorf("upstream %s: decode arguments: %w", u.cfg.Name, err)
+		}
+		params.Arguments = m
+	}
+	res, err := u.callOnce(ctx, params)
+	if sessionGone(err) {
+		res, err = u.callOnce(ctx, params)
+	}
+	return res, err
+}
+
+func (u *Upstream) callOnce(ctx context.Context, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
 	if err := u.Connect(ctx); err != nil {
 		return nil, err
 	}
@@ -181,19 +202,26 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 	if sess == nil {
 		return nil, fmt.Errorf("upstream %s: not connected", u.cfg.Name)
 	}
-	params := &mcp.CallToolParams{Name: name}
-	if len(args) > 0 {
-		var m map[string]any
-		if err := json.Unmarshal(args, &m); err != nil {
-			return nil, fmt.Errorf("upstream %s: decode arguments: %w", u.cfg.Name, err)
-		}
-		params.Arguments = m
-	}
 	res, err := sess.CallTool(ctx, params)
 	if err != nil {
-		return nil, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, err)
+		if sessionGone(err) {
+			u.drop(sess)
+		}
+		return nil, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, params.Name, err)
 	}
 	return res, nil
+}
+
+// drop forgets sess if it is still the current session, so the next call
+// reconnects; a session another caller already replaced stays untouched.
+func (u *Upstream) drop(sess *mcp.ClientSession) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.session != sess {
+		return
+	}
+	_ = sess.Close()
+	u.session, u.client, u.tools = nil, nil, nil
 }
 
 // Status reports whether the upstream is connected and how many tools it has.

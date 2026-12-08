@@ -271,10 +271,11 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 	res, err := u.Call(ctx, toolName, args)
 	took := time.Since(start)
 	if err != nil {
-		// Sanitized: name the upstream and tool, never headers, URLs, or payloads.
+		// Sanitized: name the upstream, tool, and a fixed reason, never headers, URLs, or payloads.
 		p.logger.Error("upstream call failed", "upstream", upstreamName, "tool", toolName, "error", err)
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, took)
-		return errorResult(fmt.Sprintf("Tool %q failed on upstream %q.", fullName, upstreamName)), nil
+		msg := fmt.Sprintf("Tool %q failed on upstream %q: %s.", fullName, upstreamName, u.FailureReason(err))
+		return errorResult(msg), nil
 	}
 	outcome := metrics.ToolSuccess
 	if res.IsError {

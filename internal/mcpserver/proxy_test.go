@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 const (
 	echoToolName = "echo"
 	otpArg       = "otp"
+	textArg      = "text"
 )
 
 type fakeNotifier struct {
@@ -143,7 +146,7 @@ func TestProxyGateFlow(t *testing.T) {
 		t.Fatalf("tools: %v", names)
 	}
 
-	msg, isErr := callText(t, sess, "echo__"+echoToolName, map[string]any{"text": "hi"})
+	msg, isErr := callText(t, sess, "echo__"+echoToolName, map[string]any{textArg: "hi"})
 	if !isErr || !strings.Contains(msg, "requires a one-time code") || !strings.Contains(msg, `"echo__`+echoToolName+`"`) {
 		t.Fatalf("blocked message: %q (isErr=%v)", msg, isErr)
 	}
@@ -157,7 +160,7 @@ func TestProxyGateFlow(t *testing.T) {
 	if isErr || !strings.Contains(msg, "Session authorized until") {
 		t.Fatalf("auth: %q (isErr=%v)", msg, isErr)
 	}
-	msg, isErr = callText(t, sess, "echo__"+echoToolName, map[string]any{"text": "hi"})
+	msg, isErr = callText(t, sess, "echo__"+echoToolName, map[string]any{textArg: "hi"})
 	if isErr || !strings.Contains(msg, "echo: hi") {
 		t.Fatalf("retry after auth: %q (isErr=%v)", msg, isErr)
 	}
@@ -245,4 +248,43 @@ func TestAuditEntryIsLogged(t *testing.T) {
 			t.Fatalf("audit log missing %s: %s", want, buf.String())
 		}
 	}
+}
+
+func TestUpstreamFailureNamesReason(t *testing.T) {
+	ts := echoUpstream(t)
+	var reject atomic.Bool
+	gated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if reject.Load() && isToolsCall(r) {
+			http.Error(w, "nope", http.StatusUnauthorized)
+			return
+		}
+		ts.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(gated.Close)
+	proxy, ntf, key := newTestProxy(t, gated.URL)
+	srv, err := proxy.ServerFor(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := connectClient(t, srv)
+	tool := "echo__" + echoToolName
+	args := map[string]any{textArg: "hi"}
+	callText(t, sess, tool, args)
+	callText(t, sess, AuthToolName, map[string]any{otpArg: ntf.last().PendingOTP})
+	reject.Store(true)
+	msg, isErr := callText(t, sess, tool, args)
+	want := fmt.Sprintf("Tool %q failed on upstream %q: %s.", tool, "echo", upstream.ReasonAuth)
+	if !isErr || msg != want {
+		t.Fatalf("got %q (isErr=%v), want %q", msg, isErr, want)
+	}
+}
+
+func isToolsCall(r *http.Request) bool {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var msg struct{ Method string }
+	return json.Unmarshal(body, &msg) == nil && msg.Method == "tools/call"
 }

@@ -1,0 +1,125 @@
+package mcpserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
+)
+
+// errNotConfigured marks a key upstream that cannot be resolved.
+var errNotConfigured = errors.New("mcpserver: upstream not configured")
+
+// useUpstream runs fn on the key's named upstream. An upstream that
+// ForgetUser closed meanwhile fails with ErrClosed before the tool call is
+// sent, so it is resolved again once.
+func (p *Proxy) useUpstream(ctx context.Context, key *store.Key, name string, fn func(*upstream.Upstream) error) error {
+	for attempt := 0; ; attempt++ {
+		u, err := p.resolveUpstream(ctx, key, name)
+		if errors.Is(err, upstream.ErrUnknownUpstream) {
+			return fmt.Errorf("%w: %w", errNotConfigured, err)
+		}
+		if err != nil {
+			return err
+		}
+		err = fn(u)
+		if attempt > 0 || !errors.Is(err, upstream.ErrClosed) {
+			return err
+		}
+	}
+}
+
+// resolveUpstream finds a named upstream for a key: the key owner's own
+// database upstreams win over same-named global ones, and a global OAuth
+// upstream runs with the key owner's own token. A cache that ForgetUser
+// dropped meanwhile is never used.
+func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string) (*upstream.Upstream, error) {
+	if key.UserID == nil {
+		return p.pool.Get(name)
+	}
+	userID := *key.UserID
+	for {
+		cache, gen, err := p.userCache(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		if p.forgets[userID] != gen {
+			p.mu.Unlock()
+			continue
+		}
+		u, err := p.resolveLocked(cache, userID, name)
+		p.mu.Unlock()
+		return u, err
+	}
+}
+
+func (p *Proxy) resolveLocked(cache map[string]*upstream.Upstream, userID, name string) (*upstream.Upstream, error) {
+	if u, ok := cache[name]; ok {
+		return u, nil
+	}
+	u, err := p.pool.Get(name)
+	if err != nil || !u.OAuth() {
+		return u, err
+	}
+	owned := u.WithOwner(userID)
+	cache[name] = owned
+	return owned, nil
+}
+
+// ForgetUser drops the user's cached upstreams and per-key servers after
+// they changed their own upstreams; the next request reads them anew.
+func (p *Proxy) ForgetUser(userID string) {
+	p.mu.Lock()
+	p.forgets[userID]++
+	dropped := make([]*upstream.Upstream, 0, len(p.userUps[userID]))
+	for _, u := range p.userUps[userID] {
+		dropped = append(dropped, u)
+	}
+	delete(p.userUps, userID)
+	for id, c := range p.servers {
+		if c.userID == userID {
+			delete(p.servers, id)
+		}
+	}
+	p.mu.Unlock()
+	for _, u := range dropped {
+		_ = u.Close()
+	}
+}
+
+// userCache returns the user's upstream cache, seeded with their database
+// upstreams on first use, and the user's ForgetUser generation it belongs to.
+func (p *Proxy) userCache(ctx context.Context, userID string) (map[string]*upstream.Upstream, uint64, error) {
+	for {
+		p.mu.Lock()
+		cache, ok := p.userUps[userID]
+		gen := p.forgets[userID]
+		p.mu.Unlock()
+		if ok {
+			return cache, gen, nil
+		}
+		ups, err := p.store.RunnableUserUpstreams(ctx, userID)
+		if err != nil {
+			return nil, 0, err
+		}
+		cache = map[string]*upstream.Upstream{}
+		for _, row := range ups {
+			cache[row.Name] = upstream.NewFromConfig(row.Config(), p.store, p.userClient, p.logger)
+		}
+		p.mu.Lock()
+		if p.forgets[userID] == gen {
+			if existing, ok := p.userUps[userID]; ok {
+				cache = existing
+			} else {
+				p.userUps[userID] = cache
+			}
+			p.mu.Unlock()
+			return cache, gen, nil
+		}
+		// The rows may predate a ForgetUser; read them again.
+		p.mu.Unlock()
+	}
+}

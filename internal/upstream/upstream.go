@@ -6,7 +6,6 @@ package upstream
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,11 +17,13 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
-	"github.com/tamcore/mcp-auth-proxy/internal/version"
 )
 
 // ErrUnknownUpstream is returned when a name is not configured.
 var ErrUnknownUpstream = errors.New("upstream: unknown upstream")
+
+// ErrClosed is returned by an Upstream after Close.
+var ErrClosed = errors.New("upstream: closed")
 
 // Upstream is one connected (or lazily connectable) MCP server.
 type Upstream struct {
@@ -35,6 +36,14 @@ type Upstream struct {
 	client  *mcp.Client
 	session *mcp.ClientSession
 	tools   []mcp.Tool
+	closed  bool
+	// gen changes with every new or dropped session (see Generation).
+	gen uint64
+	// dialing admits one connect at a time; waiters give up with their
+	// context or when done closes (Close), which also cancels the dial.
+	dialing    chan struct{}
+	done       chan struct{}
+	cancelDial context.CancelFunc
 }
 
 // Pool is the set of configured upstreams by name.
@@ -94,29 +103,8 @@ func (p *Pool) Config(name string) (config.UpstreamConfig, error) {
 
 // Connect lazily connects and lists tools. It is idempotent.
 func (u *Upstream) Connect(ctx context.Context) error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.session != nil {
-		return nil
-	}
-	transport := u.transport()
-	client := mcp.NewClient(version.Implementation(), nil)
-	sess, err := client.Connect(ctx, transport, nil)
-	if err != nil {
-		return fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, err)
-	}
-	res, err := sess.ListTools(ctx, nil)
-	if err != nil {
-		_ = sess.Close()
-		return fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, err)
-	}
-	u.client = client
-	u.session = sess
-	for _, t := range res.Tools {
-		u.tools = append(u.tools, *t)
-	}
-	u.logger.Info("upstream connected", "upstream", u.cfg.Name, "tools", len(res.Tools))
-	return nil
+	_, _, _, err := u.connect(ctx)
+	return err
 }
 
 func (u *Upstream) transport() mcp.Transport {
@@ -145,71 +133,12 @@ func (u *Upstream) httpClientWithAuth() *http.Client {
 	}
 	// No client timeout: it would cut the SDK's long-lived SSE streams; the
 	// caller's request context bounds each call.
-	return &http.Client{Transport: rt}
+	return &http.Client{Transport: rt, CheckRedirect: refuseRedirect}
 }
 
-// Tools returns the upstream's tool list, connecting if needed.
-// Close ends the upstream session (and a stdio child process), if any.
-func (u *Upstream) Close() error {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.session == nil {
-		return nil
-	}
-	err := u.session.Close()
-	u.session, u.client, u.tools = nil, nil, nil
-	return err
-}
-
-func (u *Upstream) Tools(ctx context.Context) ([]mcp.Tool, error) {
-	if err := u.Connect(ctx); err != nil {
-		return nil, err
-	}
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return append([]mcp.Tool(nil), u.tools...), nil
-}
-
-// Call forwards a tool call with the client's own raw arguments.
-func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
-	if err := u.Connect(ctx); err != nil {
-		return nil, err
-	}
-	u.mu.Lock()
-	sess := u.session
-	u.mu.Unlock()
-	if sess == nil {
-		return nil, fmt.Errorf("upstream %s: not connected", u.cfg.Name)
-	}
-	params := &mcp.CallToolParams{Name: name}
-	if len(args) > 0 {
-		var m map[string]any
-		if err := json.Unmarshal(args, &m); err != nil {
-			return nil, fmt.Errorf("upstream %s: decode arguments: %w", u.cfg.Name, err)
-		}
-		params.Arguments = m
-	}
-	res, err := sess.CallTool(ctx, params)
-	if err != nil {
-		return nil, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, err)
-	}
-	return res, nil
-}
-
-// Status reports whether the upstream is connected and how many tools it has.
-func (u *Upstream) Status(ctx context.Context) (connected bool, tools int, err error) {
-	u.mu.Lock()
-	connected = u.session != nil
-	tools = len(u.tools)
-	u.mu.Unlock()
-	if !connected {
-		err = u.Connect(ctx)
-		if err == nil {
-			u.mu.Lock()
-			connected = true
-			tools = len(u.tools)
-			u.mu.Unlock()
-		}
-	}
-	return connected, tools, err
+// refuseRedirect stops every redirect: the auth transport would send the
+// upstream's bearer token or static headers to the new location, and a 307/308
+// would resend a tool call.
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -22,7 +21,6 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/metrics"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
-	"github.com/tamcore/mcp-auth-proxy/internal/version"
 )
 
 // NamespaceSep separates upstream and tool names in proxied tool names.
@@ -75,89 +73,6 @@ func New(o Options) *Proxy {
 		servers: map[string]cachedServer{}, userUps: map[string]map[string]*upstream.Upstream{},
 		forgets: map[string]uint64{},
 	}
-}
-
-// cachedServer is a built per-key server and the upstream list it was built
-// for; a key whose upstreams changed since is rebuilt.
-type cachedServer struct {
-	srv       *mcp.Server
-	upstreams string
-	userID    string
-	// retryAt is set for a build with a failed upstream; it is rebuilt after.
-	retryAt time.Time
-}
-
-// rebuildAfter spaces out retries of a failed upstream, so it is not asked
-// again on every request.
-const rebuildAfter = 30 * time.Second
-
-// ServerFor returns the cached per-key MCP server, building it on first use.
-func (p *Proxy) ServerFor(ctx context.Context, key *store.Key) (*mcp.Server, error) {
-	sig := strings.Join(key.Upstreams, "\x00")
-	p.mu.Lock()
-	c, ok := p.servers[key.ID]
-	p.mu.Unlock()
-	if ok && c.upstreams == sig && (c.retryAt.IsZero() || time.Now().Before(c.retryAt)) {
-		return c.srv, nil
-	}
-	c = cachedServer{upstreams: sig}
-	if key.UserID != nil {
-		c.userID = *key.UserID
-	}
-	p.mu.Lock()
-	gen := p.forgets[c.userID]
-	p.mu.Unlock()
-	srv, complete := p.build(ctx, key)
-	c.srv = srv
-	if !complete {
-		c.retryAt = time.Now().Add(rebuildAfter)
-	}
-	p.mu.Lock()
-	if p.forgets[c.userID] == gen {
-		p.servers[key.ID] = c
-	}
-	p.mu.Unlock()
-	return srv, nil
-}
-
-// build assembles the key's server. A failing upstream only drops its own
-// tools; the result is then incomplete and rebuilt after rebuildAfter.
-func (p *Proxy) build(ctx context.Context, key *store.Key) (*mcp.Server, bool) {
-	srv := mcp.NewServer(version.Implementation(), nil)
-	p.addAuthTool(srv, key)
-	complete := true
-	for _, name := range key.Upstreams {
-		if err := p.addUpstreamTools(ctx, srv, key, name); err != nil {
-			p.logger.Warn("upstream unavailable for key", "key", key.ID, "upstream", name, "error", err)
-			complete = false
-		}
-	}
-	return srv, complete
-}
-
-func (p *Proxy) addUpstreamTools(ctx context.Context, srv *mcp.Server, key *store.Key, name string) error {
-	var tools []mcp.Tool
-	err := p.useUpstream(ctx, key, name, func(u *upstream.Upstream) (err error) {
-		tools, err = u.Tools(ctx)
-		return err
-	})
-	if errors.Is(err, upstream.ErrNoToken) {
-		return fmt.Errorf("mcpserver: upstream %s is not linked for this user; link it in the web portal: %w", name, err)
-	}
-	if err != nil {
-		return fmt.Errorf("mcpserver: upstream %s: %w", name, err)
-	}
-	for _, t := range tools {
-		tool := t
-		srv.AddTool(&mcp.Tool{
-			Name:        name + NamespaceSep + tool.Name,
-			Description: tool.Description,
-			InputSchema: tool.InputSchema,
-		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return p.callProxied(ctx, key, name, tool.Name, req.Params.Arguments)
-		})
-	}
-	return nil
 }
 
 // audit records one proxied call for the portal audit log.

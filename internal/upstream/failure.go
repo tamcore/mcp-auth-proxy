@@ -57,12 +57,6 @@ func withCallStatus(ctx context.Context) (context.Context, *callStatus) {
 
 // noteStatus skips DELETE: the SDK's session cleanup must not mask the
 // status of the request that failed.
-func resetStatus(ctx context.Context) {
-	if cs, ok := ctx.Value(callStatusKey{}).(*callStatus); ok {
-		cs.code.Store(0)
-	}
-}
-
 func noteStatus(req *http.Request, code int) {
 	if req.Method == http.MethodDelete {
 		return

@@ -94,7 +94,7 @@ func TestUseUpstreamResolvesAgainAfterForgetUser(t *testing.T) {
 	}
 }
 
-func TestServerBuiltAcrossForgetUserIsNotCached(t *testing.T) {
+func TestServerBuiltAcrossForgetUserIsRebuilt(t *testing.T) {
 	ctx := context.Background()
 	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
 	key := seedOwnUpstream(t, p)
@@ -114,9 +114,9 @@ func TestServerBuiltAcrossForgetUserIsNotCached(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.mu.Lock()
-	_, cached := p.servers[key.ID]
+	c, cached := p.servers[key.ID]
 	p.mu.Unlock()
-	if cached {
-		t.Fatal("a server built across ForgetUser must not be cached")
+	if !cached || !c.retryAt.IsZero() || len(c.toolGens) != 1 {
+		t.Fatalf("a build across ForgetUser must be redone from the fresh cache: cached=%v %+v", cached, c)
 	}
 }

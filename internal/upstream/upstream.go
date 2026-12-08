@@ -37,6 +37,8 @@ type Upstream struct {
 	session *mcp.ClientSession
 	tools   []mcp.Tool
 	closed  bool
+	// gen counts connects; a new session may bring a new tool list.
+	gen uint64
 	// dialing admits one connect at a time; waiters give up with their
 	// context or when done closes (Close), which also cancels the dial.
 	dialing    chan struct{}
@@ -131,20 +133,12 @@ func (u *Upstream) httpClientWithAuth() *http.Client {
 	}
 	// No client timeout: it would cut the SDK's long-lived SSE streams; the
 	// caller's request context bounds each call.
-	return &http.Client{Transport: rt, CheckRedirect: refusePostRedirect}
+	return &http.Client{Transport: rt, CheckRedirect: refuseRedirect}
 }
 
-// refusePostRedirect stops a 307/308 from resending a POST (a tool call) to
-// another endpoint; the SDK then sees the redirect as an error.
-func refusePostRedirect(req *http.Request, via []*http.Request) error {
-	if req.Method != http.MethodGet {
-		return http.ErrUseLastResponse
-	}
-	if len(via) >= maxRedirects {
-		return fmt.Errorf("upstream: stopped after %d redirects", maxRedirects)
-	}
-	return nil
+// refuseRedirect stops every redirect: the auth transport would send the
+// upstream's bearer token or static headers to the new location, and a 307/308
+// would resend a tool call.
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
-
-// maxRedirects matches net/http's default policy.
-const maxRedirects = 10

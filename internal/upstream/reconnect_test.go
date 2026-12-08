@@ -305,35 +305,31 @@ func TestEndedContextWinsOverAuthStatus(t *testing.T) {
 	if got := FailureReason(status.wrap(ctx, errors.New("x"))); got != ReasonAuth {
 		t.Fatalf("live ctx: got %q, want %q", got, ReasonAuth)
 	}
-	resetStatus(cctx)
-	if got := FailureReason(status.wrap(ctx, errors.New("x"))); got != ReasonOther {
-		t.Fatalf("after reset: got %q, want %q", got, ReasonOther)
-	}
-	noteStatus(req, http.StatusForbidden)
 	cancel()
 	if err := status.wrap(ctx, errors.New("x")); !errors.Is(err, context.Canceled) || errors.Is(err, ErrAuthRejected) {
 		t.Fatalf("an ended ctx must win over a late 403, got %v", err)
 	}
 }
 
-func TestPostRedirectIsNotFollowed(t *testing.T) {
-	r, _ := newRestartableUpstream(t)
-	var posts atomic.Int32
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.Method == http.MethodPost {
-			posts.Add(1)
+func TestRedirectIsNotFollowed(t *testing.T) {
+	for _, code := range []int{http.StatusFound, http.StatusTemporaryRedirect} {
+		r, _ := newRestartableUpstream(t)
+		var hits atomic.Int32
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			hits.Add(1)
+			r.ServeHTTP(w, req)
+		}))
+		t.Cleanup(target.Close)
+		redirect := httptest.NewServer(http.RedirectHandler(target.URL, code))
+		t.Cleanup(redirect.Close)
+		cfg := config.UpstreamConfig{Name: "up", URL: redirect.URL, Headers: map[string]string{"Authorization": "Bearer s"}}
+		u := NewFromConfig(cfg, nil, redirect.Client(), nil)
+		t.Cleanup(func() { _ = u.Close() })
+		if err := u.Connect(context.Background()); err == nil {
+			t.Fatalf("%d: a redirected upstream must fail", code)
 		}
-		r.ServeHTTP(w, req)
-	}))
-	t.Cleanup(target.Close)
-	redirect := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusTemporaryRedirect))
-	t.Cleanup(redirect.Close)
-	u := NewFromConfig(config.UpstreamConfig{Name: "up", URL: redirect.URL}, nil, redirect.Client(), nil)
-	t.Cleanup(func() { _ = u.Close() })
-	if err := u.Connect(context.Background()); err == nil {
-		t.Fatal("a redirected POST must fail")
-	}
-	if posts.Load() != 0 {
-		t.Fatalf("a POST must not follow a redirect, target got %d", posts.Load())
+		if hits.Load() != 0 {
+			t.Fatalf("%d: a redirect must not be followed (it would carry the auth headers)", code)
+		}
 	}
 }

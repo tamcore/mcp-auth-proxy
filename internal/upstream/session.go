@@ -39,6 +39,7 @@ func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools 
 	closed := u.closed
 	if err == nil && !closed {
 		u.client, u.session, u.tools = client, sess, tools
+		u.gen++
 	}
 	u.mu.Unlock()
 	switch {
@@ -141,11 +142,30 @@ func (u *Upstream) Close() error {
 
 // Tools returns the upstream's tool list, connecting if needed.
 func (u *Upstream) Tools(ctx context.Context) ([]mcp.Tool, error) {
-	_, tools, _, err := u.connect(ctx)
-	if err != nil {
-		return nil, err
+	tools, _, err := u.ToolSet(ctx)
+	return tools, err
+}
+
+// ToolSet returns the tool list and the generation (connect count) it came
+// from, connecting if needed.
+func (u *Upstream) ToolSet(ctx context.Context) ([]mcp.Tool, uint64, error) {
+	if _, _, _, err := u.connect(ctx); err != nil {
+		return nil, 0, err
 	}
-	return append([]mcp.Tool(nil), tools...), nil
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.session == nil {
+		return nil, 0, fmt.Errorf("upstream %s: not connected", u.cfg.Name)
+	}
+	return append([]mcp.Tool(nil), u.tools...), u.gen, nil
+}
+
+// Generation returns the current connect count; it changes when a reconnect
+// may have brought a new tool list.
+func (u *Upstream) Generation() uint64 {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.gen
 }
 
 // Status reports whether the upstream is connected and how many tools it has.
@@ -167,8 +187,7 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		}
 		params.Arguments = m
 	}
-	lctx, lstatus := withCallStatus(ctx)
-	sess, err := u.liveSession(lctx)
+	sess, lstatus, err := u.liveSession(ctx)
 	if err != nil {
 		return nil, lstatus.wrap(ctx, err)
 	}
@@ -188,28 +207,30 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 }
 
 // liveSession returns a session that answered a ping, reconnecting once if
-// the reused one did not. An upstream without ping support counts as alive.
-// Stdio upstreams are not pinged: a dead child closes the connection, and a
-// ping could queue behind a blocked stdin write.
-func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, error) {
-	sess, _, fresh, err := u.connect(ctx)
+// the reused one did not, and the status of the requests that connected it.
+// An upstream without ping support counts as alive. Stdio upstreams are not
+// pinged: a dead child closes the connection, and a ping could queue behind a
+// blocked stdin write.
+func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callStatus, error) {
+	cctx, status := withCallStatus(ctx)
+	sess, _, fresh, err := u.connect(cctx)
 	if err != nil || fresh || u.cfg.URL == "" {
-		return sess, err
+		return sess, status, err
 	}
 	pctx, cancel := context.WithTimeout(ctx, pingTimeout)
 	perr := sess.Ping(pctx, nil)
 	cancel()
 	if perr == nil || methodNotFound(perr) {
-		return sess, nil
+		return sess, status, nil
 	}
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("upstream %s: ping: %w", u.cfg.Name, ctx.Err())
+		return nil, status, fmt.Errorf("upstream %s: ping: %w", u.cfg.Name, ctx.Err())
 	}
 	u.logger.Info("upstream session lost, reconnecting", "upstream", u.cfg.Name, "reason", FailureReason(perr))
 	u.drop(sess)
-	resetStatus(ctx)
-	sess, _, _, err = u.connect(ctx)
-	return sess, err
+	rctx, status := withCallStatus(ctx)
+	sess, _, _, err = u.connect(rctx)
+	return sess, status, err
 }
 
 func methodNotFound(err error) bool {

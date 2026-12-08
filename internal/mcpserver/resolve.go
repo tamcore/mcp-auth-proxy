@@ -18,8 +18,11 @@ var errNotConfigured = errors.New("mcpserver: upstream not configured")
 func (p *Proxy) useUpstream(ctx context.Context, key *store.Key, name string, fn func(*upstream.Upstream) error) error {
 	for attempt := 0; ; attempt++ {
 		u, err := p.resolveUpstream(ctx, key, name)
-		if err != nil {
+		if errors.Is(err, upstream.ErrUnknownUpstream) {
 			return fmt.Errorf("%w: %w", errNotConfigured, err)
+		}
+		if err != nil {
+			return err
 		}
 		err = fn(u)
 		if attempt > 0 || !errors.Is(err, upstream.ErrClosed) {

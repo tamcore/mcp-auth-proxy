@@ -33,6 +33,10 @@ type toolGen struct {
 	gen uint64
 }
 
+// listTimeout bounds one upstream's connect and tool listing during a build,
+// so a stalled upstream cannot hold up the key's other tools for long.
+const listTimeout = 15 * time.Second
+
 // rebuildAfter spaces out retries of a failed upstream, so it is not asked
 // again on every request.
 const rebuildAfter = 30 * time.Second
@@ -107,6 +111,8 @@ func (p *Proxy) build(ctx context.Context, key *store.Key) (*mcp.Server, map[str
 
 func (p *Proxy) addUpstreamTools(ctx context.Context, srv *mcp.Server,
 	key *store.Key, name string) (toolGen, error) {
+	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
 	var tools []mcp.Tool
 	var tg toolGen
 	err := p.useUpstream(ctx, key, name, func(u *upstream.Upstream) (err error) {

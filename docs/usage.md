@@ -51,6 +51,8 @@ Per key, **Edit networks** in the portal sets two optional lists of CIDRs or add
 
 The client address is the TCP peer, or, behind a reverse proxy listed in `trusted_proxies`, the rightmost `X-Forwarded-For` entry. Never pre-authorize a network that other clients share through a proxy or tunnel, e.g. the cluster pod network.
 
+If an upstream drops the MCP session (for example after a restart, HTTP 404), the proxy reconnects and retries the call once. A failed call names the upstream and a fixed reason, never the upstream's URL, headers or payload: `authentication rejected (HTTP 401/403)`, `connection closed`, `timed out`, or `see the proxy log`. The full error is in the `upstream call failed` log line.
+
 Instead of the code you can tap **Approve** in the notification; the button URL is `{base_url}/approve/{id}?sig=hmac-sha256(id, sign.secret)` (the signing secret lives at `{state_dir}/sign.secret`, mode 0600). A wrong or missing signature is a 403. Opening the URL in a browser (GET) only shows a confirmation button; only the POST acts, so link previews cannot approve.
 
 ## Upstream OAuth

@@ -224,7 +224,7 @@ func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Tim
 	if err := g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeApproved); err != nil {
 		return time.Time{}, notPending(err, ErrNotPending)
 	}
-	return g.grantSession(ctx, key, store.OriginOTP, now, 0)
+	return g.grantSession(ctx, key, store.OriginOTP, now, time.Time{})
 }
 
 func (g *Gate) recordWrongAttempt(ctx context.Context, id string, attempts int) error {
@@ -245,16 +245,17 @@ func notPending(err, as error) error {
 	return err
 }
 
-// grantSession stores a session for key; ttl > 0 overrides the key's TTL.
-func (g *Gate) grantSession(ctx context.Context, key *store.Key, origin string, now time.Time,
-	ttl time.Duration) (time.Time, error) {
-	if ttl <= 0 {
-		ttl = time.Duration(key.TTLSeconds) * time.Second
+// grantSession stores a session for key until expires; a zero expires
+// follows the key's TTL, then the default.
+func (g *Gate) grantSession(ctx context.Context, key *store.Key, origin string,
+	now, expires time.Time) (time.Time, error) {
+	if expires.IsZero() {
+		ttl := time.Duration(key.TTLSeconds) * time.Second
+		if ttl <= 0 {
+			ttl = g.defaultTTL
+		}
+		expires = now.Add(ttl)
 	}
-	if ttl <= 0 {
-		ttl = g.defaultTTL
-	}
-	expires := now.Add(ttl)
 	sess := &store.Session{KeyID: key.ID, CreatedAt: now, ExpiresAt: expires, Origin: origin}
 	if err := g.store.UpsertSession(ctx, sess); err != nil {
 		return time.Time{}, err
@@ -263,10 +264,10 @@ func (g *Gate) grantSession(ctx context.Context, key *store.Key, origin string, 
 }
 
 // Authorize grants key a session without a challenge; the owner does this
-// from the portal (origin approve). ttl > 0 is a one-off length that
-// overrides the key's TTL for this session only.
-func (g *Gate) Authorize(ctx context.Context, key *store.Key, ttl time.Duration) (time.Time, error) {
-	return g.grantSession(ctx, key, store.OriginApprove, g.now(), ttl)
+// from the portal (origin approve). A non-zero until is a one-off end that
+// overrides the key's TTL for this session only; the caller bounds it.
+func (g *Gate) Authorize(ctx context.Context, key *store.Key, until time.Time) (time.Time, error) {
+	return g.grantSession(ctx, key, store.OriginApprove, g.now(), until)
 }
 
 // Approve handles the Approve button: sig must be the lowercase hex
@@ -306,7 +307,7 @@ func (g *Gate) resolve(ctx context.Context, id, sig, status string, grant bool) 
 	if err != nil {
 		return err
 	}
-	_, err = g.grantSession(ctx, key, store.OriginApprove, g.now(), 0)
+	_, err = g.grantSession(ctx, key, store.OriginApprove, g.now(), time.Time{})
 	return err
 }
 

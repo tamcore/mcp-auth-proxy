@@ -3,64 +3,65 @@ package webui
 import (
 	"errors"
 	"net/http"
-	"strconv"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
-const maxTZOffsetMinutes = 14 * 60
+const (
+	fieldFor     = "for"
+	fieldUntil   = "until"
+	fieldUntilAt = "until_at"
+)
 
 var (
 	errOneOffBoth  = errors.New("give a duration or an end time, not both")
+	errOneOffEmpty = errors.New("give a duration or an end time")
 	errOneOffUntil = errors.New("end time must be between 1m and 168h from now")
-	errOneOffTZ    = errors.New("invalid time zone offset")
 )
 
-// parseOneOffSession turns the optional "for" duration or "until" local time
-// (datetime-local, tz minutes east of UTC) into a one-off session length; 0
-// follows the key's TTL.
-func parseOneOffSession(dur, until, tz string, now time.Time) (time.Duration, error) {
-	dur, until = strings.TrimSpace(dur), strings.TrimSpace(until)
+// parseOneOffSession reads the optional one-off end of a portal
+// authorization: "for" is a duration, "until_at" the RFC 3339 instant app.js
+// derives from "until" (datetime-local), which without JavaScript is read as
+// UTC. A zero result follows the key's TTL; "one_off" demands an end.
+func parseOneOffSession(f url.Values, now time.Time) (time.Time, error) {
+	dur := strings.TrimSpace(f.Get(fieldFor))
+	until := strings.TrimSpace(f.Get(fieldUntil))
 	switch {
 	case dur != "" && until != "":
-		return 0, errOneOffBoth
+		return time.Time{}, errOneOffBoth
 	case dur != "":
 		secs, err := parseKeyTTL(dur)
-		return time.Duration(secs) * time.Second, err
+		if err != nil {
+			return time.Time{}, err
+		}
+		return now.Add(time.Duration(secs) * time.Second), nil
+	case until == "" && f.Get("one_off") != "":
+		return time.Time{}, errOneOffEmpty
 	case until == "":
-		return 0, nil
+		return time.Time{}, nil
 	}
-	zone, err := tzOffset(tz)
+	end, err := parseUntil(strings.TrimSpace(f.Get(fieldUntilAt)), until)
 	if err != nil {
-		return 0, err
+		return time.Time{}, errOneOffUntil
 	}
-	end, err := time.ParseInLocation("2006-01-02T15:04", until, zone)
-	if err != nil {
-		end, err = time.ParseInLocation("2006-01-02T15:04:05", until, zone)
+	if d := end.Sub(now); d < minKeyTTL || d > maxKeyTTL {
+		return time.Time{}, errOneOffUntil
 	}
-	if err != nil {
-		return 0, errOneOffUntil
-	}
-	d := end.Sub(now)
-	if d < minKeyTTL || d > maxKeyTTL {
-		return 0, errOneOffUntil
-	}
-	return d, nil
+	return end.UTC(), nil
 }
 
-// tzOffset reads the browser's UTC offset in minutes; empty means UTC.
-func tzOffset(s string) (*time.Location, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return time.UTC, nil
+func parseUntil(at, local string) (time.Time, error) {
+	if at != "" {
+		return time.Parse(time.RFC3339, at)
 	}
-	m, err := strconv.Atoi(s)
-	if err != nil || m < -maxTZOffsetMinutes || m > maxTZOffsetMinutes {
-		return nil, errOneOffTZ
+	end, err := time.Parse("2006-01-02T15:04", local)
+	if err != nil {
+		end, err = time.Parse("2006-01-02T15:04:05", local)
 	}
-	return time.FixedZone("", m*60), nil
+	return end, err
 }
 
 // handleAuthorizeKey grants one of the user's keys a session ahead of its
@@ -79,12 +80,12 @@ func (ui *WebUI) handleAuthorizeKey(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	ttl, err := parseOneOffSession(r.PostForm.Get("for"), r.PostForm.Get("until"), r.PostForm.Get("tz"), time.Now())
+	until, err := parseOneOffSession(r.PostForm, time.Now())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	expires, err := ui.approvals.Authorize(r.Context(), key, ttl)
+	expires, err := ui.approvals.Authorize(r.Context(), key, until)
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -95,6 +96,6 @@ func (ui *WebUI) handleAuthorizeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.logger.Info("key authorized from portal", "key", key.ID, "user", user.Username,
-		"expires_at", expires, "one_off", ttl > 0)
+		"expires_at", expires, "one_off", !until.IsZero())
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

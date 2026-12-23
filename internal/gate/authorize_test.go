@@ -6,25 +6,26 @@ import (
 	"time"
 )
 
-func TestAuthorizeUsesKeyTTLOrOneOffDuration(t *testing.T) {
+func TestAuthorizeUsesKeyTTLOrOneOffEnd(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
+	key := *e.key
+	key.TTLSeconds = 3600
 	for _, tc := range []struct {
-		name     string
-		override time.Duration
-		want     time.Duration
+		name        string
+		until, want time.Time
 	}{
-		{"key ttl", 0, 8 * time.Hour},
-		{"one-off", 13 * time.Hour, 13 * time.Hour},
+		{"key ttl", time.Time{}, e.now.Add(time.Hour)},
+		{"one-off", e.now.Add(13 * time.Hour), e.now.Add(13 * time.Hour)},
 	} {
-		got, err := e.gate.Authorize(ctx, e.key, tc.override)
+		got, err := e.gate.Authorize(ctx, &key, tc.until)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := e.now.Add(tc.want); !got.Equal(want) {
-			t.Fatalf("%s: expires %v, want %v", tc.name, got, want)
+		if !got.Equal(tc.want) {
+			t.Fatalf("%s: expires %v, want %v", tc.name, got, tc.want)
 		}
-		sess, err := e.st.GetSession(ctx, e.key.ID, e.now)
+		sess, err := e.st.GetSession(ctx, key.ID, e.now)
 		if err != nil || !sess.ExpiresAt.Equal(got) {
 			t.Fatalf("%s: stored session %v, %v", tc.name, sess, err)
 		}

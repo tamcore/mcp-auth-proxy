@@ -238,9 +238,11 @@
   document.addEventListener("DOMContentLoaded", localTimes);
   document.addEventListener("submit", (e) => {
     const form = e.target.closest("[data-one-off]");
-    if (!form || !form.elements.until.value) return;
+    if (!form) return;
+    form.elements.until_at.value = "";
+    if (!form.elements.until.value) return;
     const end = new Date(form.elements.until.value);
-    if (!Number.isNaN(end.getTime())) form.elements.tz.value = String(-end.getTimezoneOffset());
+    if (!Number.isNaN(end.getTime())) form.elements.until_at.value = end.toISOString();
   });
   document.addEventListener("click", (e) => {
     const set = e.target.closest("[data-theme-set]");

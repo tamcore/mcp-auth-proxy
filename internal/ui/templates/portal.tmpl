@@ -81,6 +81,24 @@
             </form>
             {{end}}
           </div>
+          <details class="mt-2" data-testid="one-off">
+            <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">{{if .AuthorizedUntil}}Renew{{else}}Authorize{{end}} for a custom time</summary>
+            <form method="post" action="/portal/key/authorize" class="mt-2 flex flex-wrap items-end gap-2" data-one-off>
+              <input type="hidden" name="id" value="{{.ID}}">
+              <input type="hidden" name="one_off" value="1">
+              <input type="hidden" name="until_at">
+              <div>
+                <label class="field-label" for="for-{{.ID}}">For <span class="muted">(1m to 168h)</span></label>
+                <input class="field" id="for-{{.ID}}" type="text" name="for" placeholder="12h" pattern="[0-9hms. ]*" maxlength="16">
+              </div>
+              <div>
+                <label class="field-label" for="until-{{.ID}}">or until</label>
+                <input class="field" id="until-{{.ID}}" type="datetime-local" name="until">
+              </div>
+              <button class="btn-ghost text-xs">{{if .AuthorizedUntil}}Renew{{else}}Authorize{{end}}</button>
+            </form>
+            <p class="muted mt-1 text-xs">One-off; the session TTL stays unchanged. The end time is your local time (UTC without JavaScript).</p>
+          </details>
           {{end}}
           {{if not .Revoked}}
           {{$key := .}}

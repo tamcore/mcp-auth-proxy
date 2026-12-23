@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/mxschmitt/playwright-go"
@@ -83,10 +84,26 @@ func attr(t *testing.T, page playwright.Page, selector, name string) string {
 	return v
 }
 
+const browserZone = "Asia/Kathmandu" // +05:45: every local minute differs from UTC
+
+func assertBrowserTime(t *testing.T, loc playwright.Locator) {
+	t.Helper()
+	attr, err := loc.GetAttribute("datetime")
+	must(t, err)
+	at, err := time.Parse(time.RFC3339, attr)
+	must(t, err)
+	zone, err := time.LoadLocation(browserZone)
+	must(t, err)
+	must(t, expect.Locator(loc).ToContainText(at.In(zone).Format("15:04")))
+	must(t, expect.Locator(loc).ToHaveAttribute("title", at.UTC().Format("2006-01-02 15:04 UTC")))
+}
+
 func TestUIPortalFlow(t *testing.T) {
 	e, logs := startMultiUserEnv(t)
 	page := newPage(t, e, playwright.BrowserNewContextOptions{
 		Permissions: []string{"clipboard-read", "clipboard-write"},
+		TimezoneId:  playwright.String(browserZone),
+		Locale:      playwright.String("en-GB"),
 	})
 	uiAcceptInvite(t, page, logs, "alice")
 	must(t, expect.Locator(page.GetByRole("link", playwright.PageGetByRoleOptions{Name: "Admin"})).ToBeVisible())
@@ -115,10 +132,7 @@ func TestUIPortalFlow(t *testing.T) {
 	if strings.Contains(activity, "never") {
 		t.Fatalf("key activity after a successful call: %q", activity)
 	}
-	if strings.Contains(activity, "UTC") {
-		t.Fatalf("key activity not shown in the browser time zone: %q", activity)
-	}
-	must(t, expect.Locator(key.Locator("time").First()).ToHaveAttribute("title", regexp.MustCompile(` UTC$`)))
+	assertBrowserTime(t, key.Locator("time").First())
 	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Revoke"}).Click())
 	must(t, expect.Locator(key.GetByText("revoked")).ToBeVisible())
 
@@ -303,7 +317,10 @@ func TestUISettingsPasswordAndPasskeys(t *testing.T) {
 	must(t, expect.Locator(page.GetByTestId("username")).ToHaveText("alice"))
 
 	gotoPath(t, page, "/settings")
-	must(t, expect.Locator(page.GetByTestId("passkey")).Not().ToContainText("last used never"))
+	must(t, expect.Locator(page.GetByTestId("passkey")).Not().ToContainText("never"))
+	lastUsed := page.GetByTestId("passkey").Locator("time").Last()
+	must(t, expect.Locator(lastUsed).ToHaveAttribute("title", regexp.MustCompile(` UTC$`)))
+	must(t, expect.Locator(page.GetByTestId("passkey")).Not().ToContainText("UTC"))
 	must(t, page.GetByTestId("passkey").GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Delete"}).Click())
 	must(t, expect.Locator(page.GetByText("Passkey removed.")).ToBeVisible())
 	must(t, expect.Locator(page.GetByTestId("passkey")).ToHaveCount(0))

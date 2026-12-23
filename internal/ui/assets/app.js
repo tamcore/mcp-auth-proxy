@@ -218,7 +218,7 @@
   };
 
   const localTimes = () => {
-    for (const t of document.querySelectorAll("time[datetime]")) {
+    for (const t of document.querySelectorAll("time[datetime]:not([title])")) {
       const d = new Date(t.dateTime);
       if (Number.isNaN(d.getTime())) continue;
       t.title = t.textContent;

@@ -81,7 +81,8 @@ func TestRemoveRevokedKeyAndAuthzExpiry(t *testing.T) {
 	if err := st.UpsertSession(ctx, sess); err != nil {
 		t.Fatal(err)
 	}
-	want := `authorized until <time datetime="` + until.UTC().Format(time.RFC3339) + `">`
+	want := `authorized until <time datetime="` + until.UTC().Format(time.RFC3339) + `">` +
+		until.UTC().Format("2006-01-02 15:04 UTC") + `</time>`
 	if !strings.Contains(portalBody(t, ts, bob), want) {
 		t.Fatal("key with session must show when the authorization expires")
 	}

@@ -74,7 +74,7 @@ func New(logger *slog.Logger) *Renderer {
 		"asset":  func(name string) string { return "/static/" + name + "?v=" + versions[name] },
 		"themes": func() []string { return []string{"auto", "light", "dark"} },
 		"has":    slices.Contains[[]string],
-		"list":   func(v ...string) []string { return v },
+		"list":   func(v ...any) []any { return v },
 		"ptr":    func(t time.Time) *time.Time { return &t },
 		"initial": func(name string) string {
 			if name == "" {
@@ -95,12 +95,13 @@ func New(logger *slog.Logger) *Renderer {
 			}
 			return strconv.Itoa(n)
 		},
-		"when": func(t *time.Time) string {
+		"when": func(t *time.Time) template.HTML {
 			if t == nil {
 				return "never"
 			}
-			return t.UTC().Format("2006-01-02 15:04 UTC")
+			return timeTag(*t, "2006-01-02 15:04 UTC", "")
 		},
+		"stamp": func(t time.Time) template.HTML { return timeTag(t, "2006-01-02 15:04:05 UTC", " data-seconds") },
 	}
 	layout := template.Must(template.New("layout").Funcs(funcs).ParseFS(files, "templates/layout.tmpl"))
 	pages, err := fs.Glob(files, "templates/*.tmpl")
@@ -115,6 +116,13 @@ func New(logger *slog.Logger) *Renderer {
 		r.pages[name] = template.Must(template.Must(layout.Clone()).ParseFS(files, p))
 	}
 	return r
+}
+
+// timeTag renders t in UTC as the fallback text; app.js rewrites it to the browser's zone.
+func timeTag(t time.Time, layout, attrs string) template.HTML {
+	u := t.UTC()
+	//nolint:gosec // only formatted timestamps and constant attributes, no user input
+	return template.HTML(`<time datetime="` + u.Format(time.RFC3339) + `"` + attrs + `>` + u.Format(layout) + `</time>`)
 }
 
 // Render writes page name with the given HTTP status.

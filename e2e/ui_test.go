@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -114,6 +115,10 @@ func TestUIPortalFlow(t *testing.T) {
 	if strings.Contains(activity, "never") {
 		t.Fatalf("key activity after a successful call: %q", activity)
 	}
+	if strings.Contains(activity, "UTC") {
+		t.Fatalf("key activity not shown in the browser time zone: %q", activity)
+	}
+	must(t, expect.Locator(key.Locator("time").First()).ToHaveAttribute("title", regexp.MustCompile(` UTC$`)))
 	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Revoke"}).Click())
 	must(t, expect.Locator(key.GetByText("revoked")).ToBeVisible())
 
@@ -298,7 +303,7 @@ func TestUISettingsPasswordAndPasskeys(t *testing.T) {
 	must(t, expect.Locator(page.GetByTestId("username")).ToHaveText("alice"))
 
 	gotoPath(t, page, "/settings")
-	must(t, expect.Locator(page.GetByTestId("passkey")).ToContainText("last used 20"))
+	must(t, expect.Locator(page.GetByTestId("passkey")).Not().ToContainText("last used never"))
 	must(t, page.GetByTestId("passkey").GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Delete"}).Click())
 	must(t, expect.Locator(page.GetByText("Passkey removed.")).ToBeVisible())
 	must(t, expect.Locator(page.GetByTestId("passkey")).ToHaveCount(0))

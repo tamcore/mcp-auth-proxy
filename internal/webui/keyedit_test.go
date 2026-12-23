@@ -81,7 +81,8 @@ func TestRemoveRevokedKeyAndAuthzExpiry(t *testing.T) {
 	if err := st.UpsertSession(ctx, sess); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(portalBody(t, ts, bob), "authorized until "+until.Format("2006-01-02 15:04 UTC")) {
+	want := `authorized until <time datetime="` + until.UTC().Format(time.RFC3339) + `">`
+	if !strings.Contains(portalBody(t, ts, bob), want) {
 		t.Fatal("key with session must show when the authorization expires")
 	}
 	remove := func(cookie *http.Cookie) int {

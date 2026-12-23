@@ -183,3 +183,20 @@ func TestRootAssetHandlers(t *testing.T) {
 		}
 	}
 }
+
+func TestTimesCarryMachineReadableUTC(t *testing.T) {
+	r := New(nil)
+	at := time.Date(2026, 12, 23, 20, 51, 7, 0, time.UTC)
+	_, portal := render(t, r, "portal", Page{User: &User{Name: testUser}, Data: PortalData{
+		Keys: []Key{{ID: "k_1", Label: "l", LastUsed: &at}},
+	}})
+	if !strings.Contains(portal, `<time datetime="2026-12-23T20:51:07Z">2026-12-23 20:51 UTC</time>`) {
+		t.Fatal("portal time lacks UTC fallback with datetime attribute")
+	}
+	_, audit := render(t, r, "audit", Page{User: &User{Name: testUser}, Data: AuditData{Entries: []*store.AuditEntry{
+		{CreatedAt: at, ToolName: "echo__echo"},
+	}}})
+	if !strings.Contains(audit, `<time datetime="2026-12-23T20:51:07Z" data-seconds>2026-12-23 20:51:07 UTC</time>`) {
+		t.Fatal("audit time lacks UTC fallback with datetime attribute")
+	}
+}

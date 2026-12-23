@@ -217,12 +217,25 @@
     );
   };
 
+  const localTimes = () => {
+    for (const t of document.querySelectorAll("time[datetime]:not([title])")) {
+      const d = new Date(t.dateTime);
+      if (Number.isNaN(d.getTime())) continue;
+      t.title = t.textContent;
+      t.textContent = d.toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "seconds" in t.dataset ? "medium" : "short",
+      });
+    }
+  };
+
   apply();
   system.addEventListener("change", apply);
   document.addEventListener("DOMContentLoaded", checkPasskeys);
   document.addEventListener("DOMContentLoaded", watchPending);
   document.addEventListener("DOMContentLoaded", apply);
   document.addEventListener("DOMContentLoaded", iosHint);
+  document.addEventListener("DOMContentLoaded", localTimes);
   document.addEventListener("click", (e) => {
     const set = e.target.closest("[data-theme-set]");
     if (set) {

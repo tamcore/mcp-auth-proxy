@@ -199,4 +199,10 @@ func TestTimesCarryMachineReadableUTC(t *testing.T) {
 	if !strings.Contains(audit, `<time datetime="2026-12-23T20:51:07Z" data-seconds>2026-12-23 20:51:07 UTC</time>`) {
 		t.Fatal("audit time lacks UTC fallback with datetime attribute")
 	}
+	_, admin := render(t, r, "admin", Page{User: &User{Name: testUser, Admin: true}, Data: AdminData{
+		Total: store.ActivityStat{LastActive: &at},
+	}})
+	if !strings.Contains(admin, `data-testid="stat-last-active"><time datetime="2026-12-23T20:51:07Z">`) {
+		t.Fatal("admin last-active stat escapes the time element")
+	}
 }

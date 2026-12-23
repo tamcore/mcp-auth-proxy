@@ -42,7 +42,7 @@ Under **Settings** (`/settings`) users change their password (all their other br
 
    > Session authorized until 2025-01-01T20:00:00Z. Retry the tool call you were blocked on.
 
-5. The client retries the original call — it now runs. The session allows further calls until it expires (`session_ttl`, default 8h; per-key override in the portal or with `key create --ttl`). To skip the code, use **Authorize now** on the key in the portal before the call; **End session** revokes the authorization early.
+5. The client retries the original call — it now runs. The session allows further calls until it expires (`session_ttl`, default 8h; per-key override in the portal or with `key create --ttl`). To skip the code, use **Authorize now** (or **Renew session**) on the key in the portal before the call; **Authorize/Renew for a custom time** grants one session for a given duration or until a given local time (up to 168h) without changing the key's TTL. **End session** revokes the authorization early.
 
 Per key, **Edit networks** in the portal sets two optional lists of CIDRs or addresses:
 

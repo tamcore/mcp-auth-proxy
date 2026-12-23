@@ -224,7 +224,7 @@ func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Tim
 	if err := g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeApproved); err != nil {
 		return time.Time{}, notPending(err, ErrNotPending)
 	}
-	return g.grantSession(ctx, key, store.OriginOTP, now)
+	return g.grantSession(ctx, key, store.OriginOTP, now, 0)
 }
 
 func (g *Gate) recordWrongAttempt(ctx context.Context, id string, attempts int) error {
@@ -245,8 +245,12 @@ func notPending(err, as error) error {
 	return err
 }
 
-func (g *Gate) grantSession(ctx context.Context, key *store.Key, origin string, now time.Time) (time.Time, error) {
-	ttl := time.Duration(key.TTLSeconds) * time.Second
+// grantSession stores a session for key; ttl > 0 overrides the key's TTL.
+func (g *Gate) grantSession(ctx context.Context, key *store.Key, origin string, now time.Time,
+	ttl time.Duration) (time.Time, error) {
+	if ttl <= 0 {
+		ttl = time.Duration(key.TTLSeconds) * time.Second
+	}
 	if ttl <= 0 {
 		ttl = g.defaultTTL
 	}
@@ -259,9 +263,10 @@ func (g *Gate) grantSession(ctx context.Context, key *store.Key, origin string, 
 }
 
 // Authorize grants key a session without a challenge; the owner does this
-// from the portal (origin approve).
-func (g *Gate) Authorize(ctx context.Context, key *store.Key) (time.Time, error) {
-	return g.grantSession(ctx, key, store.OriginApprove, g.now())
+// from the portal (origin approve). ttl > 0 is a one-off length that
+// overrides the key's TTL for this session only.
+func (g *Gate) Authorize(ctx context.Context, key *store.Key, ttl time.Duration) (time.Time, error) {
+	return g.grantSession(ctx, key, store.OriginApprove, g.now(), ttl)
 }
 
 // Approve handles the Approve button: sig must be the lowercase hex
@@ -301,7 +306,7 @@ func (g *Gate) resolve(ctx context.Context, id, sig, status string, grant bool) 
 	if err != nil {
 		return err
 	}
-	_, err = g.grantSession(ctx, key, store.OriginApprove, g.now())
+	_, err = g.grantSession(ctx, key, store.OriginApprove, g.now(), 0)
 	return err
 }
 

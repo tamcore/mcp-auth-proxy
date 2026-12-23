@@ -98,6 +98,21 @@ func assertBrowserTime(t *testing.T, loc playwright.Locator) {
 	must(t, expect.Locator(loc).ToHaveAttribute("title", at.UTC().Format("2006-01-02 15:04 UTC")))
 }
 
+// uiRenewUntil renews key's session until 10:00 tomorrow in the browser zone.
+func uiRenewUntil(t *testing.T, key playwright.Locator) {
+	t.Helper()
+	zone, err := time.LoadLocation(browserZone)
+	must(t, err)
+	y, m, d := time.Now().In(zone).AddDate(0, 0, 1).Date()
+	end := time.Date(y, m, d, 10, 0, 0, 0, zone)
+	oneOff := key.GetByTestId("one-off")
+	must(t, oneOff.Locator("summary").Click())
+	must(t, oneOff.GetByLabel("or until").Fill(end.Format("2006-01-02T15:04")))
+	must(t, oneOff.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Renew"}).Click())
+	until := key.GetByTestId("key-activity").Locator("time").Nth(2)
+	must(t, expect.Locator(until).ToHaveAttribute("datetime", end.UTC().Format(time.RFC3339)))
+}
+
 func TestUIPortalFlow(t *testing.T) {
 	e, logs := startMultiUserEnv(t)
 	page := newPage(t, e, playwright.BrowserNewContextOptions{
@@ -133,6 +148,7 @@ func TestUIPortalFlow(t *testing.T) {
 		t.Fatalf("key activity after a successful call: %q", activity)
 	}
 	assertBrowserTime(t, key.Locator("time").First())
+	uiRenewUntil(t, key)
 	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Revoke"}).Click())
 	must(t, expect.Locator(key.GetByText("revoked")).ToBeVisible())
 

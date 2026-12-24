@@ -9,6 +9,9 @@ import (
 	"io"
 	"net/url"
 	"strings"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
 // AuthRequest is a started OAuth link: the authorize URL to send the user to
@@ -76,8 +79,36 @@ func (u *Upstream) FinishLink(ctx context.Context, req *AuthRequest, code string
 		return err
 	}
 	tok.Upstream = u.cfg.Name
-	tok.UserID = u.owner
+	tok.UserID, tok.Server = u.owner, u.cfg.TokenServer()
 	return u.store.SaveUpstreamToken(ctx, tok)
+}
+
+// Linked reports whether the owner has a token for this server.
+func (u *Upstream) Linked(ctx context.Context) (bool, error) {
+	_, err := u.storedToken(ctx)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// storedToken returns the token of the owner. One for another server or
+// provider, from before a change of the configuration, reads as not found.
+func (u *Upstream) storedToken(ctx context.Context) (*store.UpstreamToken, error) {
+	tok, err := u.store.GetUpstreamToken(ctx, u.cfg.Name, u.owner)
+	if err != nil {
+		return nil, err
+	}
+	if !TokenFits(tok.Server, &u.cfg) {
+		return nil, store.ErrNotFound
+	}
+	return tok, nil
+}
+
+// TokenFits reports whether a stored token of server is for the upstream as it
+// is configured now.
+func TokenFits(server string, c *config.UpstreamConfig) bool {
+	return server == "" || server == c.TokenServer()
 }
 
 // LinkOptions parameterizes the one-time interactive linking flow.

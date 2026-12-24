@@ -4,6 +4,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -97,6 +99,16 @@ func (u *UpstreamConfig) Allows(username string) bool {
 		return true
 	}
 	return slices.Contains(u.Users, username)
+}
+
+// TokenServer identifies the server that an OAuth token of this upstream is for,
+// and the token endpoint that refreshes it. It is empty without oauth.
+func (u *UpstreamConfig) TokenServer() string {
+	if u.OAuth == nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(u.URL + "\x00" + u.OAuth.TokenURL))
+	return hex.EncodeToString(sum[:])
 }
 
 // UpstreamOAuthConfig is the OAuth client registration for an upstream that

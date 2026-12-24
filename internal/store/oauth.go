@@ -168,6 +168,7 @@ func (s *Store) AccessTokenByHash(ctx context.Context, hash string, now time.Tim
 type UpstreamToken struct {
 	Upstream     string
 	UserID       string
+	Server       string // see config.UpstreamConfig.TokenServer; empty if not known yet
 	AccessToken  string
 	RefreshToken string
 	ExpiresAt    *time.Time
@@ -181,10 +182,10 @@ func (s *Store) GetUpstreamToken(ctx context.Context, upstream, userID string) (
 	var expires any
 	var created, updated string
 	err := scanOne(ctx, s,
-		`SELECT upstream, user_id, access_token, refresh_token, expires_at, created_at, updated_at
+		`SELECT upstream, user_id, server, access_token, refresh_token, expires_at, created_at, updated_at
 FROM upstream_tokens WHERE upstream = ? AND user_id = ?`,
 		[]any{upstream, userID},
-		&t.Upstream, &t.UserID, &t.AccessToken, &t.RefreshToken, &expires, &created, &updated)
+		&t.Upstream, &t.UserID, &t.Server, &t.AccessToken, &t.RefreshToken, &expires, &created, &updated)
 	if err != nil {
 		return nil, err
 	}
@@ -218,14 +219,26 @@ func (s *Store) SaveUpstreamToken(ctx context.Context, t *UpstreamToken) error {
 	now := FormatTime(nowUTC())
 	_, err := s.db.ExecContext(ctx, `
 INSERT INTO upstream_tokens
-    (upstream, user_id, access_token, refresh_token, expires_at, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (upstream, user_id) DO UPDATE SET access_token = excluded.access_token,
+    (upstream, user_id, server, access_token, refresh_token, expires_at, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (upstream, user_id) DO UPDATE SET server = excluded.server, access_token = excluded.access_token,
     refresh_token = excluded.refresh_token,
     expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
-		t.Upstream, t.UserID, t.AccessToken, t.RefreshToken, expires, now, now)
+		t.Upstream, t.UserID, t.Server, t.AccessToken, t.RefreshToken, expires, now, now)
 	if err != nil {
 		return fmt.Errorf("store: save upstream token: %w", err)
+	}
+	return nil
+}
+
+// BindUpstreamTokens records the server of tokens that were stored before the
+// database had this column. servers has the current one of each upstream.
+func (s *Store) BindUpstreamTokens(ctx context.Context, servers map[string]string) error {
+	for upstream, server := range servers {
+		if _, err := s.db.ExecContext(ctx, `UPDATE upstream_tokens SET server = ? WHERE upstream = ? AND server = ''`,
+			server, upstream); err != nil {
+			return fmt.Errorf("store: bind upstream tokens: %w", err)
+		}
 	}
 	return nil
 }
@@ -237,12 +250,12 @@ ON CONFLICT (upstream, user_id) DO UPDATE SET access_token = excluded.access_tok
 func (s *Store) ReplaceUpstreamToken(ctx context.Context, old, t *UpstreamToken) error {
 	expires := formatExpiry(t.ExpiresAt)
 	res, err := s.db.ExecContext(ctx, `
-UPDATE upstream_tokens SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ?
+UPDATE upstream_tokens SET server = ?, access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ?
 WHERE upstream = ? AND user_id = ? AND updated_at = ?
-    AND access_token = ? AND refresh_token = ? AND expires_at IS ?`,
-		t.AccessToken, t.RefreshToken, expires, FormatTime(nowUTC()),
-		old.Upstream, old.UserID, FormatTime(old.UpdatedAt), old.AccessToken, old.RefreshToken,
-		formatExpiry(old.ExpiresAt))
+    AND server = ? AND access_token = ? AND refresh_token = ? AND expires_at IS ?`,
+		t.Server, t.AccessToken, t.RefreshToken, expires, FormatTime(nowUTC()),
+		old.Upstream, old.UserID, FormatTime(old.UpdatedAt),
+		old.Server, old.AccessToken, old.RefreshToken, formatExpiry(old.ExpiresAt))
 	if err != nil {
 		return fmt.Errorf("store: replace upstream token: %w", err)
 	}

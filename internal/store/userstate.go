@@ -32,21 +32,21 @@ JOIN keys k ON k.id = s.key_id WHERE k.user_id = ?`, userID)
 	return ends, rows.Err()
 }
 
-// LinkedUpstreams returns the names of the upstreams that the user has a token
-// for.
-func (s *Store) LinkedUpstreams(ctx context.Context, userID string) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT upstream FROM upstream_tokens WHERE user_id = ?`, userID)
+// LinkedUpstreams returns the upstreams that the user has a token for, with the
+// server of the token (UpstreamToken.Server).
+func (s *Store) LinkedUpstreams(ctx context.Context, userID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT upstream, server FROM upstream_tokens WHERE user_id = ?`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list linked upstreams: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	linked := map[string]bool{}
+	linked := map[string]string{}
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var name, server string
+		if err := rows.Scan(&name, &server); err != nil {
 			return nil, fmt.Errorf("store: scan linked upstream: %w", err)
 		}
-		linked[name] = true
+		linked[name] = server
 	}
 	return linked, rows.Err()
 }

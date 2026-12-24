@@ -101,7 +101,7 @@ func (ui *WebUI) handleUpstreamTools(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = up.Close() }()
 	if up.OAuth() {
-		if _, err := ui.store.GetUpstreamToken(r.Context(), name, user.ID); err != nil {
+		if linked, err := up.Linked(r.Context()); err != nil || !linked {
 			writeJSON(w, http.StatusBadGateway, map[string]string{errorField: name + " is not linked for your account."})
 			return
 		}

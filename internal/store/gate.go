@@ -126,18 +126,51 @@ func endSession(ctx context.Context, tx *sql.Tx, keyID string, now time.Time) er
 	return supersedePending(ctx, tx, keyID, now)
 }
 
-// retirePending closes pending challenges at ?2: one that is past its deadline
-// stays expired, a live one is superseded. julianday compares as time; the
-// stored RFC 3339 text does not sort.
-const retirePending = `UPDATE challenges SET status =
-    CASE WHEN julianday(expires_at) > julianday(?2) THEN 'superseded' ELSE 'exhausted' END
-WHERE status = 'pending' AND key_id `
-
 func supersedePending(ctx context.Context, tx *sql.Tx, keyID string, now time.Time) error {
-	if _, err := tx.ExecContext(ctx, retirePending+`= ?1`, keyID, FormatTime(now)); err != nil {
-		return fmt.Errorf("store: supersede pending challenge: %w", err)
+	return retirePending(ctx, tx, `?1`, keyID, now)
+}
+
+// retirePending closes the pending challenges of the keys that the SQL list
+// keys selects (?1 is arg): a live one is superseded, one at or past its
+// deadline stays expired. Deadlines are compared in Go like in the gate: SQL
+// time functions stop at milliseconds, and the stored text does not sort.
+func retirePending(ctx context.Context, tx *sql.Tx, keys string, arg any, now time.Time) error {
+	status, err := retiredStatuses(ctx, tx, keys, arg, now)
+	if err != nil {
+		return fmt.Errorf("store: read pending challenges: %w", err)
+	}
+	for id, st := range status {
+		if err := resolveChallenge(ctx, tx, id, st); err != nil {
+			return fmt.Errorf("store: supersede pending challenge: %w", err)
+		}
 	}
 	return nil
+}
+
+func retiredStatuses(ctx context.Context, tx *sql.Tx, keys string, arg any,
+	now time.Time) (map[string]string, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, expires_at FROM challenges WHERE status = 'pending' AND key_id IN (`+keys+`)`, arg)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, expires string
+		if err := rows.Scan(&id, &expires); err != nil {
+			return nil, err
+		}
+		deadline, err := ParseTime(expires)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = ChallengeExhausted
+		if now.Before(deadline) {
+			out[id] = ChallengeSuperseded
+		}
+	}
+	return out, rows.Err()
 }
 
 // Challenge is a pending one-time-code gate for one key. PendingOTP carries the

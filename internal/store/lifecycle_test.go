@@ -187,7 +187,7 @@ func addClientToken(t *testing.T, st *Store, now time.Time) {
 }
 
 func TestPastDeadlineStaysExpiredAcrossTransitions(t *testing.T) {
-	start := nowUTC()
+	start := time.Date(2026, 1, 2, 3, 4, 5, 678_901_234, time.UTC)
 	deadline := start.Add(time.Minute) // set by seedPending
 	for name, change := range map[string]func(*Store, time.Time) error{
 		"new request": func(s *Store, now time.Time) error {
@@ -209,7 +209,9 @@ func TestPastDeadlineStaysExpiredAcrossTransitions(t *testing.T) {
 			want string
 		}{
 			{"live", deadline.Add(-time.Second), ChallengeSuperseded},
+			{"last instant before", deadline.Add(-time.Nanosecond), ChallengeSuperseded},
 			{"at the deadline", deadline, ChallengeExhausted},
+			{"first instant after", deadline.Add(time.Nanosecond), ChallengeExhausted},
 			{"past the deadline", deadline.Add(time.Second), ChallengeExhausted},
 		} {
 			t.Run(name+"/"+tc.name, func(t *testing.T) {

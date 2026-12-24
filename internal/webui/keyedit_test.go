@@ -88,16 +88,7 @@ func TestRemoveRevokedKeyAndAuthzExpiry(t *testing.T) {
 		t.Fatal("key with session must show when the authorization expires")
 	}
 	remove := func(cookie *http.Cookie) int {
-		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/portal/key/delete",
-			strings.NewReader(url.Values{"id": {key.ID}}.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.AddCookie(cookie)
-		resp, err := noRedirectClient().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = resp.Body.Close()
-		return resp.StatusCode
+		return postStatus(t, ts, cookie, "/portal/key/delete", url.Values{"id": {key.ID}})
 	}
 	if code := remove(bob); code != http.StatusNotFound {
 		t.Fatalf("active key removal: want 404, got %d", code)

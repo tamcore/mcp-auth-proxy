@@ -171,6 +171,19 @@ func TestUIPortalFlow(t *testing.T) {
 	confirmAction(t, key, revokeButton)
 	must(t, expect.Locator(key.GetByText("revoked")).ToBeVisible())
 
+	uiToolsOfOwnAndGlobalServer(t, page)
+
+	gotoPath(t, page, auditPath)
+	must(t, expect.Locator(page.GetByTestId("audit-row").First()).ToContainText("echo__echo"))
+
+	gotoPath(t, page, "/admin")
+	bob := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: bobName})
+	must(t, bob.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "New invite link"}).Click())
+	must(t, expect.Locator(page.GetByTestId("new-invite")).ToContainText("/invite/"))
+}
+
+func uiToolsOfOwnAndGlobalServer(t *testing.T, page playwright.Page) {
+	t.Helper()
 	must(t, page.Locator("#up-name").Fill("mine"))
 	must(t, page.Locator("#up-url").Fill(httpMCPUpstream(t)))
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: addServerButton}).Click())
@@ -186,14 +199,6 @@ func TestUIPortalFlow(t *testing.T) {
 	must(t, dialog.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Close"}).Click())
 	confirmAction(t, own, deleteButton)
 	must(t, expect.Locator(own).ToHaveCount(0))
-
-	gotoPath(t, page, auditPath)
-	must(t, expect.Locator(page.GetByTestId("audit-row").First()).ToContainText("echo__echo"))
-
-	gotoPath(t, page, "/admin")
-	bob := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: bobName})
-	must(t, bob.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "New invite link"}).Click())
-	must(t, expect.Locator(page.GetByTestId("new-invite")).ToContainText("/invite/"))
 }
 
 // uiSetPushTarget saves the fake ntfy as push target through the portal form.

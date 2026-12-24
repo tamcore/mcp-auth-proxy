@@ -66,16 +66,8 @@ func TestPortalKeyCreateVisibilityAndAudit(t *testing.T) {
 
 	// create a key choosing an upstream bob-only/private not allowed: "private" IS alice's; use a bogus one
 	form := url.Values{labelField: {testClaude}, upstreamField: {testEcho, "bogus"}}
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/portal/key", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	resp, err := noRedirectClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("bogus upstream must be rejected: %d", resp.StatusCode)
+	if code := postStatus(t, ts, cookie, "/portal/key", form); code != http.StatusBadRequest {
+		t.Fatalf("bogus upstream must be rejected: %d", code)
 	}
 
 	// valid creation shows the token once
@@ -91,37 +83,20 @@ func TestPortalKeyCreateVisibilityAndAudit(t *testing.T) {
 	}
 
 	// audit entry visible on the audit page
-	resp2 := strings.NewReader("")
-	_ = resp2
 	if err := st.AppendAudit(context.Background(), &store.AuditEntry{
 		ID: "a_1", UserID: alice.ID, KeyID: keys[0].ID, KeyLabel: testClaude,
 		ToolName: "echo__echo", Arguments: `{"text":"hi"}`, CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/portal/audit", nil)
-	req.AddCookie(cookie)
-	resp, err = noRedirectClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if !strings.Contains(string(page), "echo__echo") || !strings.Contains(string(page), "text") {
+	page := pageBody(t, ts.URL+"/portal/audit", cookie)
+	if !strings.Contains(page, "echo__echo") || !strings.Contains(page, "text") {
 		t.Fatalf("audit page missing entry: %s", page)
 	}
 
 	// bob cannot see alice's audit
-	bobCookie := login(t, ts, testBob, "pw-bob")
-	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/portal/audit", nil)
-	req.AddCookie(bobCookie)
-	resp, err = noRedirectClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, _ = io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if strings.Contains(string(page), "echo__echo") {
+	page = pageBody(t, ts.URL+"/portal/audit", login(t, ts, testBob, "pw-bob"))
+	if strings.Contains(page, "echo__echo") {
 		t.Fatal("bob must not see alice's audit entries")
 	}
 }

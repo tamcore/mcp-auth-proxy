@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -55,6 +56,11 @@ func (n *newTokens) take(keyID, userID string) string {
 // newSubmission is the single-use ID that a rendered create form carries.
 func newSubmission() string { return rand.Text() }
 
+// submissionOf returns the ID of the posted form, or a new one for a script.
+func submissionOf(r *http.Request) string {
+	return cmp.Or(r.PostForm.Get(submissionField), newSubmission())
+}
+
 // submissionKeyID derives the key ID from the form's submission ID, so the
 // store recognizes a repeated submission by the ID.
 func submissionKeyID(userID, submission string) string {
@@ -89,10 +95,6 @@ func (ui *WebUI) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		ui.refuseForm(w, r, user, "create", "", fieldError{ttlField, err.Error()}, r.PostForm)
 		return
 	}
-	submission := r.PostForm.Get(submissionField)
-	if submission == "" {
-		submission = newSubmission() // a script, not the portal form
-	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		http.Error(w, "rng failure", http.StatusInternalServerError)
@@ -100,7 +102,7 @@ func (ui *WebUI) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	}
 	token := identity.StaticPrefix + hex.EncodeToString(raw)
 	key := &store.Key{
-		ID:         submissionKeyID(user.ID, submission),
+		ID:         submissionKeyID(user.ID, submissionOf(r)),
 		Kind:       store.KeyKindStatic,
 		Label:      label,
 		SecretHash: store.HashSecret(token),

@@ -107,6 +107,20 @@ func TestToolSetReadsEveryPageInOrder(t *testing.T) {
 	}
 }
 
+// pagerWithLaterPages serves first, and then later until healthy.
+func pagerWithLaterPages(first *mcp.ListToolsResult, healthy *atomic.Bool,
+	later func(context.Context, string) (*mcp.ListToolsResult, error)) *pager {
+	return &pager{page: func(ctx context.Context, cursor string) (*mcp.ListToolsResult, error) {
+		if cursor == "" {
+			return first, nil
+		}
+		if healthy.Load() {
+			return &mcp.ListToolsResult{Tools: []*mcp.Tool{tool("b")}}, nil
+		}
+		return later(ctx, cursor)
+	}}
+}
+
 func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 	first := &mcp.ListToolsResult{Tools: []*mcp.Tool{tool("a")}, NextCursor: "p2"}
 	const stalled = "did not answer in time"
@@ -136,15 +150,7 @@ func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var healthy atomic.Bool
-			p := &pager{page: func(ctx context.Context, cursor string) (*mcp.ListToolsResult, error) {
-				if cursor == "" {
-					return first, nil
-				}
-				if healthy.Load() {
-					return &mcp.ListToolsResult{Tools: []*mcp.Tool{tool("b")}}, nil
-				}
-				return tc.later(ctx, cursor)
-			}}
+			p := pagerWithLaterPages(first, &healthy, tc.later)
 			u := p.upstream(t)
 			wait := 30 * time.Second
 			if tc.want == stalled {

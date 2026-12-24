@@ -89,11 +89,7 @@ func (ui *WebUI) handleAdminInvite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	submission := r.PostForm.Get(submissionField)
-	if submission == "" {
-		submission = newSubmission() // a script, not the admin form
-	}
-	result := "i_" + submissionHash("invite-submission", admin.ID, user.ID, submission)
+	result := "i_" + submissionHash("invite-submission", admin.ID, user.ID, submissionOf(r))
 	token, err := ui.store.CreateInviteOnce(r.Context(), result, user.ID, time.Now().UTC())
 	if err != nil {
 		ui.logger.Error("create invite", "user", user.Username, "error", err)

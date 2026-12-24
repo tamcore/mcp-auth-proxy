@@ -17,14 +17,9 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
-func TestRefreshRotationPersists(t *testing.T) {
-	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "proxy.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
-
+// rotatingTokenServer answers each refresh with a new token set and counts them.
+func rotatingTokenServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
 	var refreshes atomic.Int32
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
@@ -44,18 +39,36 @@ func TestRefreshRotationPersists(t *testing.T) {
 			"expires_in":    3600,
 		})
 	}))
-	defer tokenSrv.Close()
+	t.Cleanup(tokenSrv.Close)
+	return tokenSrv, &refreshes
+}
 
-	// Upstream API: 401 without the right bearer, 200 with it.
-	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer at-new-1" {
+// serverAccepting answers 401 without the right bearer token and 200 with it.
+func serverAccepting(t *testing.T, bearer string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+bearer {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
-	defer apiSrv.Close()
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestRefreshRotationPersists(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "proxy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	tokenSrv, refreshes := rotatingTokenServer(t)
+
+	apiSrv := serverAccepting(t, "at-new-1")
 
 	cfg := config.UpstreamConfig{
 		Name: "api",

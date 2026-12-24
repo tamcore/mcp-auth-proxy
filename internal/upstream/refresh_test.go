@@ -180,6 +180,16 @@ func TestRequestsThatFailTogetherShareOneRefresh(t *testing.T) {
 	}
 }
 
+// expire lets the stored token expire, so that the next request refreshes it.
+func (rt *authRoundTripper) expire(t *testing.T) {
+	t.Helper()
+	rt.up.logger = slog.New(slog.DiscardHandler)
+	if _, err := rt.up.store.DB().ExecContext(t.Context(), `UPDATE upstream_tokens SET expires_at = ?`,
+		store.FormatTime(time.Now().Add(-time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRefreshDoesNotUndoAChangeOfTheLink(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(st *store.Store) error
@@ -203,11 +213,7 @@ func TestRefreshDoesNotUndoAChangeOfTheLink(t *testing.T) {
 			<-release
 			sendNewToken(w)
 		})
-		rt.up.logger = slog.New(slog.DiscardHandler)
-		if _, err := rt.up.store.DB().ExecContext(t.Context(), `UPDATE upstream_tokens SET expires_at = ?`,
-			store.FormatTime(time.Now().Add(-time.Hour))); err != nil {
-			t.Fatal(err)
-		}
+		rt.expire(t)
 		type answer struct {
 			token string
 			err   error
@@ -248,11 +254,7 @@ func TestUnreadableLinkAfterARefreshUsesNoToken(t *testing.T) {
 		}
 		sendNewToken(w)
 	})
-	rt.up.logger = slog.New(slog.DiscardHandler)
-	if _, err := rt.up.store.DB().ExecContext(t.Context(), `UPDATE upstream_tokens SET expires_at = ?`,
-		store.FormatTime(time.Now().Add(-time.Hour))); err != nil {
-		t.Fatal(err)
-	}
+	rt.expire(t)
 	var forwarded atomic.Int32
 	mcpSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { forwarded.Add(1) }))
 	t.Cleanup(mcpSrv.Close)

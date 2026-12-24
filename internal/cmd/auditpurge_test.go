@@ -68,21 +68,7 @@ func TestRunningProcessPurgesOnSchedule(t *testing.T) {
 		if n := stored(); n != 1 {
 			t.Fatalf("%d entries after the scheduled purge, want 1", n)
 		}
-		last := time.Now().Add(-10 * time.Minute).Unix()
-		const name = "mcp_proxy_audit_purge_last_success_timestamp_seconds"
-		families, err := m.Registry().Gather()
-		if err != nil {
-			t.Fatal(err)
-		}
-		found := false
-		for _, f := range families {
-			if f.GetName() == name {
-				found = f.GetMetric()[0].GetGauge().GetValue() == float64(last)
-			}
-		}
-		if !found {
-			t.Error("the metric does not have the time of the last purge")
-		}
+		wantLastPurge(t, m, time.Now().Add(-10*time.Minute))
 		cancel()
 		<-done
 		if err := st.Close(); err != nil {
@@ -123,4 +109,22 @@ func TestRunningProcessRevokesUnusedOAuthKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func wantLastPurge(t *testing.T, m *metrics.Metrics, at time.Time) {
+	t.Helper()
+	const name = "mcp_proxy_audit_purge_last_success_timestamp_seconds"
+	families, err := m.Registry().Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range families {
+		if f.GetName() == name {
+			found = f.GetMetric()[0].GetGauge().GetValue() == float64(at.Unix())
+		}
+	}
+	if !found {
+		t.Error("the metric does not have the time of the last purge")
+	}
 }

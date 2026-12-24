@@ -12,6 +12,7 @@ linters:
     - copyloopvar
     - dupl
     - errcheck
+    - funlen
     - goconst
     - gocyclo
     - govet
@@ -25,12 +26,29 @@ linters:
     - unparam
     - unused
   settings:
+    funlen:
+      lines: 50
+      statements: -1
+      ignore-comments: false
     gocyclo:
       min-complexity: 15
     lll:
       line-length: 120
     nakedret:
       max-func-lines: 0
+  exclusions:
+    rules:
+      # Known debt over the limit of 50 lines. A function leaves this list when
+      # it is split; a new one does not join it.
+      - linters: [funlen]
+        path: ^internal/cmd/(key|serve|upstream)\.go$
+        text: "'(runKeyCreate|runServe|newUpstreamCmd)'"
+      - linters: [funlen]
+        path: ^internal/config/config\.go$
+        text: "'Load'"
+      - linters: [funlen]
+        path: ^e2e/multiuser_test\.go$
+        text: "'startMultiUserEnvAt'"
 
 formatters:
   enable:

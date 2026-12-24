@@ -70,105 +70,42 @@ func TestLegacyNtfyBlockIsFlagged(t *testing.T) {
 	}
 }
 
+const (
+	validBase = "base_url: http://x\nstate_dir: ./data\n"
+	validUp   = "upstreams: [{name: e, command: [x]}]\n"
+)
+
 func TestValidationFailures(t *testing.T) {
 	cases := map[string]string{
-		"empty base_url": `
-base_url: ""
-state_dir: ./data
-upstreams: [{name: e, command: [x]}]
-`,
-		"upstream with both url and command": `
-base_url: http://x
-state_dir: ./data
-upstreams: [{name: e, url: http://u, command: [x]}]
-`,
-		"duplicate upstream names": `
-base_url: http://x
-state_dir: ./data
-upstreams: [{name: e, command: [x]}, {name: e, url: http://u}]
-`,
-		"oauth client without redirect": `
-base_url: http://x
-state_dir: ./data
-upstreams: [{name: e, command: [x]}]
-oauth:
-  clients: [{client_id: c, name: C}]
-`,
-		"ops listener on the app address": `
-base_url: http://x
-state_dir: ./data
-listen_addr: 127.0.0.1:8080
-ops_listen_addr: 127.0.0.1:8080
-upstreams: [{name: e, command: [x]}]
-`,
-		"relative base_url": `
-base_url: proxy.example
-state_dir: ./data
-upstreams: [{name: e, command: [x]}]
-`,
-		"base_url with a path": `
-base_url: https://proxy.example/mcp
-state_dir: ./data
-upstreams: [{name: e, command: [x]}]
-`,
-		"base_url with userinfo": `
-base_url: https://u:p@proxy.example
-state_dir: ./data
-upstreams: [{name: e, command: [x]}]
-`,
-		"base_url with an odd scheme": `
-base_url: ftp://proxy.example
-state_dir: ./data
-upstreams: [{name: e, command: [x]}]
-`,
-		"duplicate oauth client_id": `
-base_url: http://x
-state_dir: ./data
-upstreams: [{name: e, command: [x]}]
-oauth:
-  clients:
-    - {client_id: c, name: A, redirect_uris: [https://a/cb]}
-    - {client_id: c, name: B, redirect_uris: [https://b/cb]}
-`,
-		"admin name with spaces": `
-base_url: http://x
-state_dir: ./data
-users: [alice]
-admins: ["alice "]
-upstreams: [{name: e, command: [x]}]
-`,
-		"admin that is no user": `
-base_url: http://x
-state_dir: ./data
-users: [alice]
-admins: [bob]
-upstreams: [{name: e, command: [x]}]
-`,
-		"user name with spaces": `
-base_url: http://x
-state_dir: ./data
-users: ["alice "]
-upstreams: [{name: e, command: [x]}]
-`,
-		"confidential oauth client": `
-base_url: http://x
-state_dir: ./data
-upstreams: [{name: e, command: [x]}]
-oauth:
-  clients: [{client_id: c, name: C, redirect_uris: [https://c/cb], confidential: true}]
-`,
-		"users differing only in case": `
-base_url: http://x
-state_dir: ./data
-users: [philipp, Philipp]
-upstreams: [{name: e, command: [x]}]
-`,
-		"bad otp digits": `
-base_url: http://x
-state_dir: ./data
-otp: {digits: 2}
-upstreams: [{name: e, command: [x]}]
-`,
+		"upstream with both url and command": validBase + "upstreams: [{name: e, url: http://u, command: [x]}]",
+		"duplicate upstream names":           validBase + "upstreams: [{name: e, command: [x]}, {name: e, url: http://u}]",
+	}
+	for name, raw := range map[string]string{
+		"empty base_url":              "",
+		"relative base_url":           "proxy.example",
+		"base_url with a path":        "https://proxy.example/mcp",
+		"base_url with userinfo":      "https://u:p@proxy.example",
+		"base_url with an odd scheme": "ftp://proxy.example",
+	} {
+		cases[name] = "base_url: \"" + raw + "\"\nstate_dir: ./data\n" + validUp
+	}
+	for name, extra := range map[string]string{
+		"oauth client without redirect":   "oauth: {clients: [{client_id: c, name: C}]}",
+		"ops listener on the app address": "listen_addr: 127.0.0.1:8080\nops_listen_addr: 127.0.0.1:8080",
+		"duplicate oauth client_id": "oauth: {clients: [{client_id: c, name: A, redirect_uris: [https://a/cb]}, " +
+			"{client_id: c, name: B, redirect_uris: [https://b/cb]}]}",
+		"admin name with spaces": "users: [alice]\nadmins: [\"alice \"]",
+		"admin that is no user":  "users: [alice]\nadmins: [bob]",
+		"user name with spaces":  "users: [\"alice \"]",
+		"confidential oauth client": "oauth: {clients: [{client_id: c, name: C, " +
+			"redirect_uris: [https://c/cb], confidential: true}]}",
+		"users differing only in case": "users: [philipp, Philipp]",
+		"bad otp digits":               "otp: {digits: 2}",
+	} {
+		cases[name] = validBase + validUp + extra
+	}
+	if _, err := Load(writeCfg(t, validBase+validUp)); err != nil {
+		t.Fatalf("the base of the cases must be valid: %v", err)
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {

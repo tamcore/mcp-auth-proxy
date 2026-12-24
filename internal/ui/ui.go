@@ -70,7 +70,23 @@ func New(logger *slog.Logger) *Renderer {
 		versions[name] = hex.EncodeToString(sum[:4])
 		r.assets[name] = asset{body: body, ctype: mime.TypeByExtension(path.Ext(name))}
 	}
-	funcs := template.FuncMap{
+	layout := template.Must(template.New("layout").Funcs(templateFuncs(versions)).ParseFS(files, "templates/layout.tmpl"))
+	pages, err := fs.Glob(files, "templates/*.tmpl")
+	if err != nil {
+		panic(err)
+	}
+	for _, p := range pages {
+		name := strings.TrimSuffix(path.Base(p), ".tmpl")
+		if name == "layout" {
+			continue
+		}
+		r.pages[name] = template.Must(template.Must(layout.Clone()).ParseFS(files, p))
+	}
+	return r
+}
+
+func templateFuncs(versions map[string]string) template.FuncMap {
+	return template.FuncMap{
 		"asset":  func(name string) string { return "/static/" + name + "?v=" + versions[name] },
 		"themes": func() []string { return []string{"auto", "light", "dark"} },
 		"list":   func(v ...any) []any { return v },
@@ -104,19 +120,6 @@ func New(logger *slog.Logger) *Renderer {
 		},
 		"stamp": func(t time.Time) template.HTML { return timeTag(t, "2006-01-02 15:04:05 UTC", " data-seconds") },
 	}
-	layout := template.Must(template.New("layout").Funcs(funcs).ParseFS(files, "templates/layout.tmpl"))
-	pages, err := fs.Glob(files, "templates/*.tmpl")
-	if err != nil {
-		panic(err)
-	}
-	for _, p := range pages {
-		name := strings.TrimSuffix(path.Base(p), ".tmpl")
-		if name == "layout" {
-			continue
-		}
-		r.pages[name] = template.Must(template.Must(layout.Clone()).ParseFS(files, p))
-	}
-	return r
 }
 
 // timeTag renders t in UTC as the fallback text; app.js rewrites it to the browser's zone.

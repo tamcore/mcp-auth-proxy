@@ -44,6 +44,10 @@ jobs:
             exit 1
           fi
 
+      # Function length is checked by funlen in .golangci.yml.
+      - name: Verify file length
+        run: .github/scripts/assert-file-length.sh
+
       - name: Verify go mod tidy
         run: |
           go mod tidy

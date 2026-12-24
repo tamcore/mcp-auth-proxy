@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -42,6 +43,28 @@ func (d *directTransport) serve(tool string) {
 		&mcp.StreamableHTTPOptions{Stateless: true}))
 }
 
+// onlyTool returns the tool that a client of the key sees next to auth.
+func onlyTool(t *testing.T, p *Proxy, key *store.Key) string {
+	t.Helper()
+	srv, err := p.ServerFor(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	synctest.Wait() // for a check in the background
+	sess := connectClient(t, srv)
+	defer func() { _ = sess.Close() }()
+	res, err := sess.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		if tool.Name != AuthToolName {
+			return tool.Name
+		}
+	}
+	return ""
+}
+
 // TestToolsStayCurrentWhileAnotherUpstreamFails has a server that changes its
 // tools without a new connection, next to one that is always down.
 func TestToolsStayCurrentWhileAnotherUpstreamFails(t *testing.T) {
@@ -70,26 +93,7 @@ func TestToolsStayCurrentWhileAnotherUpstreamFails(t *testing.T) {
 					}
 				})
 				key.Upstreams = tc.servers
-				tool := func() string {
-					t.Helper()
-					srv, err := p.ServerFor(t.Context(), key)
-					if err != nil {
-						t.Fatal(err)
-					}
-					synctest.Wait() // for a check in the background
-					sess := connectClient(t, srv)
-					defer func() { _ = sess.Close() }()
-					res, err := sess.ListTools(t.Context(), nil)
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, tool := range res.Tools {
-						if tool.Name != AuthToolName {
-							return tool.Name
-						}
-					}
-					return ""
-				}
+				tool := func() string { return onlyTool(t, p, key) }
 				if got := tool(); got != "live__old" {
 					t.Fatalf("first tool list: %q", got)
 				}

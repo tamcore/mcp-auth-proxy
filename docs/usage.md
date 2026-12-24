@@ -4,7 +4,7 @@
 
 The instance is multi-user. Usernames are declared in the config (`users:`); admins only via `admins:`. A configured user missing from the database is created on start with a **single-use invite link** (`{base_url}/invite/{token}`, logged on every start until used) through which they set their own password — no passwords are handed over in plaintext. Only the newest link per user is valid, invite tokens are stored as hashes only, and links never appear in the web UI except once, right after an admin mints one.
 
-Admins (`/admin`) can temporarily disable users (their keys stop working immediately), see which users still have an invite pending, and mint new invite links. The page also shows activity for the instance and per user: last active, last successful tool call, last granted and denied authorization, tool calls (audit log entries, so within `audit.retention`), granted/denied/expired authorization counts, pending requests, and active/revoked keys. The values come from the database and survive restarts.
+Admins (`/admin`) can temporarily disable users (their keys stop working immediately), see which users still have an invite pending, and mint new invite links. The page also shows activity for the instance and per user: last active, last successful tool call, last granted and denied authorization, tool calls (audit log entries, so within `audit.retention`), granted/denied/expired/superseded authorization counts, pending requests, and active/revoked keys. The values come from the database and survive restarts.
 
 ### Account lifecycle
 
@@ -56,7 +56,7 @@ Under **Settings** (`/settings`) users change their password (all their other br
 
    > Session authorized until 2025-01-01T20:00:00Z. Retry the tool call you were blocked on.
 
-5. The client retries the original call — it now runs. The session allows further calls until it expires (`session_ttl`, default 8h; per-key override in the portal or with `key create --ttl`). To skip the code, use **Authorize now** (or **Renew session**) on the key in the portal before the call; **Authorize/Renew for a custom time** grants one session for a given duration or until a given local time (up to 168h) without changing the key's TTL. **End session** revokes the authorization early.
+5. The client retries the original call — it now runs. The session allows further calls until it expires (`session_ttl`, default 8h; per-key override in the portal or with `key create --ttl`). To skip the code, use **Authorize now** (or **Renew session**) on the key in the portal before the call; **Authorize/Renew for a custom time** grants one session for a given duration or until a given local time (up to 168h) without changing the key's TTL. **End session** revokes the authorization early. Each of these actions, and a newer request, supersedes the request that was still open on the key: its code and its Approve/Deny links stop working, and the next blocked call creates a new request.
 
 Per key, **Edit networks** in the portal sets two optional lists of CIDRs or addresses:
 

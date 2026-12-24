@@ -2,10 +2,12 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/metrics"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
@@ -29,8 +31,11 @@ func (p *Proxy) gateBlocked(ctx context.Context, key *store.Key, who metrics.Who
 	if p.gate.Check(ctx, key.ID) {
 		return nil
 	}
-	p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolBlocked, 0)
 	msg, err := p.gate.Block(ctx, key, fullName)
+	if errors.Is(err, gate.ErrAuthorized) {
+		return nil
+	}
+	p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolBlocked, 0)
 	if err != nil {
 		p.logger.Error("gate block failed", "key", key.ID, "tool", fullName, "error", err)
 		return errorResult("Blocked: authorization could not be started. Retry the call.")

@@ -119,12 +119,8 @@ func (s *Store) RevokeKey(ctx context.Context, id string, at time.Time) error {
 		FormatTime(at), id); err != nil {
 		return fmt.Errorf("store: revoke key: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE key_id = ?`, id); err != nil {
-		return fmt.Errorf("store: drop session on revoke: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE challenges SET status = 'exhausted' WHERE key_id = ? AND status = 'pending'`, id); err != nil {
-		return fmt.Errorf("store: supersede challenges on revoke: %w", err)
+	if err := endSession(ctx, tx, id, at); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

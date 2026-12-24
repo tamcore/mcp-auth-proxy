@@ -77,7 +77,7 @@ func TestSessionExpiryReadsNotFound(t *testing.T) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	if err := st.UpsertSession(ctx, sess); err != nil {
+	if err := st.GrantSession(ctx, sess, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.GetSession(ctx, testKeyID, now.Add(30*time.Minute)); err != nil {
@@ -88,7 +88,7 @@ func TestSessionExpiryReadsNotFound(t *testing.T) {
 	}
 	// Upsert replaces.
 	sess2 := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(3 * time.Hour), Origin: OriginApprove}
-	if err := st.UpsertSession(ctx, sess2); err != nil {
+	if err := st.GrantSession(ctx, sess2, ""); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.GetSession(ctx, testKeyID, now.Add(2*time.Hour))
@@ -119,7 +119,7 @@ func TestChallengeSupersedeAndStatus(t *testing.T) {
 		t.Fatalf("want c2 pending, got %+v %v", got, err)
 	}
 	old, err := st.ChallengeByID(ctx, "c1")
-	if err != nil || old.Status != ChallengeExhausted {
+	if err != nil || old.Status != ChallengeSuperseded {
 		t.Fatalf("c1 should be superseded, got %+v %v", old, err)
 	}
 	// Expired pending reads not-found.
@@ -168,7 +168,8 @@ func TestRevokeKillsSessionAndChallenge(t *testing.T) {
 	if err := st.CreateKey(ctx, k); err != nil {
 		t.Fatal(err)
 	}
-	_ = st.UpsertSession(ctx, &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP})
+	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	_ = st.GrantSession(ctx, sess, "")
 	_ = st.CreateChallenge(ctx, newTestChallenge("c1", "h", "t", now, now.Add(time.Minute)))
 	if err := st.RevokeKey(ctx, testKeyID, now); err != nil {
 		t.Fatal(err)
@@ -419,7 +420,7 @@ func TestDeleteRevokedKeyKeepsAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := &Session{KeyID: k.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: "otp"}
-	if err := st.UpsertSession(ctx, sess); err != nil {
+	if err := st.GrantSession(ctx, sess, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AppendAudit(ctx, &AuditEntry{ID: "a_del", UserID: owner, KeyID: k.ID, KeyLabel: k.Label,
@@ -478,7 +479,7 @@ func TestRevokedKeyGetsNoSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	err := st.UpsertSession(ctx, sess)
+	err := st.GrantSession(ctx, sess, "")
 	if err != ErrNotFound {
 		t.Fatalf("revoked key: want ErrNotFound, got %v", err)
 	}
@@ -494,12 +495,13 @@ func TestRevokeIsAtomic(t *testing.T) {
 	if err := st.CreateKey(ctx, newTestKey(testKeyID, "h", now)); err != nil {
 		t.Fatal(err)
 	}
-	_ = st.UpsertSession(ctx, &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP})
+	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	_ = st.GrantSession(ctx, sess, "")
 	if _, err := st.db.ExecContext(ctx, `CREATE TRIGGER fail_supersede BEFORE UPDATE ON challenges
 BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
 		t.Fatal(err)
 	}
-	_ = st.CreateChallenge(ctx, newTestChallenge("c1", "h", "t", now, now.Add(time.Minute)))
+	insertChallenges(t, st, []seedChallenge{{"c1", testKeyID, ChallengePending, now}})
 	if err := st.RevokeKey(ctx, testKeyID, now); err == nil {
 		t.Fatal("revoke must fail")
 	}

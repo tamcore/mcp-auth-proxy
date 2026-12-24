@@ -284,6 +284,10 @@ func signResult(approve bool, err error) (int, ui.ResultData) {
 	case errors.Is(err, gate.ErrBadSignature):
 		return http.StatusForbidden, ui.ResultData{Tone: ui.ToneError, Heading: "Forbidden",
 			Message: "This link has an invalid signature."}
+	case errors.Is(err, gate.ErrSuperseded):
+		return http.StatusGone, ui.ResultData{Tone: ui.ToneError, Heading: "No longer current",
+			Message: "Nothing was changed. A newer request replaced this one, or the key was authorized, " +
+				"ended or revoked in the meantime. The portal shows the current state."}
 	default:
 		return http.StatusNotFound, ui.ResultData{Tone: ui.ToneError, Heading: "Not found",
 			Message: "This request is unknown or has expired."}

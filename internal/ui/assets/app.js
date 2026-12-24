@@ -114,8 +114,6 @@
     dec: (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer,
   };
 
-  window.proxyUI = { b64 }; // for the other scripts
-
   const postJSON = async (url, body) => {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
     const data = await res.json().catch(() => ({}));
@@ -265,7 +263,7 @@
     }
   };
 
-  window.proxyUI = { localTimes }; // for the other scripts
+  window.proxyUI = { b64, localTimes }; // for the other scripts
 
   apply();
   system.addEventListener("change", apply);

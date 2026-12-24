@@ -241,21 +241,33 @@
         : err.message,
     );
 
-  // Reload when pending requests appear or resolve, unless the user is busy.
+  // Swap in the server's current pending region; the rest of the page, with a
+  // new token or a half-filled form, stays as it is.
+  const updatePending = async (region) => {
+    const res = await fetch("/");
+    if (!res.ok) return;
+    const page = new DOMParser().parseFromString(await res.text(), "text/html");
+    const next = page.querySelector("[data-pending-region]");
+    if (!next) return;
+    const focused = region.contains(document.activeElement) && document.activeElement.closest("form")?.action;
+    region.replaceChildren(...next.childNodes);
+    region.hidden = next.hidden;
+    localTimes();
+    if (focused) [...region.querySelectorAll("form")].find((f) => f.action === focused)?.querySelector("button").focus();
+  };
+
   const watchPending = () => {
-    if (!document.querySelector("[data-pending-watch]")) return;
+    const region = document.querySelector("[data-pending-region]");
+    if (!region) return;
     const shown = () =>
-      [...document.querySelectorAll("[data-pending-id]")].map((e) => e.dataset.pendingId).sort().join();
+      [...region.querySelectorAll("[data-pending-id]")].map((e) => e.dataset.pendingId).sort().join();
     setInterval(async () => {
-      const busy =
-        document.activeElement?.matches("input, textarea, select") ||
-        document.querySelector("details[open], dialog[open]");
-      if (busy || document.hidden) return;
+      if (document.hidden) return;
       try {
         const res = await fetch("/portal/pending");
         if (!res.ok) return;
         const { ids } = await res.json();
-        if (ids.sort().join() !== shown()) location.reload();
+        if (ids.sort().join() !== shown()) await updatePending(region);
       } catch {}
     }, 5000);
   };
@@ -292,6 +304,8 @@
   document.addEventListener("DOMContentLoaded", apply);
   document.addEventListener("DOMContentLoaded", iosHint);
   document.addEventListener("DOMContentLoaded", localTimes);
+  // Back must not bring a shown token back from the page cache.
+  window.addEventListener("pagehide", () => document.querySelector("[data-one-time]")?.remove());
   document.addEventListener("submit", (e) => {
     const form = e.target.closest("[data-one-off]");
     if (!form) return;

@@ -50,11 +50,11 @@ func TestCreateKeyWithTTL(t *testing.T) {
 	if code := create("bad", "forever"); code != http.StatusBadRequest {
 		t.Fatalf("invalid ttl: want 400, got %d", code)
 	}
-	if code := create("short", "30m"); code != http.StatusOK {
-		t.Fatalf("create with ttl: want 200, got %d", code)
+	if code := create("short", "30m"); code != http.StatusSeeOther {
+		t.Fatalf("create with ttl: want 303, got %d", code)
 	}
-	if code := create("default", ""); code != http.StatusOK {
-		t.Fatalf("create without ttl: want 200, got %d", code)
+	if code := create("default", ""); code != http.StatusSeeOther {
+		t.Fatalf("create without ttl: want 303, got %d", code)
 	}
 	keys, err := st.ListKeys(context.Background())
 	if err != nil {

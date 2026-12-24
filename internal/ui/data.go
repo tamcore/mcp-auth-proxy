@@ -60,6 +60,10 @@ type PortalData struct {
 	NoPushTarget bool
 	Pending      []Pending
 	NewToken     string
+	// Notice explains a create result that has no token.
+	Notice string
+	// Submission makes the create form single-use.
+	Submission   string
 	MCPEndpoint  string
 	MCPURL       string
 	Servers      []Server

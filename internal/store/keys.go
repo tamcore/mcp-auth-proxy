@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -56,6 +57,38 @@ func (k *Key) Ref() string {
 
 // CreateKey inserts a key. upstreams is stored as JSON.
 func (s *Store) CreateKey(ctx context.Context, k *Key) error {
+	return createKey(ctx, s.db, k)
+}
+
+// CreateKeyOnce inserts a key unless this method already created one with the
+// same ID, even if that key was deleted since. It reports whether it did.
+func (s *Store) CreateKeyOnce(ctx context.Context, k *Key) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("store: begin create key: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if isNew, err := useSubmission(ctx, tx, k.ID, k.CreatedAt); err != nil || !isNew {
+		return false, err
+	}
+	if err := createKey(ctx, tx, k); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// useSubmission records a form submission; it reports false for a known ID.
+func useSubmission(ctx context.Context, tx *sql.Tx, id string, at time.Time) (bool, error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO form_submissions (id, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING`, id, FormatTime(at))
+	if err != nil {
+		return false, fmt.Errorf("store: record form submission: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	return rows > 0, err
+}
+
+func createKey(ctx context.Context, e execer, k *Key) error {
 	ups, err := json.Marshal(k.Upstreams)
 	if err != nil {
 		return fmt.Errorf("store: marshal upstreams: %w", err)
@@ -75,7 +108,7 @@ func (s *Store) CreateKey(ctx context.Context, k *Key) error {
 	if err != nil {
 		return fmt.Errorf("store: marshal trusted_cidrs: %w", err)
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = e.ExecContext(ctx, `
 INSERT INTO keys (id, kind, label, secret_hash, upstreams, ttl_seconds, created_at, revoked_at, user_id,
     allowed_cidrs, trusted_cidrs)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
@@ -15,6 +17,7 @@ import (
 type callbackResult struct {
 	code  string
 	state string
+	iss   []string // empty if the server did not send it
 	err   error
 }
 
@@ -33,13 +36,13 @@ func startLoopback(ctx context.Context) (*http.Server, int, <-chan callbackResul
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if e := q.Get("error"); e != "" {
-			resCh <- callbackResult{err: fmt.Errorf("upstream: authorize error: %s", e)}
+			resCh <- callbackResult{iss: q["iss"], err: fmt.Errorf("upstream: authorize error: %s", e)}
 			pages.Render(w, http.StatusBadRequest, "result", ui.Page{Title: "Authorization failed", Data: ui.ResultData{
 				Tone: ui.ToneError, Heading: "Authorization failed", Message: "You can close this tab.",
 			}})
 			return
 		}
-		resCh <- callbackResult{code: q.Get("code"), state: q.Get("state")}
+		resCh <- callbackResult{code: q.Get("code"), state: q.Get("state"), iss: q["iss"]}
 		pages.Render(w, http.StatusOK, "result", ui.Page{Title: "Authorization received", Data: ui.ResultData{
 			Tone: ui.ToneOK, Heading: "Authorization received", Message: "You can close this tab.",
 		}})
@@ -56,10 +59,14 @@ func startLoopback(ctx context.Context) (*http.Server, int, <-chan callbackResul
 }
 
 // waitForCode blocks until the callback arrives or the context ends, and
-// verifies the state parameter.
-func waitForCode(ctx context.Context, resCh <-chan callbackResult, wantState string) (string, error) {
+// verifies the issuer and the state parameter.
+func waitForCode(ctx context.Context, resCh <-chan callbackResult, wantState string,
+	cfg *config.UpstreamOAuthConfig) (string, error) {
 	select {
 	case res := <-resCh:
+		if !cfg.IssuerFits(strings.Join(res.iss, " "), len(res.iss) > 0) {
+			return "", errors.New("upstream: the answer names another issuer, or none; see oauth.issuer")
+		}
 		if res.err != nil {
 			return "", res.err
 		}

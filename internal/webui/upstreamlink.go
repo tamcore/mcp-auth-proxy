@@ -104,14 +104,21 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 			view.PortalData{Error: "Link request unknown or expired. Start it again."})
 		return
 	}
-	if e := q.Get("error"); e != "" {
-		ui.renderPortal(w, r, user, http.StatusBadRequest,
-			view.PortalData{Error: "Authorization for " + l.name + " failed: " + linkError(e)})
-		return
-	}
 	c, ok := ui.oauthUpstream(l.name, user.Username)
 	if !ok {
 		http.Error(w, "unknown upstream", http.StatusNotFound)
+		return
+	}
+	if !c.OAuth.IssuerFits(strings.Join(q["iss"], " "), q.Has("iss")) {
+		ui.logger.Error("upstream link refused: the answer names another issuer, or none; see oauth.issuer",
+			"upstream", l.name, "user", user.Username, "issuer", scrub.URL(q.Get("iss")))
+		ui.renderPortal(w, r, user, http.StatusBadRequest,
+			view.PortalData{Error: "Linking " + l.name + " was refused: the answer did not come from its authorization server."})
+		return
+	}
+	if e := q.Get("error"); e != "" {
+		ui.renderPortal(w, r, user, http.StatusBadRequest,
+			view.PortalData{Error: "Authorization for " + l.name + " failed: " + linkError(e)})
 		return
 	}
 	up := upstream.NewFromConfig(c, ui.store, nil, ui.logger).WithOwner(user.ID)

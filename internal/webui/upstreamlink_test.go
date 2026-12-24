@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -183,5 +184,44 @@ func TestOwnUpstreamOnPrivateAddressIsRefused(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("loopback upstream without egress_allow: want 400, got %d", resp.StatusCode)
+	}
+}
+
+func TestLinkNeedsTheIssuerOfItsServer(t *testing.T) {
+	var exchanges atomic.Int32
+	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		exchanges.Add(1)
+		_, _ = w.Write([]byte(`{"access_token":"at"}`))
+	}))
+	t.Cleanup(tokenSrv.Close)
+	st, ts := newLinkUI(t, tokenSrv.URL)
+	bob := login(t, ts, testBob, linkPw)
+	for name, tc := range map[string]struct {
+		iss    []string
+		linked bool
+	}{
+		"another issuer": {[]string{"https://other-idp"}, false},
+		"two issuers":    {[]string{"https://idp", "https://other-idp"}, false},
+		"own issuer":     {[]string{"https://idp"}, true},
+		"no issuer":      {nil, true},
+	} {
+		if err := st.DeleteUpstreamToken(t.Context(), garmin, linkUserID); err != nil {
+			t.Fatal(err)
+		}
+		before := exchanges.Load()
+		authorize, err := url.Parse(postLink(t, ts, bob, garmin))
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer := "code=c&state=" + authorize.Query().Get("state") + "&" + url.Values{"iss": tc.iss}.Encode()
+		_, body := bodyOf(t, ts, bob, "/portal/upstream/callback?"+answer)
+		_, err = st.GetUpstreamToken(t.Context(), garmin, linkUserID)
+		exchanged := exchanges.Load() > before
+		if exchanged != tc.linked || (err == nil) != tc.linked {
+			t.Errorf("%s: code exchanged %t, token %v, want linked %t", name, exchanged, err, tc.linked)
+		}
+		if refused := strings.Contains(body, "did not come from its authorization server"); refused == tc.linked {
+			t.Errorf("%s: the page names the refusal: %t", name, refused)
+		}
 	}
 }

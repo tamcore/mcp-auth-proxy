@@ -78,6 +78,8 @@ upstreams:
   #     scopes: ["mcp:read", "mcp:write"]
   #     resource: https://mcp.example.com/mcp   # RFC 8707; byte-exact as in the
   #                                             # upstream's oauth-protected-resource
+  #     issuer: https://idp.example.com   # optional; then the answer of a link must
+  #                                       # name exactly this issuer (RFC 9207)
 
 # Client-facing OAuth authorization server (authorization-code + PKCE S256).
 # Logging in grants identity only; every proxied tool call still needs the OTP.

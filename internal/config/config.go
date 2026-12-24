@@ -109,6 +109,8 @@ type UpstreamOAuthConfig struct {
 	// Resource is the RFC 8707 resource indicator, byte-exact as the upstream
 	// advertises it in /.well-known/oauth-protected-resource.
 	Resource string `mapstructure:"resource"`
+	// Issuer is optional, see IssuerFits.
+	Issuer string `mapstructure:"issuer"`
 }
 
 // OAuthConfig is the client-facing authorization server section.

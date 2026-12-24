@@ -17,7 +17,12 @@ import (
 
 const shortKey, defaultKey = "k_short", "k_default"
 
-var requestedTool = map[string]string{shortKey: "echo__first", defaultKey: "echo__second"}
+func requestedTool(keyID string) string {
+	if keyID == shortKey {
+		return "echo__first"
+	}
+	return "echo__second"
+}
 
 // openRequests blocks a call on two keys with the same label and different
 // session lengths, and returns their open challenges by key, with the code.
@@ -30,7 +35,7 @@ func openRequests(t *testing.T, s *Server) map[string]*store.Challenge {
 		if err := s.webuiStore().CreateKey(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.gate.Block(t.Context(), key, requestedTool[id]); err != nil {
+		if _, err := s.gate.Block(t.Context(), key, requestedTool(id)); err != nil {
 			t.Fatal(err)
 		}
 		ch, err := s.webuiStore().PendingChallenge(t.Context(), id, time.Now().UTC())
@@ -99,14 +104,14 @@ func TestOpenedLinkShowsTheRequestAndChangesNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"laptop", "#" + key.Ref(), requestedTool[id], "Approve for " + ttl,
+		for _, want := range []string{"laptop", "#" + key.Ref(), requestedTool(id), "Approve for " + ttl,
 			ch.ExpiresAt.Format(time.RFC3339), "the whole key for " + ttl, "tell it to try again"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: the page does not say %q", id, want)
 			}
 		}
 		_, denyPage := send(t, ts, http.MethodGet, s.gate.DenyURL(ch.ID))
-		if !strings.Contains(denyPage, requestedTool[id]) {
+		if !strings.Contains(denyPage, requestedTool(id)) {
 			t.Errorf("%s: the deny page does not name the tool", id)
 		}
 		for _, page := range []string{body, denyPage} {
@@ -123,6 +128,15 @@ func TestOpenedLinkShowsTheRequestAndChangesNothing(t *testing.T) {
 	}
 }
 
+// withOtherSignature changes the last digit of the signature.
+func withOtherSignature(link string) string {
+	last := "0"
+	if strings.HasSuffix(link, last) {
+		last = "1"
+	}
+	return link[:len(link)-1] + last
+}
+
 func TestLinkThatDecidesNothingShowsNoContext(t *testing.T) {
 	s := newTestSrv(t)
 	ts := httptest.NewServer(s.Handler())
@@ -136,7 +150,7 @@ func TestLinkThatDecidesNothingShowsNoContext(t *testing.T) {
 		link string
 		want int
 	}{
-		"wrong signature": {link[:len(link)-4] + "0000", http.StatusForbidden},
+		"wrong signature": {withOtherSignature(link), http.StatusForbidden},
 		"no signature":    {link[:strings.Index(link, "?")], http.StatusForbidden},
 		"decided before":  {link, http.StatusNotFound},
 	} {

@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
@@ -146,6 +148,31 @@ func TestChangedConsentPageShowsTheNewAccount(t *testing.T) {
 	s.HandleAuthorize(rec, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+authorizeQuery("v").Encode(), nil))
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("page after a failed lookup: status %d", rec.Code)
+	}
+}
+
+func TestConsentPromisesTheSessionThatTheGateGrants(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for ttl, promised := range map[time.Duration]string{
+		500 * time.Millisecond: "500ms", 1500 * time.Millisecond: "1s", 90 * time.Second: "1m30s",
+		config.DefaultSessionTTL: "8h",
+	} {
+		s := newTestServer(t)
+		s.cfg.SessionTTL = ttl
+		rec := httptest.NewRecorder()
+		s.HandleAuthorize(rec, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+authorizeQuery("v").Encode(), nil))
+		if !strings.Contains(rec.Body.String(), "a session of "+promised+" ") {
+			t.Errorf("%v: the page does not promise %s", ttl, promised)
+		}
+		if rec := submitConsent(s, hiddenFields(t, rec.Body.String())); rec.Code != http.StatusFound {
+			t.Fatalf("%v: status %d", ttl, rec.Code)
+		}
+		g := gate.New(gate.Options{Store: s.store, DefaultTTL: ttl, SignSecret: []byte("s"),
+			Now: func() time.Time { return now }})
+		end, err := g.Authorize(t.Context(), wantKeys(t, s, 1)[0], time.Time{})
+		if err != nil || ui.FormatDuration(end.Sub(now)) != promised {
+			t.Errorf("%v: the session lasts %v, promised %s, %v", ttl, end.Sub(now), promised, err)
+		}
 	}
 }
 

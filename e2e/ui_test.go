@@ -57,10 +57,10 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// openPage navigates; its error never has an invite link.
+// openPage navigates; its error never has a secret link.
 func openPage(page playwright.Page, path string) error {
 	_, err := page.Goto(path)
-	return redactInvite(err)
+	return redactLinks(err)
 }
 
 func gotoPath(t *testing.T, page playwright.Page, path string) {

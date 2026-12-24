@@ -217,7 +217,7 @@ func (s *Server) createKey(ctx context.Context, label string, g *grantee) (*stor
 		Label:      label,
 		SecretHash: store.HashSecret("oauth-identity-" + hex.EncodeToString(raw)),
 		Upstreams:  g.servers,
-		TTLSeconds: int64(s.cfg.SessionTTL / time.Second),
+		TTLSeconds: s.keyTTLSeconds(),
 		CreatedAt:  s.now(),
 	}
 	if g.user != nil {

@@ -5,6 +5,7 @@ package e2e
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,9 +73,9 @@ func TestUIInviteResultSurvivesARefresh(t *testing.T) {
 	must(t, expect.Locator(bob.GetByTestId("username")).ToHaveText("bob"))
 }
 
-// TestInviteErrorsNeverShowTheLink forces an error at each step that opens an
-// invite link.
-func TestInviteErrorsNeverShowTheLink(t *testing.T) {
+// TestErrorsNeverShowASecretLink forces an error at each step that opens an
+// invite, approve or deny link.
+func TestErrorsNeverShowASecretLink(t *testing.T) {
 	const token = "0123456789abcdef0123456789abcdef0123456789abcdef"
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -90,13 +91,16 @@ func TestInviteErrorsNeverShowTheLink(t *testing.T) {
 		"open invite":  func() error { _, err := acceptInvite(gone.URL+"/invite/"+token, "pw"); return err },
 		"set password": func() error { _, err := acceptInvite(ts.URL+"/invite/"+token, "pw"); return err },
 		"page.goto":    func() error { return openPage(page, gone.URL+"/invite/"+token) },
+		"goto":         func() error { return openPage(page, gone.URL+"/approve/c1?sig="+token) },
+		"connection":   func() error { return openPage(page, gone.URL+"/deny/c1?sig="+token) },
 	} {
 		err := run()
 		if err == nil {
 			t.Fatalf("%s: no error", step)
 		}
 		msg := strings.ToLower(err.Error())
-		if strings.Contains(msg, token) || strings.Contains(msg, "/invite/") || strings.Contains(msg, "http://") {
+		isSecret := func(part string) bool { return strings.Contains(msg, part) }
+		if slices.ContainsFunc([]string{token, "sig=", "/invite/", "http://"}, isSecret) {
 			t.Errorf("%s: the error has the link", step)
 		}
 		if !strings.Contains(msg, step) && !strings.Contains(msg, "err_connection_refused") {

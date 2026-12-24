@@ -35,16 +35,19 @@ func assertCount(t *testing.T, p *Proxy, name string, labels map[string]string) 
 	t.Fatalf("%s%v is missing", name, labels)
 }
 
+// assertCall checks that one echo call with this outcome was counted.
+func assertCall(t *testing.T, p *Proxy, user, keyLabel, outcome string) {
+	t.Helper()
+	assertCount(t, p, "mcp_proxy_tool_calls_total", map[string]string{"user": user, "key": keyLabel,
+		"upstream": echoToolName, "tool": echoToolName, "outcome": outcome})
+}
+
 // assertGateFlowMetrics checks what TestProxyGateFlow records: one blocked and
 // one successful echo call, one wrong code and one grant, all under the key.
 func assertGateFlowMetrics(t *testing.T, p *Proxy, keyLabel string) {
 	t.Helper()
-	call := func(outcome string) map[string]string {
-		return map[string]string{"user": "", "key": keyLabel, "upstream": echoToolName, "tool": echoToolName,
-			"outcome": outcome}
-	}
-	assertCount(t, p, "mcp_proxy_tool_calls_total", call("blocked"))
-	assertCount(t, p, "mcp_proxy_tool_calls_total", call("success"))
+	assertCall(t, p, "", keyLabel, "blocked")
+	assertCall(t, p, "", keyLabel, "success")
 	auth := func(result string) map[string]string {
 		return map[string]string{"user": "", "key": keyLabel, "result": result}
 	}

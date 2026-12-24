@@ -52,6 +52,7 @@ type Proxy struct {
 	recordTimeout time.Duration
 	buildTimeout  time.Duration
 	list          func(ctx context.Context, owner *store.User, name string) discovered // listTools
+	callTimeout   time.Duration
 }
 
 // recordTimeout bounds the database writes after a call. The store has one
@@ -81,6 +82,7 @@ func New(o Options) *Proxy {
 		auditEnabled: o.AuditEnabled, logResponses: o.LogResponses, userClient: o.UserClient,
 		servers: map[string]cachedServer{}, userUps: map[string]map[string]*upstream.Upstream{},
 		forgets: map[string]uint64{}, recordTimeout: recordTimeout, buildTimeout: buildTimeout,
+		callTimeout: maxCallTime,
 	}
 	p.list = p.listTools
 	return p
@@ -131,11 +133,7 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 		return blocked, nil
 	}
 	start := time.Now()
-	var res *mcp.CallToolResult
-	err := p.useUpstream(ctx, key, upstreamName, func(u *upstream.Upstream) (err error) {
-		res, err = u.Call(ctx, toolName, args)
-		return err
-	})
+	res, err := p.callUpstream(ctx, key, upstreamName, toolName, args)
 	took := time.Since(start)
 	// The records are written also when the client gave up on the call, but
 	// never hold up its result for longer than recordTimeout.

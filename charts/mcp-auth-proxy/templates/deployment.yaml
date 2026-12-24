@@ -59,7 +59,7 @@ spec:
               drop: ["ALL"]
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: {{ include "mcp-auth-proxy.httpPort" . }}
               protocol: TCP
             - name: ops
               containerPort: 9090

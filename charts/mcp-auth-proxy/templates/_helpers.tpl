@@ -40,6 +40,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
+The port of config.listenAddr: the container port "http", which the Service and
+the NetworkPolicy refer to by name. The pod must be reachable, so the address
+has to be a wildcard.
+*/}}
+{{- define "mcp-auth-proxy.httpPort" -}}
+{{- $addr := .Values.config.listenAddr | toString }}
+{{- if not (regexMatch "^(0\\.0\\.0\\.0|\\[::\\])?:[0-9]+$" $addr) }}
+{{- fail (printf "config.listenAddr %q must be 0.0.0.0:<port>, [::]:<port> or :<port>: the Service cannot reach any other address" $addr) }}
+{{- end }}
+{{- $port := regexFind "[0-9]+$" $addr | atoi }}
+{{- if or (lt $port 1) (gt $port 65535) }}
+{{- fail (printf "config.listenAddr %q has no valid port" $addr) }}
+{{- end }}
+{{- if eq $port 9090 }}
+{{- fail "config.listenAddr must not use port 9090: the ops listener has it" }}
+{{- end }}
+{{- $port }}
+{{- end }}
+
+{{/*
 The proxy configuration as the YAML document MCP_PROXY_CONFIG points at.
 Push targets are per user and live in the database, not here.
 */}}

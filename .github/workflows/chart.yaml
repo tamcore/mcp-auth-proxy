@@ -40,6 +40,9 @@ jobs:
             --set httpRoute.httpsRedirect.enabled=true --set 'httpRoute.httpsRedirect.parentRefs[0].name=gw' \
             --set 'httpRoute.hostnames[0]=mcp.example' > /dev/null
 
+      - name: Ports follow the listener
+        run: ./.github/scripts/assert-chart-ports.sh
+
       - name: Config checksum ignores the chart version
         run: |
           set -euo pipefail

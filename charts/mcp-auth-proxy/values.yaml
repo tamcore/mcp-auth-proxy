@@ -36,6 +36,8 @@ config:
   # Canonical public URL: used for approve/deny button URLs and the MCP URL
   # printed by `key create`. Required.
   baseURL: ""
+  # Where the app listens in the pod: a wildcard address and any port but 9090.
+  # The container port follows it; service.port is independent.
   listenAddr: "0.0.0.0:8080"
   sessionTTL: 8h
   # true: users' own upstreams, ntfy servers and Web Push endpoints must
@@ -48,7 +50,6 @@ config:
   # Every peer in these ranges is trusted to name the client: list only HTTP
   # proxies, or enable networkPolicy so only they reach the app port.
   trustedProxies: []
-  logLevel: info
   # Usernames of the instance. Users missing from the database get a single-use
   # invite link in the pod log on start. Required.
   users: []

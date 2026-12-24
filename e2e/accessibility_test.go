@@ -3,6 +3,9 @@
 package e2e
 
 import (
+	"fmt"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/mxschmitt/playwright-go"
@@ -101,42 +104,84 @@ window.matchMedia = (q) => q.includes("standalone") ? { matches: true, addEventL
 	}
 }
 
-// TestUIKeyboardAndNarrowReflow uses the width that 200% zoom leaves of a
-// 640px window, and tabs through the whole portal.
-func TestUIKeyboardAndNarrowReflow(t *testing.T) {
-	e, logs := startMultiUserEnv(t)
-	page := newPage(t, e, playwright.BrowserNewContextOptions{Viewport: &playwright.Size{Width: 320, Height: 480}})
-	uiAcceptInvite(t, page, logs, "alice")
-	uiNewToken(t, page, "notebook")
-	for _, path := range []string{"/", "/settings", auditPath} {
-		gotoPath(t, page, path)
-		overflow, err := page.Evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
-		must(t, err)
-		if overflow != 0 {
-			t.Errorf("%s: the page is %v px wider than the window", path, overflow)
-		}
-	}
-	gotoPath(t, page, "/")
-	focusable, err := page.Locator("main :is(a, button, input, select, summary):visible:enabled").Count()
-	must(t, err)
-	reached := map[any]bool{}
-	for range focusable + 20 {
-		must(t, page.Keyboard().Press("Tab"))
-		got, err := page.Evaluate(`() => {
+// markControls gives each control in main that Tab must reach a name without
+// any of its content, and returns the names.
+const markControls = `() => [...document.querySelectorAll(
+    "main :is(a[href], button, input, select, textarea, summary, [tabindex]):not([type=hidden], [tabindex='-1'])")]
+  .filter((el) => el.checkVisibility() && !el.disabled)
+  .map((el, i) => (el.dataset.testControl = i + " " + el.tagName.toLowerCase() + (el.type ? ":" + el.type : "")))`
+
+// tabbedControl returns the name of the focused control and whether its focus
+// ring shows. Outside main it returns null.
+const tabbedControl = `() => {
   const el = document.activeElement;
   if (!el.closest("main")) return null;
-  const style = getComputedStyle(el);
-  const at = [...document.querySelectorAll("*")].indexOf(el);
-  return style.outlineStyle === "none" || !parseFloat(style.outlineWidth) ? "no focus ring: " + el.outerHTML : at;
-}`)
+  const { outlineStyle, outlineWidth } = getComputedStyle(el);
+  const ring = outlineStyle !== "none" && parseFloat(outlineWidth) > 0;
+  return { name: el.dataset.testControl || "unmarked control", ring };
+}`
+
+// missedControls tabs through the page and returns the controls that did not
+// get the focus or that showed no focus ring.
+func missedControls(t *testing.T, page playwright.Page) []string {
+	t.Helper()
+	marked, err := page.Evaluate(markControls)
+	must(t, err)
+	names, ok := marked.([]any)
+	if !ok || len(names) == 0 {
+		t.Fatal("the page has no controls")
+	}
+	missed := map[string]bool{}
+	for _, name := range names {
+		missed[fmt.Sprint(name)] = true
+	}
+	for range 2*len(names) + 20 { // date inputs take several stops
+		must(t, page.Keyboard().Press("Tab"))
+		focused, err := page.Evaluate(tabbedControl)
 		must(t, err)
-		if msg, bad := got.(string); bad {
-			t.Error(msg)
-		} else if got != nil {
-			reached[got] = true
+		if control, ok := focused.(map[string]any); ok && control["ring"] == true {
+			delete(missed, fmt.Sprint(control["name"]))
 		}
 	}
-	if len(reached) < focusable {
-		t.Errorf("Tab reached %d of %d controls", len(reached), focusable)
+	return slices.Sorted(maps.Keys(missed))
+}
+
+// TestUIKeyboardAndNarrowReflow uses a desktop window and the width that 200%
+// zoom leaves of a 640px window. The portal has a key, an open request and an
+// open disclosure.
+func TestUIKeyboardAndNarrowReflow(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	token := uiNewToken(t, page, "notebook")
+	if res := callTool(t, e.mcpClient(t, token), echoTool, map[string]any{textArg: "hi"}); !res.IsError {
+		t.Fatal("the call must be blocked")
+	}
+	for _, width := range []int{320, 1280} {
+		must(t, page.SetViewportSize(width, 480))
+		for _, path := range []string{"/", "/settings", auditPath} {
+			gotoPath(t, page, path)
+			overflow, err := page.Evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+			must(t, err)
+			if overflow != 0 {
+				t.Errorf("%s at %dpx: the page is %v px wider than the window", path, width, overflow)
+			}
+		}
+		gotoPath(t, page, "/")
+		must(t, expect.Locator(page.GetByTestId("pending")).ToBeVisible())
+		must(t, page.GetByText("Edit networks").Click())
+		if missed := missedControls(t, page); len(missed) != 0 {
+			t.Errorf("%dpx: no visible focus on %q", width, missed)
+		}
+	}
+
+	gotoPath(t, page, "/")
+	_, err := page.Evaluate(`() => {
+  document.querySelector("#label").addEventListener("focus", (e) => e.target.blur());
+  document.querySelector("#ttl").style.outline = "none";
+}`)
+	must(t, err)
+	if missed := missedControls(t, page); len(missed) != 2 {
+		t.Errorf("a skipped control and one without a ring are reported as %q", missed)
 	}
 }

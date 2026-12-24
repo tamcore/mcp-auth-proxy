@@ -9,6 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
@@ -110,7 +111,7 @@ func (ui *WebUI) handleUpstreamTools(w http.ResponseWriter, r *http.Request) {
 	tools, err := up.Tools(ctx)
 	if err != nil {
 		ui.logger.Warn("list upstream tools", "upstream", name, "user", user.Username,
-			"error", upstream.ScrubError(err))
+			"error", scrub.Error(err))
 		writeJSON(w, http.StatusBadGateway, map[string]string{errorField: "Could not reach " + name + "."})
 		return
 	}

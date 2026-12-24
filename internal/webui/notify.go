@@ -10,6 +10,7 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/ntfy"
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
@@ -100,6 +101,7 @@ func (ui *WebUI) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 		base, err = ntfy.Validate(r.Context(), ui.ntfy, server, topic, token)
 	}
 	if err != nil {
+		ui.logger.Warn("push target rejected", "user", user.Username, "server", scrub.URL(server), "error", scrub.Error(err))
 		ui.renderSettings(w, r, user, http.StatusBadRequest, notifyError(err, prev), "")
 		return
 	}
@@ -109,7 +111,7 @@ func (ui *WebUI) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not save push target", http.StatusInternalServerError)
 		return
 	}
-	ui.logger.Info("push target saved", "user", user.Username, "url", base)
+	ui.logger.Info("push target saved", "user", user.Username, "server", scrub.URL(base))
 	http.Redirect(w, r, "/settings?done=notify", http.StatusSeeOther)
 }
 

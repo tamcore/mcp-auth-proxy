@@ -2,9 +2,9 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -74,7 +74,7 @@ func TestOwnUpstreamsDialThroughTheEgressGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := u.Tools(ctx); err == nil || !strings.Contains(err.Error(), "egress") {
+	if _, err := u.Tools(ctx); !errors.Is(err, egress.ErrNotPublic) {
 		t.Fatalf("own upstream on loopback must be refused by the guard, got %v", err)
 	}
 }

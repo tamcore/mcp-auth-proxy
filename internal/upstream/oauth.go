@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
@@ -111,7 +112,7 @@ func (rt *authRoundTripper) currentToken(ctx context.Context) (string, error) {
 	}
 	if tok.ExpiresAt != nil && time.Now().After(tok.ExpiresAt.Add(-30*time.Second)) && tok.RefreshToken != "" {
 		if err := rt.refresh(ctx, tok.AccessToken); err != nil {
-			rt.up.logger.Warn("upstream token refresh failed", "upstream", rt.up.cfg.Name, "error", ScrubError(err))
+			rt.up.logger.Warn("upstream token refresh failed", "upstream", rt.up.cfg.Name, "error", scrub.Error(err))
 		}
 		if tok2, err2 := rt.up.store.GetUpstreamToken(ctx, rt.up.cfg.Name, rt.up.owner); err2 == nil {
 			return tok2.AccessToken, nil
@@ -191,7 +192,7 @@ func exchangeToken(ctx context.Context, hc *http.Client, tokenURL string,
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("upstream: token endpoint returned %s", resp.Status)
+		return nil, fmt.Errorf("upstream: token endpoint: %w", scrub.StatusError(resp.StatusCode))
 	}
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil {

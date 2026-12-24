@@ -1,13 +1,19 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 func TestFailingUpstreamIsNotAskedOnEveryRequest(t *testing.T) {
@@ -83,5 +89,32 @@ func TestServerRebuiltWhenUpstreamToolsChange(t *testing.T) {
 	}
 	if !names["echo__new"] || names["echo__old"] {
 		t.Fatalf("tools after rebuild: %v", names)
+	}
+}
+
+func TestDiscoveryLogHasNoTextOfAServer(t *testing.T) {
+	const marker = "SENTINEL"
+	odd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/"+marker)
+		_, _ = w.Write([]byte(marker))
+	}))
+	t.Cleanup(odd.Close)
+	p, _, key := newTestProxy(t, "")
+	p.pool = upstream.NewPool([]config.UpstreamConfig{{Name: "odd", URL: odd.URL},
+		{Name: "missing", Command: []string{"/opt/" + marker + "/server"}}}, p.store, nil, p.logger)
+	key.Upstreams = []string{"odd", "missing"}
+	var logs bytes.Buffer
+	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	if _, err := p.ServerFor(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"upstream odd: connect: its answer is not valid",
+		"upstream missing: connect: its program could not be started"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("the log does not say %q: %s", want, logs.String())
+		}
+	}
+	if strings.Contains(logs.String(), marker) {
+		t.Error("the log has text of a server or a path")
 	}
 }

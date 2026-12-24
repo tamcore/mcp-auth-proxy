@@ -59,7 +59,7 @@
   <h2 id="notify" class="card-title">Push notifications</h2>
   <p class="mb-4 text-sm"><a href="/#pending">Open requests in the portal</a></p>
   {{if .NotifyURL}}
-  <p class="mb-4 text-sm">Codes for your keys go to <code class="mono">{{.NotifyURL}}/{{.NotifyTopic}}</code>, {{if .NotifyHasToken}}with a saved access token{{else}}without an access token{{end}}.</p>
+  <p class="mb-4 text-sm">Codes for your keys go to <code class="mono">{{.NotifyServer}}</code>, topic <code class="mono">{{.NotifyTopic}}</code>, {{if .NotifyHasToken}}with a saved access token{{else}}without an access token{{end}}.</p>
   {{else}}
   {{if .PushDevices}}<p class="mb-4 text-sm">No ntfy target set. Codes for your keys go to your devices below.</p>{{else}}<p class="alert-error mb-4">No notifications are set up. Codes for your keys only appear in the portal.</p>{{end}}
   {{end}}
@@ -75,7 +75,7 @@
     <fieldset class="sm:col-span-3">
       <legend class="field-label">Access token</legend>
       <div class="space-y-2 text-sm">
-        {{if .NotifyHasToken}}<label class="flex items-center gap-2"><input type="radio" name="token_mode" value="keep"{{if eq .FormTokenMode "keep"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> Keep the saved token <span class="muted">(only for {{.NotifyURL}})</span></label>{{end}}
+        {{if .NotifyHasToken}}<label class="flex items-center gap-2"><input type="radio" name="token_mode" value="keep"{{if eq .FormTokenMode "keep"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> Keep the saved token <span class="muted">(only for {{.NotifyServer}})</span></label>{{end}}
         <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="clear"{{if eq .FormTokenMode "clear"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> No token</label>
         <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="replace"{{if eq .FormTokenMode "replace"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> Use this token:</label>
         <input class="field" id="ntfy-token" type="password" name="token" autocomplete="off" aria-label="New access token" placeholder="tk_…">

@@ -107,6 +107,7 @@ func TestToolSetReadsEveryPageInOrder(t *testing.T) {
 
 func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 	first := &mcp.ListToolsResult{Tools: []*mcp.Tool{tool("a")}, NextCursor: "p2"}
+	const stalled = "did not answer in time"
 	big := tool("big")
 	big.Description = strings.Repeat("x", 6<<20)
 	for name, tc := range map[string]struct {
@@ -116,14 +117,14 @@ func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 		"repeated cursor": {func(context.Context, string) (*mcp.ListToolsResult, error) { return first, nil }, "repeated"},
 		"page two fails": {func(context.Context, string) (*mcp.ListToolsResult, error) {
 			return nil, errors.New("boom")
-		}, "boom"},
+		}, "RPC error 0"},
 		"page two stalls": {func(ctx context.Context, _ string) (*mcp.ListToolsResult, error) {
 			select {
 			case <-ctx.Done():
 			case <-time.After(5 * time.Second):
 			}
 			return nil, errors.New("too late")
-		}, "deadline"},
+		}, stalled},
 		"too large": {func(_ context.Context, cursor string) (*mcp.ListToolsResult, error) {
 			return &mcp.ListToolsResult{Tools: []*mcp.Tool{big}, NextCursor: cursor + "x"}, nil
 		}, "larger than"},
@@ -144,7 +145,7 @@ func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 			}}
 			u := p.upstream(t)
 			wait := 30 * time.Second
-			if tc.want == "deadline" {
+			if tc.want == stalled {
 				wait = time.Second
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), wait)

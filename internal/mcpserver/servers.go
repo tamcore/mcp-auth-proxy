@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 	"github.com/tamcore/mcp-auth-proxy/internal/version"
@@ -162,7 +163,7 @@ func (p *Proxy) build(ctx context.Context, key *store.Key,
 	for i, d := range p.discover(ctx, key, names, slots) {
 		if d.err != nil {
 			p.logger.Warn("upstream unavailable for key", "key", key.ID, "upstream", names[i],
-				"error", upstream.ScrubError(d.err))
+				"error", scrub.Error(d.err))
 			complete = false
 			continue
 		}

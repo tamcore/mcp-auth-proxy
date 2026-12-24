@@ -5,8 +5,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
@@ -43,12 +46,13 @@ func (ui *WebUI) renderSettings(w http.ResponseWriter, r *http.Request, user *st
 	switch {
 	case err == nil:
 		d.NotifyURL, d.NotifyTopic, d.NotifyHasToken = n.URL, n.Topic, n.Token != ""
+		d.NotifyServer = scrub.URL(n.URL)
 	case !errors.Is(err, store.ErrNotFound):
 		ui.logger.Error("load push target", "user", user.Username, "error", err)
 	}
 	d.FormURL, d.FormTopic = cmp.Or(d.NotifyURL, "https://ntfy.sh"), d.NotifyTopic
 	if r.Method == http.MethodPost && r.PostForm.Has(urlField) { // a refused push target: keep the input
-		d.FormURL, d.FormTopic = r.PostForm.Get(urlField), r.PostForm.Get("topic")
+		d.FormURL, d.FormTopic = repeatableServerURL(r.PostForm.Get(urlField)), r.PostForm.Get("topic")
 		d.FormTokenMode = r.PostForm.Get(tokenModeField)
 	}
 	d.FormTokenMode = tokenModeOr(d.FormTokenMode, d.NotifyHasToken)
@@ -63,6 +67,16 @@ func (ui *WebUI) renderSettings(w http.ResponseWriter, r *http.Request, user *st
 	}
 	ui.pushDevices(r, user, &d)
 	ui.pages.Render(w, status, "settings", page("Settings", user, d))
+}
+
+// repeatableServerURL returns the entered address, or nothing if it has a part
+// that can carry a credential and that a push target cannot have anyway.
+func repeatableServerURL(entered string) string {
+	u, err := url.Parse(strings.TrimSpace(entered))
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return entered
 }
 
 // handlePasswordChange sets a new password after checking the current one and

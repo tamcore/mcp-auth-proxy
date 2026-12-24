@@ -4,6 +4,7 @@ package egress
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,6 +14,9 @@ import (
 	"syscall"
 	"time"
 )
+
+// ErrNotPublic means that the guard refused an address.
+var ErrNotPublic = errors.New("not a public address")
 
 // Allow opens destinations the guard would refuse: everything (Any), address
 // prefixes, or exact host names, which skip the address check whatever they
@@ -87,7 +91,7 @@ func (g *Guard) control(_, address string, _ syscall.RawConn) error {
 		return fmt.Errorf("egress: unparsable address %q", address)
 	}
 	if !g.Allowed(ap.Addr()) {
-		return fmt.Errorf("egress: %s is not a public address", ap.Addr())
+		return fmt.Errorf("egress: %s: %w", ap.Addr(), ErrNotPublic)
 	}
 	return nil
 }

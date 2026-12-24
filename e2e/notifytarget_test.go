@@ -61,14 +61,14 @@ func TestUIChangingThePushServer(t *testing.T) {
 	must(t, expect.Locator(alert).ToContainText("belongs to another server"))
 	must(t, expect.Locator(page.Locator("#ntfy-url")).ToHaveValue(other.URL))
 	must(t, expect.Locator(page.Locator("#ntfy-topic")).ToHaveValue("second"))
-	must(t, expect.Locator(card).ToContainText(e.ntfy.srv.URL+"/first"))
+	must(t, expect.Locator(card).ToContainText(e.ntfy.srv.URL+", topic first"))
 	if len(tokens) != 0 {
 		t.Fatal("the new server was contacted with the saved token selected")
 	}
 
 	must(t, none.Check())
 	save()
-	must(t, expect.Locator(card).ToContainText(other.URL+"/second"))
+	must(t, expect.Locator(card).ToContainText(other.URL+", topic second"))
 	must(t, expect.Locator(card).ToContainText("without an access token"))
 	if got := <-tokens; got != "" {
 		t.Fatal("the test push carried a token although none was chosen")

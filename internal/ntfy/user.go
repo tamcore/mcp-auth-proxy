@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/webpush"
 )
@@ -128,7 +129,7 @@ func (n *UserNotifier) pushDevices(ctx context.Context, userID, challengeID stri
 	report, err := n.devices.Push(ctx, userID, webpush.Payload{Title: m.Title, Body: m.Message,
 		Approve: n.approveFn(challengeID), Deny: n.denyFn(challengeID)})
 	if err != nil {
-		n.logger.Warn("web push failed", "user_id", userID, "reached", report.Sent, "error", err)
+		n.logger.Warn("web push failed", "user_id", userID, "reached", report.Sent, "error", scrub.Error(err))
 	}
 	d.Sent, d.Failed = deviceCount(report.Sent), deviceCount(report.Failed)
 	if err != nil && report == (webpush.Report{}) {
@@ -181,7 +182,7 @@ const (
 // Validate checks a user-entered push target: an https ntfy base URL (plain
 // http only for loopback hosts) that answers /v1/health, and a topic the
 // token may publish to, proven by sending a test push. It returns the
-// normalized base URL.
+// normalized base URL. Its errors are made for the page.
 func Validate(ctx context.Context, client *http.Client, rawURL, topic, token string) (string, error) {
 	base, err := baseURL(rawURL)
 	if err != nil {
@@ -200,7 +201,7 @@ func Validate(ctx context.Context, client *http.Client, rawURL, topic, token str
 	quiet := slog.New(slog.DiscardHandler)
 	test := Message{Topic: topic, Title: "mcp-auth-proxy", Message: "Push notifications for your MCP keys are set up."}
 	if err := NewHTTPPublisher(base, token, client, quiet).Publish(ctx, test); err != nil {
-		return "", fmt.Errorf("test push failed: %w", err)
+		return "", fmt.Errorf("test push failed: %s", scrub.Cause(err))
 	}
 	return base, nil
 }
@@ -237,21 +238,27 @@ func isLoopback(host string) bool {
 }
 
 func checkHealth(ctx context.Context, client *http.Client, base string) error {
-	notNtfy := fmt.Errorf("%s is not an ntfy server (no healthy /v1/health)", base)
+	notNtfy := fmt.Errorf("%s is not an ntfy server (no healthy /v1/health)", scrub.URL(base))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/health", nil)
 	if err != nil {
 		return notNtfy
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("could not reach %s: %w", base, err)
+		return fmt.Errorf("could not reach %s: %s", scrub.URL(base), scrub.Cause(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var health struct {
 		Healthy bool `json:"healthy"`
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%w: %w", notNtfy, scrub.StatusError(resp.StatusCode))
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s failed its health check: %w", scrub.URL(base), scrub.StatusError(resp.StatusCode))
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &health) != nil || !health.Healthy {
+	if json.Unmarshal(body, &health) != nil || !health.Healthy {
 		return notNtfy
 	}
 	return nil

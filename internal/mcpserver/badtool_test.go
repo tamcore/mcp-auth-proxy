@@ -36,7 +36,7 @@ func TestBadToolDefinitionDoesNotTakeTheOthersAway(t *testing.T) {
 				{Name: "any-of", InputSchema: map[string]any{"anyOf": []any{object}}},
 				{Name: "wrong-type", InputSchema: json.RawMessage(`{"type":"` + marker + `"}`)},
 				{Name: "no-object", InputSchema: marker},
-				{Name: "missing"},
+				{Name: "without-schema"},
 				{Name: "empty", InputSchema: map[string]any{}},
 				{Name: "bad-output", InputSchema: object, OutputSchema: marker},
 			}, d.tools)
@@ -48,7 +48,7 @@ func TestBadToolDefinitionDoesNotTakeTheOthersAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := connectClient(t, srv)
-	want := []string{"auth", "echo__bad-output", "echo__echo", "echo__empty", "echo__missing", "second__echo"}
+	want := []string{"auth", "echo__bad-output", "echo__echo", "echo__empty", "echo__without-schema", "second__echo"}
 	if got := slices.Sorted(maps.Keys(toolsByName(t, sess))); !slices.Equal(got, want) {
 		t.Errorf("tools %q, want %q", got, want)
 	}

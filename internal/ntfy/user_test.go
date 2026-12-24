@@ -111,7 +111,7 @@ func TestUserNotifierPushesToKeyOwnersTarget(t *testing.T) {
 		func(id string) string { return "http://p/approve/" + id }, func(id string) string { return "http://p/deny/" + id })
 	ch := &store.Challenge{ID: "c1", KeyID: "k_u_with", ToolName: "t", PendingOTP: "12345",
 		ExpiresAt: now.Add(time.Minute)}
-	if err := n.Notify(ctx, ch, "u_with"); err != nil {
+	if _, err := n.Notify(ctx, ch, "u_with"); err != nil {
 		t.Fatal(err)
 	}
 	if f.count() != 1 || f.msgs[0].Topic != "mine" || f.auth[0] != "Bearer tk_mine" ||
@@ -119,7 +119,7 @@ func TestUserNotifierPushesToKeyOwnersTarget(t *testing.T) {
 		t.Fatalf("push to owner's target: %+v %v", f.msgs, f.auth)
 	}
 	ch.KeyID = "k_u_without"
-	if err := n.Notify(ctx, ch, "u_without"); err != ErrNoTarget {
+	if _, err := n.Notify(ctx, ch, "u_without"); err != ErrNoTarget {
 		t.Fatalf("user without target: want ErrNoTarget, got %v", err)
 	}
 	if f.count() != 1 {
@@ -132,9 +132,9 @@ type fakePusher struct {
 	calls map[string]webpush.Payload
 }
 
-func (p *fakePusher) Push(_ context.Context, userID string, m webpush.Payload) (int, error) {
+func (p *fakePusher) Push(_ context.Context, userID string, m webpush.Payload) (webpush.Report, error) {
 	p.calls[userID] = m
-	return p.sent, nil
+	return webpush.Report{Sent: p.sent}, nil
 }
 
 func TestUserNotifierAlsoPushesToDevices(t *testing.T) {
@@ -158,7 +158,7 @@ func TestUserNotifierAlsoPushesToDevices(t *testing.T) {
 		func(id string) string { return "http://p/approve/" + id }, func(id string) string { return "http://p/deny/" + id }).
 		WithDevices(p)
 	ch := &store.Challenge{ID: "c1", KeyID: "k_dev", ToolName: "t", PendingOTP: "54321", ExpiresAt: now.Add(time.Minute)}
-	if err := n.Notify(ctx, ch, "dev"); err != nil {
+	if _, err := n.Notify(ctx, ch, "dev"); err != nil {
 		t.Fatalf("a delivered device push is enough without an ntfy target: %v", err)
 	}
 	got := p.calls["u_dev"]
@@ -166,7 +166,7 @@ func TestUserNotifierAlsoPushesToDevices(t *testing.T) {
 		t.Fatalf("device payload: %+v", got)
 	}
 	p.sent = 0
-	if err := n.Notify(ctx, ch, "dev"); err != ErrNoTarget {
+	if _, err := n.Notify(ctx, ch, "dev"); err != ErrNoTarget {
 		t.Fatalf("no device reached and no ntfy target: want ErrNoTarget, got %v", err)
 	}
 }

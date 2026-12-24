@@ -54,6 +54,7 @@ type fakeNtfy struct {
 	mu      sync.Mutex
 	msgs    []map[string]any
 	partial []byte
+	status  chan int // see hold
 }
 
 func newFakeNtfy(t *testing.T) *fakeNtfy {
@@ -69,10 +70,32 @@ func newFakeNtfy(t *testing.T) *fakeNtfy {
 		if err := json.Unmarshal(body, &m); err == nil {
 			f.record(m)
 		}
+		if status := f.held(); status != nil && m["title"] == challengeTitle {
+			select {
+			case code := <-status:
+				w.WriteHeader(code)
+			case <-r.Context().Done():
+			}
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// hold makes each answer to a challenge message wait for a status.
+func (f *fakeNtfy) hold() chan<- int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status = make(chan int)
+	return f.status
+}
+
+func (f *fakeNtfy) held() <-chan int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.status
 }
 
 func (f *fakeNtfy) record(m map[string]any) {

@@ -41,7 +41,7 @@ func TestUIChangingThePushServer(t *testing.T) {
 	alert := page.GetByRole("alert").First()
 	save := func() {
 		t.Helper()
-		must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Save and send test push"}).Click())
+		must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: savePushButton}).Click())
 	}
 
 	must(t, expect.Locator(keep).ToHaveCount(0))

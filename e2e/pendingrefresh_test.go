@@ -144,7 +144,9 @@ func TestUIPendingPollSurvivesFailures(t *testing.T) {
 // emptyList is the answer for the page's own login without open requests.
 func emptyList(t *testing.T, page playwright.Page) string {
 	t.Helper()
-	return `{"ids":[],"view":"` + attr(t, page, "[data-pending-region]", "data-view") + `"}`
+	const region = "[data-pending-region]"
+	rev, view := attr(t, page, region, "data-rev"), attr(t, page, region, "data-view")
+	return `{"ids":[],"rev":"` + rev + `","view":"` + view + `"}`
 }
 
 func TestUIPendingPollNeverOverlapsAndRestsWhileHidden(t *testing.T) {

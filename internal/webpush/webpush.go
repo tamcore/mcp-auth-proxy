@@ -149,14 +149,18 @@ func deliver(count int, send func(i int) error) []error {
 	return results
 }
 
+// Report counts the devices that took a message and those that did not,
+// including the ones that the push service reports gone.
+type Report struct{ Sent, Failed int }
+
 // Push sends to the user's subscriptions in parallel, so a slow push service
-// does not hold up the other devices, and returns how many were delivered. ctx
+// does not hold up the other devices, and returns how that went. ctx
 // bounds all of it. Subscriptions the push service reports gone are deleted in
 // the background, because the blocked tool call waits for Push.
-func (s *Sender) Push(ctx context.Context, userID string, p Payload) (int, error) {
+func (s *Sender) Push(ctx context.Context, userID string, p Payload) (Report, error) {
 	subs, err := s.store.ListPushSubscriptions(ctx, userID)
 	if err != nil {
-		return 0, err
+		return Report{}, err
 	}
 	results := deliver(len(subs), func(i int) error { return s.Send(ctx, subs[i], p) })
 	sent := 0
@@ -177,7 +181,7 @@ func (s *Sender) Push(ctx context.Context, userID string, p Payload) (int, error
 	if len(gone) > 0 {
 		s.cleanups.Go(func() { s.forget(context.WithoutCancel(ctx), userID, gone) })
 	}
-	return sent, errors.Join(errs...)
+	return Report{Sent: sent, Failed: len(subs) - sent}, errors.Join(errs...)
 }
 
 // forgetTimeout bounds the removal of all gone subscriptions of one Push.

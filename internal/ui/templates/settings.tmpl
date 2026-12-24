@@ -57,10 +57,11 @@
 
 <section class="card" aria-labelledby="notify">
   <h2 id="notify" class="card-title">Push notifications</h2>
+  <p class="mb-4 text-sm"><a href="/#pending">Open requests in the portal</a></p>
   {{if .NotifyURL}}
   <p class="mb-4 text-sm">Codes for your keys go to <code class="mono">{{.NotifyURL}}/{{.NotifyTopic}}</code>, {{if .NotifyHasToken}}with a saved access token{{else}}without an access token{{end}}.</p>
   {{else}}
-  <p class="alert-error mb-4">No push target set. Codes for your keys only appear on this page.</p>
+  {{if .PushDevices}}<p class="mb-4 text-sm">No ntfy target set. Codes for your keys go to your devices below.</p>{{else}}<p class="alert-error mb-4">No notifications are set up. Codes for your keys only appear in the portal.</p>{{end}}
   {{end}}
   <form method="post" action="/portal/notify" class="grid gap-4 sm:grid-cols-3">
     <div>

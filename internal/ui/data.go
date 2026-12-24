@@ -89,12 +89,15 @@ func (k Key) Missing() string {
 // PortalData feeds portal.tmpl. NewToken is set once, right after creation.
 type PortalData struct {
 	// View identifies the login that the page belongs to.
-	View         string
-	Error        string
-	Form         FormState
-	NoPushTarget bool
-	Pending      []Pending
-	NewToken     string
+	View      string
+	Error     string
+	Form      FormState
+	NoChannel bool // neither an ntfy target nor a device
+	Pending   []Pending
+	// PendingRev changes with the open requests and what is known about their
+	// notifications.
+	PendingRev string
+	NewToken   string
 	// Notice explains a create result that has no token.
 	Notice string
 	// Submission makes the create form single-use.
@@ -118,6 +121,8 @@ type Pending struct {
 	SessionTTL string
 	Expires    time.Time
 	Code       string
+	// Delivery says how the notification went, empty after a restart.
+	Delivery   string
 	ApproveURL string
 	DenyURL    string
 }

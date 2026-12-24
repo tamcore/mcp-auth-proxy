@@ -87,7 +87,7 @@ func TestUILoginChangeBetweenTheTwoRequests(t *testing.T) {
 			page := twoUserPortal(t, true)
 			must(t, page.Route(pendingPoll, func(r playwright.Route) { // a changed list for the same login
 				view, _ := page.Locator("[data-pending-region]").GetAttribute("data-view")
-				_ = fulfill(r, 200, `{"ids":[],"view":"`+view+`"}`)
+				_ = fulfill(r, 200, `{"ids":[],"rev":"changed","view":"`+view+`"}`)
 			}))
 			held := make(chan playwright.Route, 1)
 			must(t, page.Route(regexp.MustCompile(`:\d+/$`), func(r playwright.Route) {

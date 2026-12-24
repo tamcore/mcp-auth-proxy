@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/webpush"
 )
@@ -22,9 +23,9 @@ import (
 var ErrNoTarget = errors.New("ntfy: no push target configured")
 
 // DevicePusher delivers a challenge to a user's Web Push subscriptions and
-// returns how many devices it reached.
+// returns how many devices took it.
 type DevicePusher interface {
-	Push(ctx context.Context, userID string, p webpush.Payload) (int, error)
+	Push(ctx context.Context, userID string, p webpush.Payload) (webpush.Report, error)
 }
 
 // UserNotifier pushes a challenge to the push target of the key's owner and
@@ -65,28 +66,43 @@ func NewUserNotifier(st *store.Store, client *http.Client, logger *slog.Logger,
 // same time, so that neither waits for the other. It fails only if no channel
 // took the message. The plaintext code rides only in this message and in
 // memory.
-func (n *UserNotifier) Notify(ctx context.Context, ch *store.Challenge, keyLabel string) error {
+func (n *UserNotifier) Notify(ctx context.Context, ch *store.Challenge, keyLabel string) (gate.Delivery, error) {
 	m := challengeMessage(ch, keyLabel, n.approveFn, n.denyFn)
 	key, err := n.store.KeyByID(ctx, ch.KeyID)
 	if err != nil {
-		return err
+		return gate.Delivery{Failed: []string{"internal error"}}, err
 	}
 	if key.UserID == nil {
-		return NewLogPublisher(n.logger).Publish(ctx, m)
+		return gate.Delivery{Sent: []string{"the service log"}}, NewLogPublisher(n.logger).Publish(ctx, m)
 	}
 	ctx, cancel := context.WithTimeout(ctx, n.timeout)
 	defer cancel()
-	devices := make(chan int, 1)
+	devices := make(chan gate.Delivery, 1)
 	go func() { devices <- n.pushDevices(ctx, *key.UserID, ch.ID, m) }()
+	var d gate.Delivery
 	err = n.publish(ctx, *key.UserID, m)
-	if reached := <-devices; reached > 0 {
-		return nil // a failed publish was logged; the owner has the code
+	switch {
+	case err == nil:
+		d.Sent = append(d.Sent, "ntfy")
+	case !errors.Is(err, ErrNoTarget):
+		d.Failed = append(d.Failed, "ntfy")
 	}
-	if errors.Is(err, ErrNoTarget) {
-		n.logger.Info("no push target configured; code only in the portal", "user_id", *key.UserID, "key", key.ID)
+	pushed := <-devices
+	d.Sent, d.Failed = append(d.Sent, pushed.Sent...), append(d.Failed, pushed.Failed...)
+	switch {
+	case len(d.Sent) > 0:
+		return d, nil // failures of the other channel were logged
+	case len(d.Failed) == 0:
+		n.logger.Info("no notification channel set up; code only in the portal",
+			"user_id", *key.UserID, "key", key.ID)
+	case errors.Is(err, ErrNoTarget):
+		err = errDevices
 	}
-	return err
+	return d, err
 }
+
+// errDevices means that no device took the message and there is no ntfy target.
+var errDevices = errors.New("ntfy: no device took the notification")
 
 // publish sends m to the user's ntfy target, or returns ErrNoTarget.
 func (n *UserNotifier) publish(ctx context.Context, userID string, m Message) error {
@@ -104,23 +120,52 @@ func (n *UserNotifier) publish(ctx context.Context, userID string, m Message) er
 
 // pushDevices sends m to the user's devices; failures are logged, since ntfy
 // and the portal still carry the code.
-func (n *UserNotifier) pushDevices(ctx context.Context, userID, challengeID string, m Message) int {
+func (n *UserNotifier) pushDevices(ctx context.Context, userID, challengeID string, m Message) gate.Delivery {
+	var d gate.Delivery
 	if n.devices == nil {
-		return 0
+		return d
 	}
-	reached, err := n.devices.Push(ctx, userID, webpush.Payload{Title: m.Title, Body: m.Message,
+	report, err := n.devices.Push(ctx, userID, webpush.Payload{Title: m.Title, Body: m.Message,
 		Approve: n.approveFn(challengeID), Deny: n.denyFn(challengeID)})
 	if err != nil {
-		n.logger.Warn("web push failed", "user_id", userID, "reached", reached, "error", err)
+		n.logger.Warn("web push failed", "user_id", userID, "reached", report.Sent, "error", err)
 	}
-	return reached
+	d.Sent, d.Failed = deviceCount(report.Sent), deviceCount(report.Failed)
+	if err != nil && report == (webpush.Report{}) {
+		d.Failed = []string{"your devices"} // it is not known which ones there are
+	}
+	return d
+}
+
+func deviceCount(n int) []string {
+	switch n {
+	case 0:
+		return nil
+	case 1:
+		return []string{"1 device"}
+	}
+	return []string{fmt.Sprintf("%d devices", n)}
+}
+
+// expiryText names the lifetime and the end with its date and zone, because a
+// phone may show the message in another zone or later.
+func expiryText(ch *store.Challenge) string {
+	end := ch.ExpiresAt.UTC().Format("2006-01-02 15:04:05 UTC")
+	life := ch.ExpiresAt.Sub(ch.CreatedAt).Round(time.Second)
+	if ch.CreatedAt.IsZero() || life <= 0 {
+		return end
+	}
+	if life%time.Minute == 0 {
+		return fmt.Sprintf("%d min after it was sent, at %s", life/time.Minute, end)
+	}
+	return fmt.Sprintf("%s after it was sent, at %s", life, end)
 }
 
 func challengeMessage(ch *store.Challenge, keyLabel string, approveFn, denyFn func(string) string) Message {
 	return Message{
 		Title: "MCP auth request",
 		Message: fmt.Sprintf("Key %q wants to call tool %q. One-time code: %s (expires %s).",
-			keyLabel, ch.ToolName, ch.PendingOTP, ch.ExpiresAt.Format("15:04:05")),
+			keyLabel, ch.ToolName, ch.PendingOTP, expiryText(ch)),
 		Actions: []Action{
 			{Action: actionHTTP, Label: "Approve", Method: http.MethodPost, URL: approveFn(ch.ID), Clear: true},
 			{Action: actionHTTP, Label: "Deny", Method: http.MethodPost, URL: denyFn(ch.ID), Clear: true},

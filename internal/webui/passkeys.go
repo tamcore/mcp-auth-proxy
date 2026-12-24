@@ -225,12 +225,15 @@ func (ui *WebUI) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseForm()
 	id, err := base64.RawURLEncoding.DecodeString(r.PostForm.Get("id"))
-	if err != nil || ui.store.DeletePasskey(r.Context(), user.ID, id) != nil {
-		http.Error(w, "not found", http.StatusNotFound)
+	if err != nil {
+		http.Error(w, "unreadable passkey ID", http.StatusBadRequest)
 		return
 	}
-	ui.logger.Info("passkey removed", "user", user.Username)
-	http.Redirect(w, r, "/settings?done=passkey-delete", http.StatusSeeOther)
+	err = ui.store.DeletePasskey(r.Context(), user.ID, id)
+	if err == nil {
+		ui.logger.Info("passkey removed", "user", user.Username)
+	}
+	ui.afterRemoval(w, r, "passkey", "/settings?done=passkey-delete", err)
 }
 
 // handleLoginPasskeyBegin starts a discoverable (username-less) login.

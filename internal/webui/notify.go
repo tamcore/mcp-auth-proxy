@@ -145,7 +145,7 @@ func (ui *WebUI) handleNotifyDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.logger.Info("push target removed", "user", user.Username)
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	http.Redirect(w, r, settingsPath, http.StatusSeeOther)
 }
 
 // handlePendingIDs lets the portal poll for new or resolved requests. It

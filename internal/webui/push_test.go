@@ -92,8 +92,9 @@ func TestPushSubscribeTestsBeforeSaving(t *testing.T) {
 	seedUser(t, st, testBob, "pw-bob")
 	del := url.Values{"id": {subs[0].ID}}
 	bob := login(t, ts, testBob, "pw-bob")
-	if code := postStatus(t, ts, bob, "/portal/push/delete", del); code != http.StatusNotFound {
-		t.Fatalf("foreign delete: want 404, got %d", code)
+	postStatus(t, ts, bob, "/portal/push/delete", del)
+	if subs, _ := st.ListPushSubscriptions(ctx, alice.ID); len(subs) != 1 {
+		t.Fatal("another user removed the device")
 	}
 	if code := postStatus(t, ts, cookie, "/portal/push/delete", del); code != http.StatusSeeOther {
 		t.Fatalf("delete: want 303, got %d", code)

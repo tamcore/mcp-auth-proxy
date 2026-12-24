@@ -43,6 +43,13 @@ func signResult(approve bool, err error) (int, ui.ResultData) {
 	case errors.Is(err, gate.ErrBadSignature):
 		return http.StatusForbidden, ui.ResultData{Tone: ui.ToneError, Heading: "Forbidden",
 			Message: "This link has an invalid signature."}
+	case errors.Is(err, gate.ErrApproved):
+		return http.StatusGone, ui.ResultData{Tone: ui.ToneOK, Heading: "Already approved",
+			Message: "This request was approved before, and nothing was changed now. The portal shows whether " +
+				"the key still has a session, and can end it."}
+	case errors.Is(err, gate.ErrDenied):
+		return http.StatusGone, ui.ResultData{Tone: ui.ToneDeny, Heading: "Already denied",
+			Message: "This request was denied before, and nothing was changed now."}
 	case errors.Is(err, gate.ErrSuperseded):
 		return http.StatusGone, ui.ResultData{Tone: ui.ToneError, Heading: "No longer current",
 			Message: "Nothing was changed. A newer request replaced this one, or the key was authorized, " +

@@ -100,7 +100,7 @@
     {{range .PushDevices}}
     <li class="flex flex-wrap items-center gap-2 py-2" data-testid="push-device">
       <span class="min-w-0 flex-1"><strong>{{.Label}}</strong> <span class="muted text-xs">added {{when (ptr .Created)}}</span></span>
-      <form method="post" action="/portal/push/delete">
+      <form method="post" action="/portal/push/delete" data-once>
         <input type="hidden" name="id" value="{{.ID}}">
         <button class="btn-ghost">Remove</button>
       </form>

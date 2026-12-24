@@ -115,7 +115,7 @@ func TestRepeatedServerNamesAreSavedOnceInListOrder(t *testing.T) {
 
 func deleteOwnServer(t *testing.T, ts *httptest.Server, cookie *http.Cookie, id string) {
 	t.Helper()
-	if code, _ := postForm(t, ts, cookie, "/portal/upstream/delete", url.Values{"id": {id}}); code != http.StatusFound {
+	if code, _ := postForm(t, ts, cookie, "/portal/upstream/delete", url.Values{"id": {id}}); code != http.StatusSeeOther {
 		t.Fatalf("delete server: status %d", code)
 	}
 }

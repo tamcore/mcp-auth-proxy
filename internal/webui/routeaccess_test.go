@@ -66,13 +66,23 @@ func TestAnotherUsersKeyAndServerAreNotFound(t *testing.T) {
 	}
 	cookie := login(t, ts, testAlice, linkPw)
 	for path, id := range map[string]string{
-		"/portal/key/revoke": key.ID, "/portal/key/upstreams": key.ID, "/portal/key/ttl": key.ID,
-		"/portal/key/networks": key.ID, "/portal/key/delete": key.ID, "/portal/key/end-session": key.ID,
-		"/portal/key/authorize": key.ID, "/portal/upstream/delete": own.ID,
+		"/portal/key/upstreams": key.ID, "/portal/key/ttl": key.ID,
+		"/portal/key/networks": key.ID, "/portal/key/end-session": key.ID,
+		"/portal/key/authorize": key.ID,
 	} {
 		resp := request(t, ts, cookie, http.MethodPost, path, url.Values{"id": {id}})
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", path, resp.StatusCode)
+		}
+	}
+	for path, id := range map[string]string{
+		"/portal/key/revoke": key.ID, deleteKeyPath: key.ID, deleteServerPath: own.ID,
+	} {
+		for _, id := range []string{id, "unknown"} {
+			resp := request(t, ts, cookie, http.MethodPost, path, url.Values{"id": {id}})
+			if to := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || to != "/" {
+				t.Errorf("%s with ID %s: status %d to %q, want the list", path, id, resp.StatusCode, to)
+			}
 		}
 	}
 	got, err := st.KeyByID(t.Context(), key.ID)

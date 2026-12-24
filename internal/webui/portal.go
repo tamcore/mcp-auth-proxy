@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -110,16 +111,13 @@ func (ui *WebUI) handleRevokeKey(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := r.PostForm.Get("id")
 	key, err := ui.store.KeyByID(r.Context(), id)
-	if err != nil || key.UserID == nil || *key.UserID != user.ID {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
+	if err == nil && (key.UserID == nil || *key.UserID != user.ID) {
+		err = store.ErrNotFound
 	}
-	if err := ui.store.RevokeKey(r.Context(), id, time.Now().UTC()); err != nil {
-		ui.logger.Error("revoke key", "key", id, "error", err)
-		http.Error(w, "could not revoke key", http.StatusInternalServerError)
-		return
+	if err == nil {
+		err = ui.store.RevokeKey(r.Context(), id, time.Now().UTC())
 	}
-	http.Redirect(w, r, "/", http.StatusFound)
+	ui.afterRemoval(w, r, "key", "/", err)
 }
 
 // handleEndKeySession ends the current authorization of one of the user's
@@ -153,12 +151,17 @@ func (ui *WebUI) handleDeleteKey(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseForm()
 	id := r.PostForm.Get("id")
-	if err := ui.store.DeleteRevokedKey(r.Context(), id, user.ID); err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
+	err := ui.store.DeleteRevokedKey(r.Context(), id, user.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		if key, _ := ui.store.KeyByID(r.Context(), id); key != nil && key.UserID != nil && *key.UserID == user.ID {
+			http.Error(w, "not found", http.StatusNotFound) // the key is not revoked
+			return
+		}
 	}
-	ui.logger.Info("key removed", "key", id, "user", user.Username)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	if err == nil {
+		ui.logger.Info("key removed", "key", id, "user", user.Username)
+	}
+	ui.afterRemoval(w, r, "key", "/", err)
 }
 
 // handleKeyUpstreams replaces the MCP servers of one of the user's keys.

@@ -58,21 +58,20 @@ func TestUINotificationButtonsReportTheResult(t *testing.T) {
 	source := workerSource(t, e)
 	page := newPage(t, e, playwright.BrowserNewContextOptions{BypassCSP: playwright.Bool(true)})
 	gotoPath(t, page, "/login")
-	const approve, deny = "approve", "deny"
 	for _, tc := range []struct {
 		action string
 		status int // 0: offline
 		title  string
 	}{
-		{approve, 200, "Approved"},
-		{deny, 200, "Denied"},
-		{approve, 404, "Request no longer open"},
-		{deny, 410, "Request no longer open"},
-		{approve, 500, "Approve failed"},
-		{deny, 403, "Deny failed"},
-		{approve, 0, "Approve: no answer"},
-		{approve, 302, "Approve: no clear answer"},
-		{deny, 302, "Deny: no clear answer"},
+		{approveAction, 200, approvedTitle},
+		{denyAction, 200, deniedTitle},
+		{approveAction, 404, "Request no longer open"},
+		{denyAction, 410, "Request no longer open"},
+		{approveAction, 500, "Approve failed"},
+		{denyAction, 403, "Deny failed"},
+		{approveAction, 0, "Approve: no answer"},
+		{approveAction, 302, "Approve: no clear answer"},
+		{denyAction, 302, "Deny: no clear answer"},
 	} {
 		got, err := page.Evaluate(clickNotification,
 			map[string]any{"source": source, "action": tc.action, "status": tc.status})
@@ -129,7 +128,7 @@ func TestUINotificationDecisionNeverFollowsARedirect(t *testing.T) {
 	redirecting, first, second := redirectingServer(t)
 	page := newPage(t, e, playwright.BrowserNewContextOptions{BypassCSP: playwright.Bool(true)})
 	gotoPath(t, page, "/login")
-	for action, done := range map[string]string{"approve": "Approved", "deny": "Denied"} {
+	for action, done := range map[string]string{approveAction: approvedTitle, denyAction: deniedTitle} {
 		verb := strings.ToUpper(action[:1]) + action[1:]
 		for _, code := range []int{200, 302, 303, 307, 308} {
 			first.Store(0)

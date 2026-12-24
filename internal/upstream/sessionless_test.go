@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -20,6 +21,7 @@ type sessionlessServer struct {
 	handler  atomic.Pointer[mcp.StreamableHTTPHandler]
 	requests atomic.Int32
 	down     atomic.Bool
+	wait     atomic.Pointer[chan struct{}]
 }
 
 func (s *sessionlessServer) serve(tools ...string) {
@@ -36,6 +38,9 @@ func (s *sessionlessServer) serve(tools ...string) {
 
 func (s *sessionlessServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requests.Add(1)
+	if wait := s.wait.Load(); wait != nil {
+		<-*wait
+	}
 	if s.down.Load() {
 		http.Error(w, "down", http.StatusBadGateway)
 		return
@@ -94,5 +99,60 @@ func TestFailedCallWithoutSessionsReadsTheToolsAgain(t *testing.T) {
 	tools, err := u.Tools(t.Context())
 	if err != nil || strings.Join(names(tools), " ") != "b" || u.Generation() == gen {
 		t.Errorf("tools %v, generation %d after %d, %v", names(tools), u.Generation(), gen, err)
+	}
+}
+
+func TestOldToolListIsReadAgain(t *testing.T) {
+	s, u, _ := newSessionless(t)
+	gen := u.Generation()
+	s.serve("a", "b")
+	before := s.requests.Load()
+	for range 5 {
+		u.CheckTools()
+	}
+	if s.requests.Load() != before || u.Generation() != gen {
+		t.Error("a new tool list was read again")
+	}
+	u.toolsAge = time.Nanosecond
+	check := func(want uint64, tools string) {
+		t.Helper()
+		sess, old, err := u.current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.checkTools(sess, old)
+		got, now, err := u.ToolSet(t.Context())
+		if err != nil || now != want || strings.Join(names(got), " ") != tools {
+			t.Errorf("tools %v of generation %d, want %s of %d, %v", names(got), now, tools, want, err)
+		}
+	}
+	check(gen+1, "a b")
+	check(gen+1, "a b") // unchanged: no rebuild
+	s.serve("c")
+	s.down.Store(true)
+	check(gen+1, "a b") // failed: the last list stays
+	s.down.Store(false)
+	check(gen+2, "c")
+	if _, err := u.Call(t.Context(), "c", nil); err != nil {
+		t.Errorf("the new tool: %v", err)
+	}
+}
+
+func TestToolCheckDoesNotDelayItsCaller(t *testing.T) {
+	s, u, _ := newSessionless(t)
+	gen := u.Generation()
+	u.toolsAge = time.Nanosecond
+	s.serve("b")
+	release := make(chan struct{})
+	s.wait.Store(&release)
+	u.CheckTools() // returns while the server still waits
+	if u.Generation() != gen {
+		t.Error("the generation changed before the server answered")
+	}
+	close(release)
+	for deadline := time.Now().Add(5 * time.Second); u.Generation() == gen; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the change was not noticed")
+		}
 	}
 }

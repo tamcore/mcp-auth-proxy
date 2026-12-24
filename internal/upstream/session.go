@@ -51,6 +51,7 @@ func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools 
 	closed := u.closed
 	if err == nil && !closed {
 		u.client, u.session, u.tools, u.child = client, sess, tools, proc
+		u.toolsAt = time.Now()
 		u.gen++
 	}
 	u.mu.Unlock()

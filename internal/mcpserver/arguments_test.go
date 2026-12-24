@@ -52,7 +52,7 @@ func TestProxiedArgumentsReachUpstreamAndAuditExactly(t *testing.T) {
 		if sent := <-got; sent != want {
 			t.Errorf("upstream received %s, want %s", sent, want)
 		}
-		entries, err := p.store.ListAuditForUser(t.Context(), uid, 1)
+		entries, err := p.store.ListAuditForUser(t.Context(), uid, store.AuditQuery{Limit: 1})
 		if err != nil {
 			t.Fatal(err)
 		}

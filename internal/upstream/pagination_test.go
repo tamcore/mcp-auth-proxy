@@ -164,3 +164,30 @@ func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 		})
 	}
 }
+
+func TestCursorsCountTowardsTheToolListBudget(t *testing.T) {
+	var healthy atomic.Bool
+	secret := strings.Repeat("c", 400)
+	p := &pager{page: func(_ context.Context, cursor string) (*mcp.ListToolsResult, error) {
+		if healthy.Load() {
+			return &mcp.ListToolsResult{Tools: []*mcp.Tool{tool("a")}}, nil
+		}
+		return &mcp.ListToolsResult{Tools: []*mcp.Tool{}, NextCursor: secret + strings.Repeat("x", len(cursor)%7+1)}, nil
+	}}
+	u := p.upstream(t)
+	u.toolListBudget = 1000
+	_, _, err := u.ToolSet(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "larger than 1000 bytes") || strings.Contains(err.Error(), secret) {
+		t.Fatalf("want a size error without the cursor, got %v", err)
+	}
+	if got := len(p.asked()); got != 3 {
+		t.Fatalf("stopped after %d pages, want 3", got)
+	}
+	if gen := u.Generation(); gen != 0 {
+		t.Fatalf("a failed discovery published generation %d", gen)
+	}
+	healthy.Store(true)
+	if tools, gen, err := u.ToolSet(t.Context()); err != nil || gen != 1 || len(tools) != 1 {
+		t.Fatalf("after recovery: %v, generation %d, %v", names(tools), gen, err)
+	}
+}

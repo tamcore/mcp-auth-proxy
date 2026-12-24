@@ -1,6 +1,7 @@
 package upstream
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -107,7 +108,7 @@ func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, [
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, err)
 	}
-	tools, err := listTools(ctx, sess)
+	tools, err := listTools(ctx, sess, cmp.Or(u.toolListBudget, maxToolListBytes))
 	if err != nil {
 		_ = sess.Close()
 		return nil, nil, nil, fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, err)
@@ -118,14 +119,15 @@ func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, [
 const (
 	// maxToolPages stops an upstream that never ends its tool list.
 	maxToolPages = 1000
-	// maxToolListBytes caps the JSON size of the whole list, over all pages.
+	// maxToolListBytes caps what one discovery keeps: the JSON size of the
+	// tools and the cursors, over all pages.
 	maxToolListBytes = maxResponseBytes
 )
 
 // listTools reads every page of the tool list; any failure drops all of it,
 // so an incomplete list is never used. The SDK iterator follows a repeated
 // cursor forever, hence the loop here.
-func listTools(ctx context.Context, sess *mcp.ClientSession) ([]mcp.Tool, error) {
+func listTools(ctx context.Context, sess *mcp.ClientSession, budget int) ([]mcp.Tool, error) {
 	tools := []mcp.Tool{}
 	params := &mcp.ListToolsParams{}
 	seen := map[string]bool{}
@@ -139,8 +141,8 @@ func listTools(ctx context.Context, sess *mcp.ClientSession) ([]mcp.Tool, error)
 		if err != nil {
 			return nil, err
 		}
-		if size += len(page); size > maxToolListBytes {
-			return nil, fmt.Errorf("list is larger than %d bytes", maxToolListBytes)
+		if size += len(page) + len(res.NextCursor); size > budget {
+			return nil, fmt.Errorf("list is larger than %d bytes", budget)
 		}
 		for _, t := range res.Tools {
 			tools = append(tools, *t)

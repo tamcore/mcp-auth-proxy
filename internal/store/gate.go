@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -231,7 +232,8 @@ FROM challenges WHERE `+where, args,
 
 // CreateChallenge inserts a challenge and supersedes the key's older pending
 // one, so at most one challenge per key is pending. A key with a live session
-// needs none: the call returns ErrSessionLive.
+// needs none: the call returns ErrSessionLive. A revoked or unknown key returns
+// ErrNotFound.
 func (s *Store) CreateChallenge(ctx context.Context, ch *Challenge) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -247,12 +249,15 @@ func (s *Store) CreateChallenge(ctx context.Context, ch *Challenge) error {
 	if err := supersedePending(ctx, tx, ch.KeyID, ch.CreatedAt); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 INSERT INTO challenges (id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		ch.ID, ch.KeyID, ch.OTPHash, ch.ToolName, ch.Status, ch.Attempts, FormatTime(ch.CreatedAt), FormatTime(ch.ExpiresAt))
+SELECT ?, id, ?, ?, ?, ?, ?, ? FROM keys WHERE id = ? AND revoked_at IS NULL`,
+		ch.ID, ch.OTPHash, ch.ToolName, ch.Status, ch.Attempts, FormatTime(ch.CreatedAt), FormatTime(ch.ExpiresAt), ch.KeyID)
 	if err != nil {
 		return fmt.Errorf("store: create challenge: %w", err)
+	}
+	if rows, err := res.RowsAffected(); err != nil || rows == 0 {
+		return cmp.Or(err, ErrNotFound)
 	}
 	return tx.Commit()
 }

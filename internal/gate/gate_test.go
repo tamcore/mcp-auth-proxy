@@ -50,7 +50,12 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "proxy.db"))
+	return newTestEnvAt(t, filepath.Join(t.TempDir(), "proxy.db"))
+}
+
+func newTestEnvAt(t *testing.T, path string) *testEnv {
+	t.Helper()
+	st, err := store.Open(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}

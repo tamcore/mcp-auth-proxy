@@ -108,9 +108,12 @@
     }
     td[data-label] {
       @apply grid grid-cols-[7rem_minmax(0,1fr)] items-start justify-items-start gap-3;
+      /* The dark variant does not reach a pseudo-element. */
+      @apply [--label-color:var(--color-slate-500)] dark:[--label-color:var(--color-slate-400)];
     }
     td[data-label]::before {
-      @apply text-xs font-medium text-slate-500 dark:text-slate-400;
+      @apply text-xs font-medium;
+      color: var(--label-color);
       content: attr(data-label);
     }
   }

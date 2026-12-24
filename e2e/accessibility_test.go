@@ -12,8 +12,9 @@ import (
 )
 
 // contrastOf paints the backgrounds behind an element and then its text color
-// on a canvas, and returns the WCAG contrast ratio of the two.
-const contrastOf = `(el) => {
+// on a canvas, and returns the WCAG contrast ratio of the two. pseudo selects
+// the text of a pseudo-element.
+const contrastOf = `(el, pseudo) => {
   const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   const paint = (color) => {
     ctx.fillStyle = color;
@@ -28,7 +29,7 @@ const contrastOf = `(el) => {
   for (let e = el; e; e = e.parentElement) layers.unshift(getComputedStyle(e).backgroundColor);
   let back = paint("white");
   for (const layer of layers) back = paint(layer);
-  const text = paint(getComputedStyle(el).color);
+  const text = paint(getComputedStyle(el, pseudo).color);
   return (Math.max(back, text) + 0.05) / (Math.min(back, text) + 0.05);
 }`
 
@@ -36,8 +37,13 @@ const minTextContrast = 4.5
 
 func wantContrast(t *testing.T, name string, el playwright.Locator) {
 	t.Helper()
+	wantContrastOf(t, name, el, nil)
+}
+
+func wantContrastOf(t *testing.T, name string, el playwright.Locator, pseudo any) {
+	t.Helper()
 	must(t, expect.Locator(el).ToBeVisible())
-	got, err := el.Evaluate(contrastOf, nil)
+	got, err := el.Evaluate(contrastOf, pseudo)
 	must(t, err)
 	ratio, ok := got.(float64)
 	if whole, isInt := got.(int); isInt {

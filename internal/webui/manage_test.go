@@ -1,10 +1,12 @@
 package webui
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
@@ -65,5 +67,24 @@ func TestKeyFormsComeBackToTheirKey(t *testing.T) {
 		if to := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || to != "/#key-"+formKey {
 			t.Errorf("%s: status %d to %q", action, resp.StatusCode, to)
 		}
+	}
+}
+
+func TestRevokedKeyKeepsItsTimes(t *testing.T) {
+	st, ts, cookie := refusedForms(t)
+	used, success := time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC), time.Date(2026, 2, 3, 4, 5, 0, 0, time.UTC)
+	if err := errors.Join(st.MarkKeyUsed(t.Context(), formKey, used), st.MarkKeySuccess(t.Context(), formKey, success),
+		st.RevokeKey(t.Context(), formKey, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	_, row, _ := strings.Cut(getBody(t, ts, cookie, "/"), `id="key-`+formKey+`"`)
+	row, _, _ = strings.Cut(row, "</li>")
+	for _, want := range []string{"2026-03-04T05:06", "2026-02-03T04:05", "/portal/key/delete"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("the row of a revoked key has no %s", want)
+		}
+	}
+	if strings.Contains(row, `data-testid="manage"`) || strings.Count(row, "<form") != 1 {
+		t.Error("a revoked key can still be managed")
 	}
 }

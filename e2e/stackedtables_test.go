@@ -84,3 +84,29 @@ func TestUIAdminAndAuditShowEverythingOnNarrowScreens(t *testing.T) {
 	must(t, expect.Locator(page.GetByTestId("new-invite")).ToContainText(longUser))
 	wantAllInSight(t, page, "a reset link at 320px")
 }
+
+func TestUIStackedLabelsAreReadableInEachTheme(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	seedActivity(t, openStore(t, e))
+	for name, theme := range map[string]struct {
+		system *playwright.ColorScheme
+		chosen string
+	}{
+		"light":       {playwright.ColorSchemeDark, "light"},
+		"dark":        {playwright.ColorSchemeLight, "dark"},
+		"system dark": {playwright.ColorSchemeDark, "auto"},
+	} {
+		must(t, page.EmulateMedia(playwright.PageEmulateMediaOptions{ColorScheme: theme.system}))
+		must(t, page.Locator(fmt.Sprintf("[data-theme-set=%q]", theme.chosen)).Click())
+		for _, width := range []int{320, 375} {
+			must(t, page.SetViewportSize(width, 800))
+			for path, row := range map[string]string{auditPath: "audit-row", "/admin": "user-row"} {
+				gotoPath(t, page, path)
+				label := page.GetByTestId(row).First().Locator("td[data-label]").First()
+				wantContrastOf(t, fmt.Sprintf("%s at %dpx, %s", path, width, name), label, "::before")
+			}
+		}
+	}
+}

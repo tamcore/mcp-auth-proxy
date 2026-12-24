@@ -105,6 +105,7 @@ type Metrics struct {
 	toolDuration *prometheus.HistogramVec
 	auth         *prometheus.CounterVec
 	challenges   *prometheus.CounterVec
+	auditPurged  prometheus.Gauge
 }
 
 // New registers the Go and process collectors, build_info, the event metrics,
@@ -134,6 +135,10 @@ func New(reg *prometheus.Registry, keys KeyStates, logger *slog.Logger) *Metrics
 			Namespace: metricsNamespace, Name: "challenges_total",
 			Help: "One-time-code challenges created, by user and key.",
 		}, []string{labelUser, labelKey}),
+		auditPurged: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: metricsNamespace, Name: "audit_purge_last_success_timestamp_seconds",
+			Help: "Last time expired audit entries were removed without an error; 0 if never.",
+		}),
 	}
 	buildInfo := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: metricsNamespace, Name: "build_info",
@@ -143,7 +148,7 @@ func New(reg *prometheus.Registry, keys KeyStates, logger *slog.Logger) *Metrics
 	reg.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		buildInfo, m.toolCalls, m.toolDuration, m.auth, m.challenges,
+		buildInfo, m.toolCalls, m.toolDuration, m.auth, m.challenges, m.auditPurged,
 	)
 	if keys != nil {
 		reg.MustRegister(newKeyCollector(keys, logger))
@@ -191,3 +196,6 @@ func (m *Metrics) Auth(w Who, result string) { m.auth.WithLabelValues(w.User, w.
 
 // Challenge counts a newly created challenge.
 func (m *Metrics) Challenge(w Who) { m.challenges.WithLabelValues(w.User, w.Key).Inc() }
+
+// AuditPurged records a successful removal of expired audit entries.
+func (m *Metrics) AuditPurged(at time.Time) { m.auditPurged.Set(float64(at.Unix())) }

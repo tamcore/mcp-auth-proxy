@@ -28,7 +28,7 @@ At `{base_url}/login` a user logs in with username and password, or with a passk
 - run the OAuth flow for registered clients;
 - add their **own** MCP servers (stored in the database, visible only to them); a URL server must answer MCP `initialize` and `tools/list` when it is added, so the proxy never talks to other URLs on a user's behalf; an own server takes precedence over a configured one with the same name, and the portal lists each name once with the server that is used. After an own server is deleted, keys that have its name use the configured one, or show the name as unavailable if there is none;
 - link their own account at an OAuth upstream ("Link my account");
-- view their **audit log**: which client called which tool with which parameters (responses optional via `audit.log_responses`, entries garbage-collected after `audit.retention`, default 30 days).
+- view their **audit log**: which client called which tool with which parameters and how the call ended: success, an error from the tool, or no answer from the server (responses optional via `audit.log_responses`). The log and the counts on the admin page cover the same time, `audit.retention` (default 30 days). Older entries are removed on start and then every hour, or more often for a retention below an hour. The log has 100 calls per page.
 
 Config upstreams may be global or restricted via `users: [alice]`; a user's own upstreams always win over same-named global ones.
 

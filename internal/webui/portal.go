@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -261,15 +262,35 @@ func (ui *WebUI) handleAudit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	entries, err := ui.store.ListAuditForUser(r.Context(), user.ID, 200)
+	q := store.AuditQuery{Since: ui.auditSince(time.Now()), Limit: auditPageSize + 1}
+	if before := r.URL.Query().Get(beforeParam); before != "" {
+		cursor, err := store.ParseAuditCursor(before)
+		if err != nil {
+			http.Error(w, "invalid page address", http.StatusBadRequest)
+			return
+		}
+		q.Before = &cursor
+	}
+	entries, err := ui.store.ListAuditForUser(r.Context(), user.ID, q)
 	if err != nil {
 		ui.logger.Error("list audit", "error", err)
 		http.Error(w, "could not load audit log", http.StatusInternalServerError)
 		return
 	}
-	ui.pages.Render(w, http.StatusOK, "audit", page("audit log", user, view.AuditData{
-		Retention: formatTTL(ui.cfg.Audit.Retention),
-		Responses: responsesLabel(ui.cfg.Audit),
-		Entries:   entries,
-	}))
+	data := view.AuditData{Retention: retentionLabel(ui.cfg.Audit.Retention), Responses: responsesLabel(ui.cfg.Audit),
+		Entries: entries, PageSize: auditPageSize, Paged: q.Before != nil}
+	if len(entries) > auditPageSize {
+		data.Entries = entries[:auditPageSize]
+		data.Older = "/portal/audit?" + url.Values{beforeParam: {data.Entries[auditPageSize-1].Cursor().String()}}.Encode()
+	}
+	ui.pages.Render(w, http.StatusOK, "audit", page("audit log", user, data))
 }
+
+const (
+	auditPageSize = 100
+	beforeParam   = "before"
+)
+
+// auditSince is the retention cutoff that history and counts share. Older
+// entries wait for the purge and are not shown.
+func (ui *WebUI) auditSince(now time.Time) time.Time { return now.Add(-ui.cfg.Audit.Retention) }

@@ -442,7 +442,7 @@ func TestDeleteRevokedKeyKeepsAudit(t *testing.T) {
 	if _, err := st.KeyByID(ctx, k.ID); err != ErrNotFound {
 		t.Fatalf("key must be gone: %v", err)
 	}
-	entries, err := st.ListAuditForUser(ctx, owner, 10)
+	entries, err := st.ListAuditForUser(ctx, owner, AuditQuery{Limit: 10})
 	if err != nil || len(entries) != 1 || entries[0].KeyLabel != "gone" {
 		t.Fatalf("audit history must survive key deletion: %+v %v", entries, err)
 	}

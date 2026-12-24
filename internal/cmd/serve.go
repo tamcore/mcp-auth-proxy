@@ -38,18 +38,6 @@ func newServeCmd() *cobra.Command {
 	}
 }
 
-// gcAudit deletes audit entries older than the configured retention.
-func gcAudit(st *store.Store, cfg *config.Config, logger *slog.Logger) {
-	n, err := st.DeleteAuditOlderThan(context.Background(), time.Now().Add(-cfg.Audit.Retention))
-	if err != nil {
-		logger.Error("audit gc", "error", err)
-		return
-	}
-	if n > 0 {
-		logger.Info("audit gc removed entries", "count", n)
-	}
-}
-
 func runServe(cmd *cobra.Command) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -81,7 +69,6 @@ func runServe(cmd *cobra.Command) error {
 	if cfg.LegacyNtfy {
 		logger.Warn("config: the global ntfy block is ignored; every user sets their own push target in the portal")
 	}
-	gcAudit(st, cfg, logger)
 	httpClient := &http.Client{Timeout: 30 * time.Second}
 	g := gate.New(gate.Options{
 		Store:         st,
@@ -94,6 +81,10 @@ func runServe(cmd *cobra.Command) error {
 		SignSecret:    secret,
 	})
 	m := metrics.New(nil, st, logger)
+	var janitor sync.WaitGroup
+	defer janitor.Wait() // before the store closes
+	defer stop()
+	janitor.Go(func() { purgeAudit(ctx, st, m, cfg.Audit.Retention, logger) })
 	g.OnChallenge = func(ctx context.Context, key *store.Key) { m.Challenge(metrics.WhoOf(ctx, st, key)) }
 	pushKeys, err := webpush.EnsureKeys(cfg.StateDir)
 	if err != nil {

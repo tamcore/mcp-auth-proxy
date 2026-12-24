@@ -53,7 +53,7 @@ func TestPagesShowConfiguredDurationsExactly(t *testing.T) {
 		ttl, retention         time.Duration
 		wantTTL, wantRetention string
 	}{
-		{90 * time.Second, 720 * time.Hour, "1m30s", "720h"},
+		{90 * time.Second, 720 * time.Hour, "1m30s", "30 days"},
 		{8*time.Hour + 1500*time.Millisecond, 500 * time.Millisecond, "8h1.5s", "500ms"},
 	} {
 		st, ts := newTestUI(t, func(c *config.Config) { c.SessionTTL, c.Audit.Retention = tc.ttl, tc.retention })
@@ -69,7 +69,7 @@ func TestPagesShowConfiguredDurationsExactly(t *testing.T) {
 		cookie := login(t, ts, testAlice, linkPw)
 		for path, want := range map[string]string{
 			"/":             "session " + tc.wantTTL + " (default)",
-			"/admin":        "Tool calls (last " + tc.wantRetention + ")",
+			"/admin":        "Recorded tool calls (last " + tc.wantRetention + ")",
 			"/portal/audit": tc.wantRetention,
 		} {
 			req, err := http.NewRequest(http.MethodGet, ts.URL+path, nil)

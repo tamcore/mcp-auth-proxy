@@ -78,7 +78,7 @@ func TestActivityStatsPerUserAndTotal(t *testing.T) {
 	used := now.Add(-time.Minute).Truncate(time.Second)
 	seedActivity(t, st, now, used)
 
-	stats, err := st.ActivityStats(context.Background(), now)
+	stats, err := st.ActivityStats(context.Background(), now, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}

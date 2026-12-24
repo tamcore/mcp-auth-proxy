@@ -11,7 +11,7 @@ import (
 // Challenge times are creation times; a challenge resolves within its expiry.
 type ActivityStat struct {
 	ActiveKeys, RevokedKeys           int
-	ToolCalls                         int // audit rows, bounded by audit retention
+	ToolCalls                         int // audit entries since auditSince, whatever their outcome
 	Granted, Denied, Expired, Pending int
 	Superseded                        int // replaced before anyone decided
 	LastActive, LastToolCall          *time.Time
@@ -41,18 +41,22 @@ func latest(dst **time.Time, t *time.Time) {
 	}
 }
 
-// ActivityStats aggregates keys, challenges and the audit log at now. Maxima
+// ActivityStats aggregates keys and challenges at now, and the audit log since
+// auditSince. Maxima
 // are taken in Go: the stored RFC 3339 text does not sort as time.
 // ponytail: scans every challenge row; add a rollup if the table grows past
 // what a personal instance produces.
-func (s *Store) ActivityStats(ctx context.Context, now time.Time) (*Activity, error) {
+func (s *Store) ActivityStats(ctx context.Context, now, auditSince time.Time) (*Activity, error) {
 	a := &Activity{Users: map[string]*ActivityStat{}}
 	for _, step := range []func(context.Context, *Activity, time.Time) error{
-		s.keyActivity, s.challengeActivity, s.auditActivity,
+		s.keyActivity, s.challengeActivity,
 	} {
 		if err := step(ctx, a, now); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.auditActivity(ctx, a, auditSince); err != nil {
+		return nil, err
 	}
 	return a, nil
 }
@@ -125,8 +129,8 @@ FROM challenges c JOIN keys k ON k.id = c.key_id`,
 		})
 }
 
-func (s *Store) auditActivity(ctx context.Context, a *Activity, _ time.Time) error {
-	return s.scanRows(ctx, `SELECT user_id, COUNT(*) FROM audit_log GROUP BY user_id`,
+func (s *Store) auditActivity(ctx context.Context, a *Activity, since time.Time) error {
+	return s.scanRows(ctx, `SELECT user_id, COUNT(*) FROM audit_log WHERE created_at >= ? GROUP BY user_id`,
 		func(rows *sql.Rows) error {
 			var user string
 			var n int
@@ -136,11 +140,11 @@ func (s *Store) auditActivity(ctx context.Context, a *Activity, _ time.Time) err
 			a.of(user).ToolCalls += n
 			a.Total.ToolCalls += n
 			return nil
-		})
+		}, auditTime(since))
 }
 
-func (s *Store) scanRows(ctx context.Context, query string, each func(*sql.Rows) error) error {
-	rows, err := s.db.QueryContext(ctx, query)
+func (s *Store) scanRows(ctx context.Context, query string, each func(*sql.Rows) error, args ...any) error {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("store: activity stats: %w", err)
 	}

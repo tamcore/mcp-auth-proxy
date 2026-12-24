@@ -48,6 +48,15 @@ func formatTTL(d time.Duration) string {
 	return b.String()
 }
 
+// retentionLabel renders a retention in days if it is two or more full days.
+func retentionLabel(d time.Duration) string {
+	const day = 24 * time.Hour
+	if d >= 2*day && d%day == 0 {
+		return fmt.Sprintf("%d days", d/day)
+	}
+	return formatTTL(d)
+}
+
 // handleKeyTTL sets or clears the session TTL of one of the user's keys.
 func (ui *WebUI) handleKeyTTL(w http.ResponseWriter, r *http.Request) {
 	user, ok := ui.sessions.Require(w, r, ui.store)

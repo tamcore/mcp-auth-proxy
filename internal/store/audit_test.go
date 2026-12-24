@@ -32,7 +32,7 @@ func TestAuditAppendListGC(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	entries, err := st.ListAuditForUser(ctx, u.ID, 100)
+	entries, err := st.ListAuditForUser(ctx, u.ID, AuditQuery{Limit: 100})
 	if err != nil || len(entries) != 3 {
 		t.Fatalf("list: %d %v", len(entries), err)
 	}
@@ -49,7 +49,7 @@ func auditGC(t *testing.T, st *Store, ctx context.Context, now time.Time, u *Use
 	if err != nil || n != 1 {
 		t.Fatalf("gc: %d %v", n, err)
 	}
-	entries, _ := st.ListAuditForUser(ctx, u.ID, 100)
+	entries, _ := st.ListAuditForUser(ctx, u.ID, AuditQuery{Limit: 100})
 	if len(entries) != 2 {
 		t.Fatalf("after gc: %d", len(entries))
 	}
@@ -66,7 +66,7 @@ func auditGC(t *testing.T, st *Store, ctx context.Context, now time.Time, u *Use
 	if _, err := st.DeleteAuditOlderThan(ctx, now.Add(-30*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	entries, _ = st.ListAuditForUser(ctx, u2.ID, 100)
+	entries, _ = st.ListAuditForUser(ctx, u2.ID, AuditQuery{Limit: 100})
 	if len(entries) != 0 {
 		t.Fatalf("bob's old entry should also be gc'd by age: %d", len(entries))
 	}

@@ -113,7 +113,8 @@ func (ui *WebUI) renderAdmin(w http.ResponseWriter, r *http.Request, admin *stor
 		http.Error(w, "could not list users", http.StatusInternalServerError)
 		return
 	}
-	stats, err := ui.store.ActivityStats(r.Context(), time.Now().UTC())
+	now := time.Now().UTC()
+	stats, err := ui.store.ActivityStats(r.Context(), now, ui.auditSince(now))
 	if err != nil {
 		ui.logger.Error("activity stats", "error", err)
 		http.Error(w, "could not load activity", http.StatusInternalServerError)
@@ -125,7 +126,7 @@ func (ui *WebUI) renderAdmin(w http.ResponseWriter, r *http.Request, admin *stor
 	}
 	data.Users, data.Activity, data.Total = users, activity, stats.Total
 	if ui.cfg.Audit.Enabled {
-		data.Retention = formatTTL(ui.cfg.Audit.Retention)
+		data.Retention = retentionLabel(ui.cfg.Audit.Retention)
 	}
 	w.Header().Set("Cache-Control", "no-store") // invite links
 	ui.pages.Render(w, http.StatusOK, "admin", page("Admin", admin, data))

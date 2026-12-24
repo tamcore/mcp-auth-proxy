@@ -1,0 +1,156 @@
+package mcpserver
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
+)
+
+func TestAuditRecordsHowTheCallEnded(t *testing.T) {
+	up := mcp.NewServer(&mcp.Implementation{Name: "up", Version: "1"}, nil)
+	mcp.AddTool(up, &mcp.Tool{Name: echoToolName},
+		func(_ context.Context, _ *mcp.CallToolRequest, in struct {
+			Text string `json:"text"`
+		}) (*mcp.CallToolResult, any, error) {
+			if in.Text == "bad" {
+				return nil, nil, errors.New("tool error")
+			}
+			return &mcp.CallToolResult{}, nil, nil
+		})
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return up },
+		&mcp.StreamableHTTPOptions{Stateless: true}))
+	t.Cleanup(ts.Close)
+	for _, logResponses := range []bool{false, true} {
+		p, _, key := newTestProxy(t, ts.URL)
+		p.logResponses = logResponses
+		uid := "u_outcome"
+		user := &store.User{ID: uid, Username: "o", CreatedAt: time.Now().UTC()}
+		if err := p.store.CreateUser(t.Context(), user); err != nil {
+			t.Fatal(err)
+		}
+		key.UserID = &uid
+		if _, err := p.gate.Authorize(t.Context(), key, time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+		srv, err := p.ServerFor(t.Context(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sess := connectClient(t, srv)
+		for _, tc := range []struct {
+			text, want string
+			before     func()
+		}{
+			{"good", store.AuditSuccess, func() {}},
+			{"bad", store.AuditToolError, func() {}},
+			{"lost", store.AuditFailed, func() {
+				u, err := p.pool.Get("echo")
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = u.Close() // a closed server gives no answer
+			}},
+		} {
+			tc.before()
+			callText(t, sess, "echo__"+echoToolName, map[string]any{textArg: tc.text})
+			entries, err := p.store.ListAuditForUser(t.Context(), uid, store.AuditQuery{Limit: 1})
+			if err != nil || len(entries) != 1 {
+				t.Fatalf("%d entries, %v", len(entries), err)
+			}
+			e := entries[0]
+			if e.Outcome != tc.want || e.Arguments != `{"text":"`+tc.text+`"}` {
+				t.Errorf("%s: outcome %q, arguments %s", tc.text, e.Outcome, e.Arguments)
+			}
+			if hasResponse := e.Response != nil; hasResponse != (logResponses && tc.want != store.AuditFailed) {
+				t.Errorf("%s, log_responses %v: response stored: %v", tc.text, logResponses, hasResponse)
+			}
+		}
+	}
+}
+
+// hookProxy has an upstream that runs hook during each call, and an authorized
+// key of a user.
+func hookProxy(t *testing.T, hook func(context.Context)) (*Proxy, *store.Key) {
+	t.Helper()
+	up := mcp.NewServer(&mcp.Implementation{Name: "up", Version: "1"}, nil)
+	up.AddTool(&mcp.Tool{Name: echoToolName, InputSchema: map[string]any{"type": "object"}},
+		func(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			hook(ctx)
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "answer"}}}, nil
+		})
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return up },
+		&mcp.StreamableHTTPOptions{Stateless: true}))
+	t.Cleanup(ts.Close)
+	p, _, key := newTestProxy(t, ts.URL)
+	uid := "u_hook"
+	if err := p.store.CreateUser(t.Context(), &store.User{ID: uid, Username: "h", CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	key.UserID = &uid
+	if _, err := p.gate.Authorize(t.Context(), key, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	return p, key
+}
+
+func TestBlockedStoreDoesNotHoldTheResult(t *testing.T) {
+	for _, tc := range []struct{ audit, responses bool }{{true, false}, {true, true}, {false, false}} {
+		var p *Proxy // set before the first call
+		var held *sql.Conn
+		var key *store.Key
+		p, key = hookProxy(t, func(ctx context.Context) {
+			var err error
+			if held, err = p.store.DB().Conn(ctx); err != nil {
+				t.Error(err)
+			}
+		})
+		p.auditEnabled, p.logResponses, p.recordTimeout = tc.audit, tc.responses, 100*time.Millisecond
+		start := time.Now()
+		res, err := p.callProxied(t.Context(), key, "echo", echoToolName, nil)
+		took := time.Since(start)
+		if err != nil || res.IsError || res.Content[0].(*mcp.TextContent).Text != "answer" {
+			t.Errorf("%+v: the result was lost: %+v, %v", tc, res, err)
+		}
+		if took > 5*time.Second {
+			t.Errorf("%+v: the result took %v", tc, took)
+		}
+		if err := held.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestCancelledCallIsRecordedOnce(t *testing.T) {
+	for _, tc := range []struct{ audit, responses bool }{{true, false}, {true, true}, {false, true}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		returned := make(chan struct{})
+		p, key := hookProxy(t, func(context.Context) {
+			cancel()
+			<-returned // no answer before the client gave up
+		})
+		p.auditEnabled, p.logResponses = tc.audit, tc.responses
+		res, err := p.callProxied(ctx, key, "echo", echoToolName, nil)
+		close(returned)
+		if err != nil || !res.IsError {
+			t.Fatalf("%+v: a cancelled call gave %+v, %v", tc, res, err)
+		}
+		entries, err := p.store.ListAuditForUser(t.Context(), *key.UserID, store.AuditQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{true: 1, false: 0}[tc.audit]; len(entries) != want {
+			t.Fatalf("%+v: %d entries, want %d", tc, len(entries), want)
+		}
+		if tc.audit && (entries[0].Outcome != store.AuditFailed || entries[0].Response != nil) {
+			t.Errorf("%+v: entry %+v", tc, entries[0])
+		}
+	}
+}

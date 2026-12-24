@@ -241,7 +241,7 @@ func TestAuditEntryIsLogged(t *testing.T) {
 	key.UserID = &uid
 	var buf bytes.Buffer
 	p.logger = slog.New(slog.NewJSONHandler(&buf, nil))
-	p.audit(ctx, key, "echo__echo", json.RawMessage(`{"text":"hi"}`), &mcp.CallToolResult{})
+	p.audit(ctx, key, "echo__echo", json.RawMessage(`{"text":"hi"}`), &mcp.CallToolResult{}, store.AuditSuccess)
 	for _, want := range []string{`"msg":"tool call"`, `"tool":"echo__echo"`, `"user_id":"u_audit"`, `"key_id":"k_1"`,
 		`"arguments":"{\"text\":\"hi\"}"`} {
 		if !strings.Contains(buf.String(), want) {

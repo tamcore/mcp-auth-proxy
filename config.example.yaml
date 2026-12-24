@@ -52,8 +52,9 @@ users: [alice, bob]
 admins: [alice]
 
 # Audit log: every proxied tool call is recorded per user (tool, arguments, and
-# optionally the response). Entries older than `retention` are garbage
-# collected on serve start. Default retention is 30 days.
+# optionally the response). Entries older than `retention` are never shown or
+# counted, and are removed on start and then every hour (every `retention` for
+# one below an hour, at most once a minute). Default retention is 30 days.
 audit:
   enabled: true
   log_responses: false

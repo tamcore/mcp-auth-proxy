@@ -495,7 +495,7 @@ func TestAdminShowsActivity(t *testing.T) {
 	body := string(b)
 	for _, want := range []string{
 		`data-testid="activity-total"`, `data-testid="stat-tool-calls">2<`, `data-testid="stat-active-keys">1<`,
-		`data-testid="activity-` + bob.Username + `"`, "Tool calls (last 720h)",
+		`data-testid="activity-` + bob.Username + `"`, "Recorded tool calls (last 30 days)",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("admin page lacks %q", want)

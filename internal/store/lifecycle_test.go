@@ -257,7 +257,7 @@ func assertUpgradedView(t *testing.T, st *Store, start time.Time) {
 	if len(got) != 2 || !got["c_asked-after-session"] || !got["c_no-session"] {
 		t.Errorf("open requests on the portal: %v", got)
 	}
-	stats, err := st.ActivityStats(t.Context(), now)
+	stats, err := st.ActivityStats(t.Context(), now, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}

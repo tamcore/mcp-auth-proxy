@@ -156,6 +156,10 @@ type AuditData struct {
 	Retention string
 	Responses string
 	Entries   []*store.AuditEntry
+	PageSize  int
+	// Paged marks a page after the first; Older is the address of the next one.
+	Paged bool
+	Older string
 }
 
 // AdminData feeds admin.tmpl. Invite is set once, right after minting.

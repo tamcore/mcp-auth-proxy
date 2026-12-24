@@ -175,7 +175,7 @@ func TestRevokedKeyKeepsNoOpenRequest(t *testing.T) {
 			if _, err := st.PendingChallengeAny(t.Context(), e.key.ID); !errors.Is(err, store.ErrNotFound) {
 				t.Errorf("the revoked key has an open request: %v", err)
 			}
-			stats, err := st.ActivityStats(t.Context(), e.now)
+			stats, err := st.ActivityStats(t.Context(), e.now, time.Time{})
 			if err != nil {
 				t.Fatal(err)
 			}

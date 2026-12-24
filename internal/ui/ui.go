@@ -85,7 +85,7 @@ func New(logger *slog.Logger) *Renderer {
 			if retention == "" {
 				return "Tool calls"
 			}
-			return "Tool calls (last " + retention + ")"
+			return "Recorded tool calls (last " + retention + ")"
 		},
 		"toolCalls": func(retention string, n int) string {
 			if retention == "" {

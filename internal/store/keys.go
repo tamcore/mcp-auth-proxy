@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -34,13 +36,23 @@ type Key struct {
 	// tool calls from TrustedCIDRs skip the one-time code.
 	AllowedCIDRs []netip.Prefix
 	TrustedCIDRs []netip.Prefix
+	// row is the key's database row; 0 for a key that was not loaded.
+	row int64
 }
 
-const keyColumns = `id, kind, label, secret_hash, upstreams, ttl_seconds, created_at, revoked_at, user_id,
+const keyColumns = `rowid, id, kind, label, secret_hash, upstreams, ttl_seconds, created_at, revoked_at, user_id,
     last_used_at, last_success_at, allowed_cidrs, trusted_cidrs`
 
 // Revoked reports whether the key has been revoked.
 func (k *Key) Revoked() bool { return k.RevokedAt != nil }
+
+// Ref is a short name for the key on portal pages, to tell equal labels
+// apart. It comes from the database row and the creation time, not from the
+// ID: the ID of an older CLI key repeats the first bytes of its token.
+func (k *Key) Ref() string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "key-ref\x00%d\x00%s", k.row, FormatTime(k.CreatedAt)))
+	return hex.EncodeToString(sum[:4])
+}
 
 // CreateKey inserts a key. upstreams is stored as JSON.
 func (s *Store) CreateKey(ctx context.Context, k *Key) error {
@@ -207,7 +219,7 @@ func scanKeyRow(sc scanner) (*Key, error) {
 	var k Key
 	var ups, created, allowed, trusted string
 	var revoked, userID, used, success any
-	cols := []any{&k.ID, &k.Kind, &k.Label, &k.SecretHash, &ups, &k.TTLSeconds, &created, &revoked, &userID,
+	cols := []any{&k.row, &k.ID, &k.Kind, &k.Label, &k.SecretHash, &ups, &k.TTLSeconds, &created, &revoked, &userID,
 		&used, &success, &allowed, &trusted}
 	if err := sc.Scan(cols...); err != nil {
 		if isNoRows(err) {

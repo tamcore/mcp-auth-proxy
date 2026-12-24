@@ -30,7 +30,7 @@
       {{end}}
     </nav>
     {{end}}
-    <div class="ml-auto flex items-center gap-2">
+    <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
       <div class="flex rounded-full border border-slate-300 p-0.5 dark:border-slate-600" role="group" aria-label="Color theme">
         {{range $mode := themes}}
         <button type="button" data-theme-set="{{$mode}}" aria-pressed="false" title="{{$mode}} theme"

@@ -104,7 +104,7 @@ func TestRefusedFormsKeepTheirInputAndChangeNothing(t *testing.T) {
 		want    string // the value of another field
 	}{
 		"session length": {"/portal/key/ttl", url.Values{ttlField: {"30s"}}, `name="ttl" value="30s"`, ""},
-		"networks": {"/portal/key/networks", url.Values{"allowed": {"10.0.0.0/8"}, "trusted": {"laptop"}},
+		"networks": {"/portal/key/networks", url.Values{allowedField: {"10.0.0.0/8"}, trustedField: {"laptop"}},
 			`name="trusted" value="laptop"`, `value="10.0.0.0/8"`},
 		"one-off": {"/portal/key/authorize", url.Values{"one_off": {"1"}, fieldFor: {"30s"}},
 			`name="for" value="30s"`, ""},

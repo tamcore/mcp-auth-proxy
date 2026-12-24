@@ -31,7 +31,7 @@ func TestKeyFormsComeBackToTheirKey(t *testing.T) {
 	}
 	for action, form := range map[string]struct{ refused, accepted string }{
 		ttlField:      {"ttl=20s", "ttl=2h"},
-		networksForm:  {"trusted=laptop", "trusted=192.0.2.1"},
+		networksForm:  {"trusted=laptop", "trusted=192.0.2.1&networks_rev=" + networksRev(nil, nil)},
 		"upstreams":   {"upstream=gone", "upstream=" + testEcho},
 		"authorize":   {"for=20s", ""},
 		"end-session": {"", ""},

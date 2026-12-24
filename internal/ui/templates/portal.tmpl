@@ -161,6 +161,13 @@
             <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Edit networks</summary>
             <form method="post" action="/portal/key/networks" class="mt-2 space-y-2">
               <input type="hidden" name="id" value="{{.ID}}">
+              {{with $.Data.Form.Err "networks" .ID "networks_rev"}}
+              {{template "choiceerr" .}}
+              <p class="text-sm wrap-anywhere" data-testid="current-networks">Saved now: only allow from {{or $key.AllowedNetworks "any network"}}; pre-authorized from {{or $key.TrustedNetworks "no network"}}. Your input is still in the fields. Check it, then save again to replace the saved networks.</p>
+              <input type="hidden" name="networks_rev" value="{{$key.NetworksRev}}">
+              {{else}}
+              <input type="hidden" name="networks_rev" value="{{$.Data.Form.Value "networks" .ID "networks_rev" .NetworksRev}}">
+              {{end}}
               <div>
                 <label class="field-label" for="allowed-{{.ID}}">Only allow from <span class="muted">(CIDRs or addresses, comma-separated; empty allows any network; requests from elsewhere are refused)</span></label>
                 <input class="field w-full" id="allowed-{{.ID}}" type="text" name="allowed" value="{{$.Data.Form.Value "networks" .ID "allowed" .AllowedNetworks}}" placeholder="192.168.69.0/24" maxlength="2048"{{template "invalid" ($.Data.Form.Err "networks" .ID "allowed")}}>

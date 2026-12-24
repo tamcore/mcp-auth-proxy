@@ -11,6 +11,7 @@ import (
 func newDevEchoCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "dev-echo",
+		Args:  cobra.NoArgs,
 		Short: "Run a tiny stdio MCP echo server (fake upstream for tests and demos)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runDevEcho(cmd.Context())

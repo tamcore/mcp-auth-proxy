@@ -116,9 +116,11 @@ mcp-auth-proxy key list
 mcp-auth-proxy key revoke <id>                # kills session + pending challenge
 mcp-auth-proxy upstream list|status
 mcp-auth-proxy upstream link <name>           # one-time OAuth linking flow
-mcp-auth-proxy doctor                         # config/state/secret/upstream/user checks
+mcp-auth-proxy doctor                         # checks config, state dir, sign secret, database and users; changes nothing
 mcp-auth-proxy dev-echo                       # tiny stdio MCP echo server (fake upstream)
 mcp-auth-proxy version
 ```
 
-`key create` prints the token exactly once. If that output cannot be written (for example a closed pipe), the command fails and names the stored key: revoke it and create a new one.
+A command that did not do everything it was asked exits with a code other than 0, for example after a mistyped subcommand, an unknown upstream name, or an upstream that does not answer `upstream status` within 15 s. `upstream status` cannot check an OAuth upstream without a link from `upstream link` and says so. `doctor` also passes before the first start.
+
+`key create` without `--upstreams` gives the key all upstreams that its user may use, their own ones included. `--ttl` takes whole seconds. It prints the token exactly once. If that output cannot be written (for example a closed pipe), the command fails and names the stored key: revoke it and create a new one.

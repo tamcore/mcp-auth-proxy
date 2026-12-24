@@ -70,7 +70,8 @@ func (p *Proxy) resolveLocked(cache map[string]*upstream.Upstream, userID, name 
 }
 
 // ForgetUser drops the user's cached upstreams and per-key servers after
-// they changed their own upstreams; the next request reads them anew.
+// they changed their own upstreams or OAuth links; the next request reads
+// them anew.
 func (p *Proxy) ForgetUser(userID string) {
 	p.mu.Lock()
 	p.forgets[userID]++

@@ -109,6 +109,7 @@ func (ui *WebUI) handleUpstreamUnlink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not unlink", http.StatusInternalServerError)
 		return
 	}
+	ui.upstreamsChanged(user.ID)
 	ui.logger.Info("upstream unlinked", "upstream", c.Name, "user", user.Username)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

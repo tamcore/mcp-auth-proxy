@@ -39,7 +39,8 @@ type WebUI struct {
 	// Devices sends Web Push; nil hides device subscriptions.
 	Devices Devices
 
-	// OnUpstreamsChanged runs after a user added or deleted an own upstream.
+	// OnUpstreamsChanged runs after a user added or deleted an own upstream, or
+	// linked or unlinked an OAuth one.
 	OnUpstreamsChanged func(userID string)
 }
 

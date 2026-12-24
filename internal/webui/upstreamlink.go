@@ -117,6 +117,7 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 		ui.renderPortalStatus(w, r, user, http.StatusBadGateway, "", "Linking "+l.name+" failed. Try again later.")
 		return
 	}
+	ui.upstreamsChanged(user.ID)
 	ui.logger.Info("upstream linked", "upstream", l.name, "user", user.Username)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

@@ -217,7 +217,7 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callSt
 	if err != nil || fresh || u.cfg.URL == "" {
 		return sess, status, err
 	}
-	pctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	pctx, cancel := context.WithTimeout(ctx, u.pingWait())
 	pctx, pstatus := withCallStatus(pctx)
 	perr := sess.Ping(pctx, nil)
 	cancel()
@@ -232,7 +232,7 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callSt
 		perr = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, perr)
 	}
 	u.logger.Info("upstream session lost, reconnecting", "upstream", u.cfg.Name,
-		"reason", FailureReason(perr), "error", perr)
+		"reason", FailureReason(perr), "status", pstatus.code.Load(), "error", ScrubError(perr))
 	u.drop(sess)
 	rctx, status := withCallStatus(ctx)
 	sess, _, _, err = u.connect(rctx)
@@ -257,4 +257,11 @@ func (u *Upstream) drop(sess *mcp.ClientSession) {
 	u.gen++
 	u.mu.Unlock()
 	go func() { _ = sess.Close() }()
+}
+
+func (u *Upstream) pingWait() time.Duration {
+	if u.pingTimeout > 0 {
+		return u.pingTimeout
+	}
+	return pingTimeout
 }

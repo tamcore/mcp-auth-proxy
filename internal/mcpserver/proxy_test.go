@@ -288,3 +288,30 @@ func isToolsCall(r *http.Request) bool {
 	var msg struct{ Method string }
 	return json.Unmarshal(body, &msg) == nil && msg.Method == "tools/call"
 }
+
+func TestUpstreamFailureLogOmitsURLSecrets(t *testing.T) {
+	ts := echoUpstream(t)
+	proxy, ntf, key := newTestProxy(t, ts.URL+"/?token=s3cr3t")
+	var buf bytes.Buffer
+	proxy.logger = slog.New(slog.NewJSONHandler(&buf, nil))
+	srv, err := proxy.ServerFor(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := connectClient(t, srv)
+	tool := "echo__" + echoToolName
+	args := map[string]any{textArg: "hi"}
+	callText(t, sess, tool, args)
+	callText(t, sess, AuthToolName, map[string]any{otpArg: ntf.last().PendingOTP})
+	ts.CloseClientConnections()
+	ts.Close()
+	if _, isErr := callText(t, sess, tool, args); !isErr {
+		t.Fatal("call to a closed upstream must fail")
+	}
+	if !strings.Contains(buf.String(), `"msg":"upstream call failed"`) {
+		t.Fatalf("failure not logged: %s", buf.String())
+	}
+	if strings.Contains(buf.String(), "s3cr3t") {
+		t.Fatalf("log leaks the upstream URL query: %s", buf.String())
+	}
+}

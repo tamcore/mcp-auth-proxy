@@ -16,7 +16,6 @@ import (
 	"mime"
 	"net/http"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -73,7 +72,6 @@ func New(logger *slog.Logger) *Renderer {
 	funcs := template.FuncMap{
 		"asset":  func(name string) string { return "/static/" + name + "?v=" + versions[name] },
 		"themes": func() []string { return []string{"auto", "light", "dark"} },
-		"has":    slices.Contains[[]string],
 		"list":   func(v ...any) []any { return v },
 		"ptr":    func(t time.Time) *time.Time { return &t },
 		"initial": func(name string) string {

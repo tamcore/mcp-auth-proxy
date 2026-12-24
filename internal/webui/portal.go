@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -77,7 +76,7 @@ func (ui *WebUI) renderPortalStatus(w http.ResponseWriter, r *http.Request, user
 			linked[u.Name] = err == nil
 		}
 	}
-	data := portalData(globals, ui.ownUpstreams(r, user.ID), ui.ownKeys(r, user.ID), ui.cfg, newToken, linked)
+	data := portalData(globals, ui.ownUpstreams(r, user.ID), ui.ownKeys(r, user.ID), ui.cfg, newToken, linked, user.Admin)
 	data.Error = errMsg
 	data.Submission = newSubmission()
 	if created := r.URL.Query().Get(createdParam); created != "" && newToken == "" {
@@ -92,25 +91,6 @@ func (ui *WebUI) renderPortalStatus(w http.ResponseWriter, r *http.Request, user
 	}
 	w.Header().Set("Cache-Control", "no-store") // tokens and one-time codes
 	ui.pages.Render(w, status, "portal", page("mcp-auth-proxy", user, data))
-}
-
-// validateChosenUpstreams checks every chosen name is allowed for the user.
-func (ui *WebUI) validateChosenUpstreams(ctx context.Context, user *store.User, chosen []string) ([]string, error) {
-	allowed := map[string]bool{}
-	for _, u := range ui.allowedUpstreams(user.Username) {
-		allowed[u.Name] = true
-	}
-	for _, u := range ui.ownUpstreamsCtx(ctx, user.ID) {
-		allowed[u.Name] = true
-	}
-	var out []string
-	for _, n := range chosen {
-		if !allowed[n] {
-			return nil, fmt.Errorf("upstream %q is not available to you", n)
-		}
-		out = append(out, n)
-	}
-	return out, nil
 }
 
 func (ui *WebUI) ownUpstreamsCtx(ctx context.Context, userID string) []*store.UserUpstream {

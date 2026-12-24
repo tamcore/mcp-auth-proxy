@@ -123,7 +123,7 @@ func runServe(cmd *cobra.Command) error {
 // openState secures the state dir before anything in it is opened or created.
 func openState(ctx context.Context, cfg *config.Config, logger *slog.Logger,
 	open func(context.Context, *config.Config) (*store.Store, error)) (*store.Store, error) {
-	if err := restrictStateDir(cfg.StateDir, logger); err != nil {
+	if err := restrictStateDir(cfg.StateDir, os.Chmod, logger); err != nil {
 		return nil, err
 	}
 	return open(ctx, cfg)
@@ -132,7 +132,7 @@ func openState(ctx context.Context, cfg *config.Config, logger *slog.Logger,
 // restrictStateDir creates or tightens the state dir to 0700. A volume root
 // this process does not own (Kubernetes fsGroup) cannot be changed; its files
 // stay 0600.
-func restrictStateDir(dir string, logger *slog.Logger) error {
+func restrictStateDir(dir string, chmod func(string, os.FileMode) error, logger *slog.Logger) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func restrictStateDir(dir string, logger *slog.Logger) error {
 	if perm&0o077 == 0 {
 		return nil
 	}
-	err = os.Chmod(dir, 0o700)
+	err = chmod(dir, 0o700)
 	if errors.Is(err, fs.ErrPermission) {
 		logger.Warn("state dir is open to group or others and not owned by this process; its files stay owner-only",
 			"dir", dir, "mode", fmt.Sprintf("%04o", perm))

@@ -59,13 +59,13 @@ type PendingRequest struct {
 }
 
 // PendingChallengesForUser lists the live pending challenges of the user's
-// keys, newest first.
+// keys, oldest first, so that a new one does not move the others.
 func (s *Store) PendingChallengesForUser(ctx context.Context, userID string, now time.Time) ([]PendingRequest, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT c.id, c.key_id, c.tool_name, c.created_at, c.expires_at, k.label
 FROM challenges c JOIN keys k ON k.id = c.key_id
 WHERE k.user_id = ? AND c.status = ? AND c.expires_at > ?
-ORDER BY c.created_at DESC`, userID, ChallengePending, FormatTime(now))
+ORDER BY c.rowid`, userID, ChallengePending, FormatTime(now))
 	if err != nil {
 		return nil, fmt.Errorf("store: list pending challenges: %w", err)
 	}

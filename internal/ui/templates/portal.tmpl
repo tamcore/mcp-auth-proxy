@@ -11,6 +11,7 @@
 {{if .NoChannel}}<p class="alert-error" role="note">No notifications are set up: new codes for your keys only appear on this page, until the proxy restarts. <a href="/settings#notify">Set them up in Settings</a>.</p>{{end}}
 <p class="sr-only" role="status" data-pending-news></p>
 <p class="alert-error" role="status" data-pending-offline hidden>The proxy does not answer. The list of requests may be out of date; it updates itself when the connection is back.</p>
+<p class="alert-error pointer-events-none fixed inset-x-4 bottom-4 z-10 mx-auto max-w-md" role="status" data-pending-moved hidden>The list changed just before your click, so nothing was sent. Check the request, then press again.</p>
 <div data-pending-region data-view="{{.View}}" data-rev="{{.PendingRev}}"{{if not .Pending}} hidden{{end}}>
 {{if .Pending}}
 <section class="card border-amber-300 ring-4 ring-amber-500/10 dark:border-amber-400/40" aria-labelledby="pending" data-testid="pending">

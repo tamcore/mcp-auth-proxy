@@ -77,7 +77,7 @@ func New(o Options) *Proxy {
 
 // audit records one proxied call for the portal audit log.
 func (p *Proxy) audit(ctx context.Context, key *store.Key,
-	toolName string, args json.RawMessage, res *mcp.CallToolResult) {
+	toolName string, args json.RawMessage, res *mcp.CallToolResult, outcome string) {
 	if !p.auditEnabled || key.UserID == nil {
 		return
 	}
@@ -92,6 +92,7 @@ func (p *Proxy) audit(ctx context.Context, key *store.Key,
 		KeyLabel:  key.Label,
 		ToolName:  toolName,
 		Arguments: string(args),
+		Outcome:   outcome,
 		CreatedAt: time.Now().UTC(),
 	}
 	if p.logResponses && res != nil {
@@ -101,12 +102,13 @@ func (p *Proxy) audit(ctx context.Context, key *store.Key,
 		}
 	}
 	attrs := []any{"user_id", e.UserID, "key_id", e.KeyID, "key", e.KeyLabel, "tool", e.ToolName,
-		"arguments", e.Arguments, "is_error", res != nil && res.IsError}
+		"arguments", e.Arguments, "is_error", outcome != store.AuditSuccess, "outcome", outcome}
 	if e.Response != nil {
 		attrs = append(attrs, "response", *e.Response)
 	}
 	p.logger.Info("tool call", attrs...)
-	if err := p.store.AppendAudit(ctx, e); err != nil {
+	// Also when the client gave up on the call.
+	if err := p.store.AppendAudit(context.WithoutCancel(ctx), e); err != nil {
 		p.logger.Error("append audit", "error", err)
 	}
 }
@@ -127,6 +129,7 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 	took := time.Since(start)
 	if errors.Is(err, errNotConfigured) {
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, 0)
+		p.audit(ctx, key, fullName, args, nil, store.AuditFailed)
 		msg := fmt.Sprintf("Tool %q failed: upstream %q is not configured.", fullName, upstreamName)
 		return errorResult(msg), nil
 	}
@@ -134,15 +137,16 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 		p.logger.Error("upstream call failed", "upstream", upstreamName, "tool", toolName,
 			"error", upstream.ScrubError(err))
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, took)
+		p.audit(ctx, key, fullName, args, nil, store.AuditFailed)
 		msg := fmt.Sprintf("Tool %q failed on upstream %q: %s.", fullName, upstreamName, upstream.FailureReason(err))
 		return errorResult(msg), nil
 	}
-	outcome := metrics.ToolSuccess
+	outcome, audited := metrics.ToolSuccess, store.AuditSuccess
 	if res.IsError {
-		outcome = metrics.ToolError
+		outcome, audited = metrics.ToolError, store.AuditToolError
 	}
 	p.metrics.ToolCall(who, upstreamName, toolName, outcome, took)
-	p.audit(ctx, key, fullName, args, res)
+	p.audit(ctx, key, fullName, args, res, audited)
 	if !res.IsError {
 		if err := p.store.MarkKeySuccess(ctx, key.ID, time.Now().UTC()); err != nil {
 			p.logger.Warn("mark key success", "key", key.ID, "error", err)

@@ -108,7 +108,7 @@ func TestRoleReconciliationKeepsAccountState(t *testing.T) {
 				!got.SessionsSince.Equal(*before.SessionsSince) {
 				t.Fatalf("users %v: account %+v, before %+v", tc.users, got, before)
 			}
-			if log, err := st.ListAuditForUser(t.Context(), got.ID, 10); err != nil || len(log) != 1 {
+			if log, err := st.ListAuditForUser(t.Context(), got.ID, AuditQuery{Limit: 10}); err != nil || len(log) != 1 {
 				t.Fatalf("audit history: %d entries, %v", len(log), err)
 			}
 		})

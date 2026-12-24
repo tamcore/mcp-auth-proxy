@@ -188,7 +188,7 @@ func TestAuthorizeKeyFromPortal(t *testing.T) {
 	if err := st.RevokeKey(ctx, key.ID, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.EndSession(ctx, key.ID); err != nil {
+	if err := st.EndSession(ctx, key.ID, now); err != nil {
 		t.Fatal(err)
 	}
 	if code := authorize(bob); code != http.StatusNotFound {

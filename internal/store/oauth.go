@@ -55,7 +55,7 @@ func (s *Store) PruneOAuthClients(ctx context.Context, keep []string, at time.Ti
 	for _, q := range []string{
 		`UPDATE keys SET revoked_at = ?2 WHERE kind = 'oauth' AND revoked_at IS NULL AND id IN (` + staleKeys + `)`,
 		`DELETE FROM sessions WHERE key_id IN (` + staleKeys + `)`,
-		`UPDATE challenges SET status = 'superseded' WHERE status = 'pending' AND key_id IN (` + staleKeys + `)`,
+		retirePending + `IN (` + staleKeys + `)`,
 		`DELETE FROM access_tokens WHERE client_id NOT IN (SELECT value FROM json_each(?1))`,
 		`DELETE FROM oauth_clients WHERE client_id NOT IN (SELECT value FROM json_each(?1))`,
 	} {

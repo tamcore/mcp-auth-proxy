@@ -99,7 +99,7 @@ ON CONFLICT (key_id) DO UPDATE SET created_at = excluded.created_at,
 	if n == 0 {
 		return ErrNotFound
 	}
-	if err := supersedePending(ctx, tx, sess.KeyID); err != nil {
+	if err := supersedePending(ctx, tx, sess.KeyID, sess.CreatedAt); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -107,28 +107,34 @@ ON CONFLICT (key_id) DO UPDATE SET created_at = excluded.created_at,
 
 // EndSession removes the key's session, if any, and supersedes its pending
 // challenge in the same transaction.
-func (s *Store) EndSession(ctx context.Context, keyID string) error {
+func (s *Store) EndSession(ctx context.Context, keyID string, now time.Time) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin end session: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := endSession(ctx, tx, keyID); err != nil {
+	if err := endSession(ctx, tx, keyID, now); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func endSession(ctx context.Context, tx *sql.Tx, keyID string) error {
+func endSession(ctx context.Context, tx *sql.Tx, keyID string, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE key_id = ?`, keyID); err != nil {
 		return fmt.Errorf("store: end session: %w", err)
 	}
-	return supersedePending(ctx, tx, keyID)
+	return supersedePending(ctx, tx, keyID, now)
 }
 
-func supersedePending(ctx context.Context, tx *sql.Tx, keyID string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE challenges SET status = ? WHERE key_id = ? AND status = ?`,
-		ChallengeSuperseded, keyID, ChallengePending); err != nil {
+// retirePending closes pending challenges at ?2: one that is past its deadline
+// stays expired, a live one is superseded. julianday compares as time; the
+// stored RFC 3339 text does not sort.
+const retirePending = `UPDATE challenges SET status =
+    CASE WHEN julianday(expires_at) > julianday(?2) THEN 'superseded' ELSE 'exhausted' END
+WHERE status = 'pending' AND key_id `
+
+func supersedePending(ctx context.Context, tx *sql.Tx, keyID string, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, retirePending+`= ?1`, keyID, FormatTime(now)); err != nil {
 		return fmt.Errorf("store: supersede pending challenge: %w", err)
 	}
 	return nil
@@ -205,7 +211,7 @@ func (s *Store) CreateChallenge(ctx context.Context, ch *Challenge) error {
 	case !errors.Is(err, ErrNotFound):
 		return err
 	}
-	if err := supersedePending(ctx, tx, ch.KeyID); err != nil {
+	if err := supersedePending(ctx, tx, ch.KeyID, ch.CreatedAt); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `

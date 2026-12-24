@@ -43,7 +43,7 @@ func TestSupersededRequestIsTerminal(t *testing.T) {
 		}, true},
 		"end session": {func(t *testing.T, e *testEnv) error {
 			t.Helper()
-			return e.st.EndSession(t.Context(), e.key.ID)
+			return e.st.EndSession(t.Context(), e.key.ID, e.now)
 		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -68,7 +68,7 @@ func TestSupersededRequestIsTerminal(t *testing.T) {
 			if got := e.gate.Check(t.Context(), e.key.ID); got != tc.authorized {
 				t.Fatalf("authorized = %v, want %v", got, tc.authorized)
 			}
-			if err := e.st.EndSession(t.Context(), e.key.ID); err != nil {
+			if err := e.st.EndSession(t.Context(), e.key.ID, e.now); err != nil {
 				t.Fatal(err)
 			}
 			if next := e.block(t); next.ID == old.ID || e.status(t, next.ID) != store.ChallengePending {
@@ -118,7 +118,7 @@ func TestConcurrentTransitionsLeaveOneOutcome(t *testing.T) {
 			func() { _ = e.gate.Approve(t.Context(), ch.ID, sig) },
 			func() { _ = e.gate.Deny(t.Context(), ch.ID, sig) },
 			func() { _, _ = e.gate.Verify(t.Context(), e.key, ch.PendingOTP) },
-			func() { _ = e.st.EndSession(t.Context(), e.key.ID) },
+			func() { _ = e.st.EndSession(t.Context(), e.key.ID, e.now) },
 			func() { _, _ = e.gate.Block(t.Context(), e.key, "t") },
 		} {
 			wg.Go(action)

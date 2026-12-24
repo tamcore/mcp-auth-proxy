@@ -49,7 +49,7 @@ func TestAuthorizationChangesSupersedeThePendingChallenge(t *testing.T) {
 	grant := func(challengeID string) func(*Store) error {
 		return func(s *Store) error { return s.GrantSession(t.Context(), sess, challengeID) }
 	}
-	end := func(s *Store) error { return s.EndSession(t.Context(), testKeyID) }
+	end := func(s *Store) error { return s.EndSession(t.Context(), testKeyID, now) }
 	revoke := func(s *Store) error { return s.RevokeKey(t.Context(), testKeyID, now) }
 	for name, tc := range map[string]struct {
 		change func(*Store) error
@@ -165,10 +165,63 @@ func TestSupersededMigrationKeepsChallenges(t *testing.T) {
 			t.Errorf("%s became %q", s, got)
 		}
 	}
-	if err := st.EndSession(t.Context(), testKeyID); err != nil {
+	if err := st.EndSession(t.Context(), testKeyID, now); err != nil {
 		t.Fatal(err)
 	}
 	if got := statusOfChallenge(t, st, "c_"+ChallengePending); got != ChallengeSuperseded {
 		t.Errorf("after the migration: %q", got)
+	}
+}
+
+// addClientToken gives the key an access token of a registered OAuth client.
+func addClientToken(t *testing.T, st *Store, now time.Time) {
+	t.Helper()
+	if err := st.UpsertOAuthClient(t.Context(), &OAuthClient{ClientID: "c_removed", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	tok := &AccessToken{TokenHash: "th", KeyID: testKeyID, ClientID: "c_removed",
+		ExpiresAt: now.Add(time.Hour), CreatedAt: now}
+	if err := st.CreateAccessToken(t.Context(), tok); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPastDeadlineStaysExpiredAcrossTransitions(t *testing.T) {
+	start := nowUTC()
+	deadline := start.Add(time.Minute) // set by seedPending
+	for name, change := range map[string]func(*Store, time.Time) error{
+		"new request": func(s *Store, now time.Time) error {
+			return s.CreateChallenge(t.Context(), newTestChallenge("c2", "h", "t", now, now.Add(time.Minute)))
+		},
+		"grant": func(s *Store, now time.Time) error {
+			return s.GrantSession(t.Context(), &Session{KeyID: testKeyID, CreatedAt: now,
+				ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}, "")
+		},
+		"end session": func(s *Store, now time.Time) error { return s.EndSession(t.Context(), testKeyID, now) },
+		"revoke":      func(s *Store, now time.Time) error { return s.RevokeKey(t.Context(), testKeyID, now) },
+		"client removed": func(s *Store, now time.Time) error {
+			return s.PruneOAuthClients(t.Context(), []string{}, now)
+		},
+	} {
+		for _, tc := range []struct {
+			name string
+			now  time.Time
+			want string
+		}{
+			{"live", deadline.Add(-time.Second), ChallengeSuperseded},
+			{"at the deadline", deadline, ChallengeExhausted},
+			{"past the deadline", deadline.Add(time.Second), ChallengeExhausted},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				st := seedPending(t, start)
+				addClientToken(t, st, start)
+				if err := change(st, tc.now); err != nil {
+					t.Fatal(err)
+				}
+				if got := statusOfChallenge(t, st, "c1"); got != tc.want {
+					t.Fatalf("status %q, want %q", got, tc.want)
+				}
+			})
+		}
 	}
 }

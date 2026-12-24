@@ -119,7 +119,7 @@ func (s *Store) RevokeKey(ctx context.Context, id string, at time.Time) error {
 		FormatTime(at), id); err != nil {
 		return fmt.Errorf("store: revoke key: %w", err)
 	}
-	if err := endSession(ctx, tx, id); err != nil {
+	if err := endSession(ctx, tx, id, at); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -58,7 +58,7 @@ func TestKeyStatesShowOnlyAnOpenChallengeAsPending(t *testing.T) {
 	st := openTest(t)
 	now := nowUTC()
 	seedKeyStates(t, st, now)
-	if err := st.EndSession(ctx, testKeyID); err != nil {
+	if err := st.EndSession(ctx, testKeyID, now); err != nil {
 		t.Fatal(err)
 	}
 	expired := newTestChallenge("c_old", "h1", "t", now.Add(-time.Hour), now.Add(-time.Minute))

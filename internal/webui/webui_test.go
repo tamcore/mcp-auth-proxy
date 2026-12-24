@@ -52,11 +52,16 @@ func newTestWebUI(t *testing.T, mutate ...func(*config.Config)) (*store.Store, *
 func newTestWebUIIn(t *testing.T, dir string,
 	mutate ...func(*config.Config)) (*store.Store, *httptest.Server, *gate.Gate, *WebUI) {
 	t.Helper()
-	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(dir, "proxy.db"))
+	st, err := store.Open(t.Context(), filepath.Join(dir, "proxy.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return newTestWebUIWith(t, st, dir, mutate...)
+}
+
+func newTestWebUIWith(t testing.TB, st *store.Store, dir string,
+	mutate ...func(*config.Config)) (*store.Store, *httptest.Server, *gate.Gate, *WebUI) {
+	t.Helper()
 	t.Cleanup(func() { _ = st.Close() })
 	secret, err := store.EnsureSignSecret(dir)
 	if err != nil {

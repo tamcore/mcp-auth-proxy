@@ -33,17 +33,12 @@ func (ui *WebUI) ownUpstreams(r *http.Request, userID string) []*store.UserUpstr
 }
 
 func (ui *WebUI) ownKeys(r *http.Request, userID string) []*store.Key {
-	all, err := ui.store.ListKeys(r.Context())
+	keys, err := ui.store.KeysOfUser(r.Context(), userID)
 	if err != nil {
+		ui.logger.Error("list keys", "error", err)
 		return nil
 	}
-	var out []*store.Key
-	for _, k := range all {
-		if k.UserID != nil && *k.UserID == userID {
-			out = append(out, k)
-		}
-	}
-	return out
+	return keys
 }
 
 func (ui *WebUI) handlePortal(w http.ResponseWriter, r *http.Request) {
@@ -74,12 +69,9 @@ func (ui *WebUI) refuseForm(w http.ResponseWriter, r *http.Request, user *store.
 func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *store.User,
 	status int, result view.PortalData) {
 	globals := ui.allowedUpstreams(user.Username)
-	linked := map[string]bool{}
-	for _, u := range globals {
-		if u.OAuth != nil {
-			_, err := ui.store.GetUpstreamToken(r.Context(), u.Name, user.ID)
-			linked[u.Name] = err == nil
-		}
+	linked, err := ui.store.LinkedUpstreams(r.Context(), user.ID)
+	if err != nil {
+		ui.logger.Error("list linked upstreams", "error", err)
 	}
 	data := portalData(globals, ui.ownUpstreams(r, user.ID), ui.ownKeys(r, user.ID), ui.cfg,
 		result.NewToken, linked, user.Admin)
@@ -90,10 +82,13 @@ func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *stor
 		data.Notice = spentForm(data.Keys, created)
 	}
 	ui.notifyAndPending(r, user, &data)
-	now := time.Now().UTC()
+	ends, err := ui.store.SessionEnds(r.Context(), user.ID, time.Now().UTC())
+	if err != nil {
+		ui.logger.Error("list sessions", "error", err)
+	}
 	for i := range data.Keys {
-		if sess, err := ui.store.GetSession(r.Context(), data.Keys[i].ID, now); err == nil {
-			data.Keys[i].AuthorizedUntil = &sess.ExpiresAt
+		if end, ok := ends[data.Keys[i].ID]; ok {
+			data.Keys[i].AuthorizedUntil = &end
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store") // tokens and one-time codes

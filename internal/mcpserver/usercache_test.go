@@ -42,14 +42,14 @@ func TestForgetUserDropsADeletedOwnUpstream(t *testing.T) {
 	ctx := context.Background()
 	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
 	key := seedOwnUpstream(t, p)
-	if _, err := p.resolveUpstream(ctx, key, mineName); err != nil {
+	if _, err := resolveKeyUpstream(ctx, p, key, mineName); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.store.DeleteUserUpstream(ctx, ownerID, ownUpstreamID); err != nil {
 		t.Fatal(err)
 	}
 	p.ForgetUser(ownerID)
-	if _, err := p.resolveUpstream(ctx, key, mineName); err == nil {
+	if _, err := resolveKeyUpstream(ctx, p, key, mineName); err == nil {
 		t.Fatal("a deleted own upstream is still proxied")
 	}
 }
@@ -67,7 +67,7 @@ func TestOwnUpstreamsDialThroughTheEgressGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := ownerID
-	u, err := p.resolveUpstream(ctx, &store.Key{ID: "k_a", UserID: &owner, Upstreams: []string{mineName}}, mineName)
+	u, err := resolveKeyUpstream(ctx, p, &store.Key{ID: "k_a", UserID: &owner, Upstreams: []string{mineName}}, mineName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestCachedServerTiedToUpstreamInstance(t *testing.T) {
 	ctx := context.Background()
 	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
 	key := seedOwnUpstream(t, p)
-	u, err := p.resolveUpstream(ctx, key, mineName)
+	u, err := resolveKeyUpstream(ctx, p, key, mineName)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -106,6 +106,7 @@ type Metrics struct {
 	auth         *prometheus.CounterVec
 	challenges   *prometheus.CounterVec
 	auditPurged  prometheus.Gauge
+	cached       prometheus.Gauge
 }
 
 // New registers the Go and process collectors, build_info, the event metrics,
@@ -139,6 +140,10 @@ func New(reg *prometheus.Registry, keys KeyStates, logger *slog.Logger) *Metrics
 			Namespace: metricsNamespace, Name: "audit_purge_last_success_timestamp_seconds",
 			Help: "Last time expired audit entries were removed without an error; 0 if never.",
 		}),
+		cached: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: metricsNamespace, Name: "cached_key_servers",
+			Help: "Keys whose MCP server with its tool list is in memory.",
+		}),
 	}
 	buildInfo := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: metricsNamespace, Name: "build_info",
@@ -148,7 +153,7 @@ func New(reg *prometheus.Registry, keys KeyStates, logger *slog.Logger) *Metrics
 	reg.MustRegister(
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		buildInfo, m.toolCalls, m.toolDuration, m.auth, m.challenges, m.auditPurged,
+		buildInfo, m.toolCalls, m.toolDuration, m.auth, m.challenges, m.auditPurged, m.cached,
 	)
 	if keys != nil {
 		reg.MustRegister(newKeyCollector(keys, logger))
@@ -196,6 +201,9 @@ func (m *Metrics) Auth(w Who, result string) { m.auth.WithLabelValues(w.User, w.
 
 // Challenge counts a newly created challenge.
 func (m *Metrics) Challenge(w Who) { m.challenges.WithLabelValues(w.User, w.Key).Inc() }
+
+// CachedServers records how many keys have their MCP server in memory.
+func (m *Metrics) CachedServers(n int) { m.cached.Set(float64(n)) }
 
 // AuditPurged records a successful removal of expired audit entries.
 func (m *Metrics) AuditPurged(at time.Time) { m.auditPurged.Set(float64(at.Unix())) }

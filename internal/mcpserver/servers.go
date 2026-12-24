@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,7 +26,8 @@ type cachedServer struct {
 	userID    string
 	toolGens  map[string]toolGen
 	// retryAt is set for a build with a failed upstream; it is rebuilt after.
-	retryAt time.Time
+	retryAt  time.Time
+	lastUsed time.Time
 }
 
 // toolGen identifies the tool list a server was built from: the upstream
@@ -37,6 +41,17 @@ type toolGen struct {
 // so a stalled upstream cannot hold up the key's other tools for long.
 const listTimeout = 15 * time.Second
 
+// A build asks this many upstreams at once and ends after buildTimeout, so one
+// slow upstream does not add to the wait for the others.
+const (
+	maxParallelLists = 8
+	buildTimeout     = 20 * time.Second
+)
+
+// serverIdle is how long the server of an unused key stays cached. This also
+// removes the servers of revoked and deleted keys.
+const serverIdle = time.Hour
+
 // rebuildAfter spaces out retries of a failed upstream, so it is not asked
 // again on every request.
 const rebuildAfter = 30 * time.Second
@@ -46,6 +61,10 @@ func (p *Proxy) ServerFor(ctx context.Context, key *store.Key) (*mcp.Server, err
 	sig := strings.Join(key.Upstreams, "\x00")
 	p.mu.Lock()
 	c, ok := p.servers[key.ID]
+	if ok {
+		c.lastUsed = time.Now()
+		p.servers[key.ID] = c
+	}
 	p.mu.Unlock()
 	if ok && c.upstreams == sig && p.reusable(ctx, key, c) {
 		return c.srv, nil
@@ -63,14 +82,31 @@ func (p *Proxy) ServerFor(ctx context.Context, key *store.Key) (*mcp.Server, err
 		if !complete {
 			c.retryAt = time.Now().Add(rebuildAfter)
 		}
+		if ctx.Err() != nil {
+			return srv, nil // the client left; the next request must ask again
+		}
 		p.mu.Lock()
 		if p.forgets[c.userID] == gen {
-			p.servers[key.ID] = c
+			p.publishLocked(key.ID, c)
 			p.mu.Unlock()
 			return srv, nil
 		}
 		// ForgetUser ran during the build; its tools may be stale.
 		p.mu.Unlock()
+	}
+}
+
+func (p *Proxy) publishLocked(keyID string, c cachedServer) {
+	now := time.Now()
+	c.lastUsed = now
+	p.servers[keyID] = c
+	maps.DeleteFunc(p.servers, func(_ string, c cachedServer) bool { return now.Sub(c.lastUsed) > serverIdle })
+	p.reportCacheLocked()
+}
+
+func (p *Proxy) reportCacheLocked() {
+	if p.metrics != nil {
+		p.metrics.CachedServers(len(p.servers))
 	}
 }
 
@@ -81,13 +117,24 @@ func (p *Proxy) reusable(ctx context.Context, key *store.Key, c cachedServer) bo
 	if !c.retryAt.IsZero() {
 		return time.Now().Before(c.retryAt)
 	}
+	owner, err := p.ownerOf(ctx, key)
+	if err != nil {
+		return false
+	}
 	for name, tg := range c.toolGens {
-		u, err := p.resolveUpstream(ctx, key, name)
+		u, err := p.resolveFor(ctx, owner, name)
 		if err != nil || u != tg.up || u.Generation() != tg.gen {
 			return false
 		}
 	}
 	return true
+}
+
+// discovered is what one upstream answered during a build.
+type discovered struct {
+	tools []mcp.Tool
+	gen   toolGen
+	err   error
 }
 
 // build assembles the key's server. A failing upstream only drops its own
@@ -97,36 +144,76 @@ func (p *Proxy) build(ctx context.Context, key *store.Key) (*mcp.Server, map[str
 	p.addAuthTool(srv, key)
 	gens := map[string]toolGen{}
 	complete := true
-	for _, name := range key.Upstreams {
-		gen, err := p.addUpstreamTools(ctx, srv, key, name)
-		if err != nil {
-			p.logger.Warn("upstream unavailable for key", "key", key.ID, "upstream", name, "error", upstream.ScrubError(err))
+	names := uniqueNames(key.Upstreams)
+	for i, d := range p.discover(ctx, key, names) {
+		if d.err != nil {
+			p.logger.Warn("upstream unavailable for key", "key", key.ID, "upstream", names[i],
+				"error", upstream.ScrubError(d.err))
 			complete = false
 			continue
 		}
-		gens[name] = gen
+		p.addUpstreamTools(srv, key, names[i], d.tools)
+		gens[names[i]] = d.gen
 	}
 	return srv, gens, complete
 }
 
-func (p *Proxy) addUpstreamTools(ctx context.Context, srv *mcp.Server,
-	key *store.Key, name string) (toolGen, error) {
+func uniqueNames(names []string) []string {
+	var out []string
+	for _, name := range names {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// discover asks the upstreams at the same time and returns their answers in the
+// order of the names.
+func (p *Proxy) discover(ctx context.Context, key *store.Key, names []string) []discovered {
+	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
+	defer cancel()
+	found := make([]discovered, len(names))
+	owner, err := p.ownerOf(ctx, key)
+	slots := make(chan struct{}, maxParallelLists)
+	var wg sync.WaitGroup
+	for i, name := range names {
+		if err != nil {
+			found[i].err = err
+			continue
+		}
+		wg.Go(func() {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+				found[i] = p.listTools(ctx, owner, name)
+			case <-ctx.Done():
+				found[i].err = fmt.Errorf("mcpserver: upstream %s was not asked: %w", name, ctx.Err())
+			}
+		})
+	}
+	wg.Wait()
+	return found
+}
+
+func (p *Proxy) listTools(ctx context.Context, owner *store.User, name string) (d discovered) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
-	var tools []mcp.Tool
-	var tg toolGen
-	err := p.useUpstream(ctx, key, name, func(u *upstream.Upstream) (err error) {
-		tg.up = u
-		tools, tg.gen, err = u.ToolSet(ctx)
+	d.err = p.useFor(ctx, owner, name, func(u *upstream.Upstream) (err error) {
+		d.gen.up = u
+		d.tools, d.gen.gen, err = u.ToolSet(ctx)
 		return err
 	})
-	if errors.Is(err, upstream.ErrNoToken) {
-		return toolGen{}, fmt.Errorf(
-			"mcpserver: upstream %s is not linked for this user; link it in the web portal: %w", name, err)
+	if errors.Is(d.err, upstream.ErrNoToken) {
+		d.err = fmt.Errorf(
+			"mcpserver: upstream %s is not linked for this user; link it in the web portal: %w", name, d.err)
+	} else if d.err != nil {
+		d.err = fmt.Errorf("mcpserver: upstream %s: %w", name, d.err)
 	}
-	if err != nil {
-		return toolGen{}, fmt.Errorf("mcpserver: upstream %s: %w", name, err)
-	}
+	return d
+}
+
+func (p *Proxy) addUpstreamTools(srv *mcp.Server, key *store.Key, name string, tools []mcp.Tool) {
 	for _, t := range tools {
 		tool := t
 		call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -134,5 +221,4 @@ func (p *Proxy) addUpstreamTools(ctx context.Context, srv *mcp.Server,
 		}
 		srv.AddTool(namespaced(name, &tool), call)
 	}
-	return tg, nil
 }

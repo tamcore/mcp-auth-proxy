@@ -3,10 +3,15 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/mxschmitt/playwright-go"
 )
 
@@ -201,5 +206,88 @@ func TestUIToolsDialogFitsAndKeepsFocus(t *testing.T) {
 		}
 		must(t, expect.Locator(dialog).ToBeHidden())
 		must(t, expect.Locator(opener).ToBeFocused())
+	}
+}
+
+func TestUIToolsDialogShowsMetadataOnDemand(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "metadata", Version: "test"}, nil)
+	for _, tool := range []*mcp.Tool{
+		{Name: "hourly", Title: "Hourly <b>forecast</b>", Annotations: readOnly, InputSchema: json.RawMessage(
+			`{"type":"object","properties":{"station":{"type":"integer"}}}`)},
+		{Name: "plain", InputSchema: json.RawMessage(`{"type":"object"}`)},
+	} {
+		srv.AddTool(tool, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{}, nil
+		})
+	}
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{Stateless: true}))
+	t.Cleanup(ts.Close)
+	must(t, page.Locator("#up-name").Fill("weather"))
+	must(t, page.Locator("#up-url").Fill(ts.URL))
+	must(t, page.Locator("form[action='/portal/upstream'] button").Click())
+	must(t, page.Locator("[data-tools=weather]").Click())
+
+	rows := page.Locator("[data-tools-list] li")
+	must(t, expect.Locator(rows.First()).ToContainText("Hourly <b>forecast</b>")) // text, not markup
+	must(t, expect.Locator(rows.First()).ToContainText("The server says: read-only"))
+	schema := rows.First().Locator("pre")
+	must(t, expect.Locator(schema).ToBeHidden())
+	must(t, rows.First().Locator("summary").Click())
+	must(t, expect.Locator(schema).ToContainText("station"))
+	must(t, expect.Locator(rows.Last().Locator("details, strong")).ToHaveCount(0))
+	must(t, expect.Locator(rows.Last()).Not().ToContainText("The server says"))
+}
+
+func TestUIToolsDialogShowsComposedInput(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	held := holdTools(t, page, "echo")
+	long := strings.Repeat("a_very_long_value_", 20)
+	inputs := []struct {
+		schema string
+		want   string // text of the opened input, empty for no control
+	}{
+		{`{"type":"object","oneOf":[{"required":["station"]},{"required":["city"]}]}`, "city"},
+		{`{"$ref":"#/$defs/place","$defs":{"place":{"type":"object","title":"<i>place</i>"}}}`, "<i>place</i>"},
+		{`{"type":"object","properties":{"q":{"const":"` + long + `"}}}`, long},
+		{`{"type":"object","additionalProperties":{"type":"integer"}}`, "integer"},
+		{`{"type":"object"}`, ""},
+		{`{"$schema":"x","type":"object","properties":{},"required":[],"additionalProperties":false}`, ""},
+	}
+	tools := make([]string, 0, len(inputs))
+	for i, in := range inputs {
+		tools = append(tools, fmt.Sprintf(`{"name":"tool_%d","description":"","input":%s}`, i, in.schema))
+	}
+	rows := page.Locator("[data-tools-list] li")
+	for _, width := range []int{375, 1280} {
+		must(t, page.SetViewportSize(width, 800))
+		must(t, page.Locator("[data-tools=echo]").Click())
+		must(t, fulfill(<-held, 200, `{"tools":[`+strings.Join(tools, ",")+`]}`))
+		must(t, expect.Locator(rows).ToHaveCount(len(inputs)))
+		for i, in := range inputs {
+			row := rows.Nth(i)
+			if in.want == "" {
+				must(t, expect.Locator(row.Locator("details")).ToHaveCount(0))
+				continue
+			}
+			must(t, row.Locator("summary").Focus())
+			must(t, page.Keyboard().Press("Enter"))
+			must(t, expect.Locator(row.Locator("pre")).ToBeVisible())
+			must(t, expect.Locator(row.Locator("pre")).ToContainText(in.want))
+			must(t, expect.Locator(row.Locator("i")).ToHaveCount(0))
+		}
+		fits, err := page.Locator("#tools-dialog").Evaluate(`(d) => d.getBoundingClientRect().right <= innerWidth &&
+  [d, ...d.querySelectorAll("li, pre, [data-tools-list]")].every((el) => el.scrollWidth <= el.clientWidth)`, nil)
+		must(t, err)
+		if fits != true {
+			t.Errorf("the opened schemas do not fit at %dpx", width)
+		}
+		must(t, page.Keyboard().Press("Escape"))
 	}
 }

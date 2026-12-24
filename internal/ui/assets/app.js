@@ -20,6 +20,14 @@
     }
   };
 
+  // An object schema that only says "an object" is not worth a look.
+  const describesInput = (schema) =>
+    Object.entries(schema || {}).some(
+      ([key, value]) =>
+        !["$schema", "type", "title", "description"].includes(key) &&
+        (value && typeof value === "object" ? Object.keys(value).length > 0 : key !== "additionalProperties"),
+    );
+
   const toolRow = (t) => {
     const li = document.createElement("li");
     const code = document.createElement("code");
@@ -28,7 +36,31 @@
     const p = document.createElement("p");
     p.className = "muted mt-1";
     p.textContent = t.description;
-    li.append(code, p);
+    li.append(code);
+    if (t.title) {
+      const title = document.createElement("strong");
+      title.className = "text-sm";
+      title.textContent = ` ${t.title}`;
+      li.append(title);
+    }
+    li.append(p);
+    if (t.hints?.length) {
+      const hints = document.createElement("p");
+      hints.className = "muted mt-1 text-xs";
+      hints.textContent = `The server says: ${t.hints.join(", ")}`;
+      li.append(hints);
+    }
+    if (describesInput(t.input)) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.className = "cursor-pointer text-sm text-teal-700 dark:text-teal-300";
+      summary.textContent = "Input";
+      const schema = document.createElement("pre");
+      schema.className = "mono whitespace-pre-wrap";
+      schema.textContent = JSON.stringify(t.input, null, 2);
+      details.append(summary, schema);
+      li.append(details);
+    }
     return li;
   };
 
@@ -65,7 +97,7 @@
       return;
     }
     const total = `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`;
-    const rows = tools.map((t) => [`${t.name} ${t.description}`.toLowerCase(), toolRow(t)]);
+    const rows = tools.map((t) => [`${t.name} ${t.title || ""} ${t.description}`.toLowerCase(), toolRow(t)]);
     const render = () => {
       const want = filter.value.trim().toLowerCase();
       const hits = rows.filter(([text]) => text.includes(want));

@@ -1,10 +1,13 @@
 package webui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
@@ -18,9 +21,35 @@ const (
 	upstreamField = "upstream"
 )
 
+// toolInfo is a tool as the portal dialog shows it. Hints are the upstream's
+// own claims.
 type toolInfo struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name        string   `json:"name"`
+	Title       string   `json:"title,omitempty"`
+	Description string   `json:"description"`
+	Hints       []string `json:"hints,omitempty"`
+	Input       any      `json:"input,omitempty"`
+}
+
+func newToolInfo(t *mcp.Tool) toolInfo {
+	info := toolInfo{Name: t.Name, Title: t.Title, Description: t.Description, Input: t.InputSchema}
+	a := t.Annotations
+	if a == nil {
+		return info
+	}
+	info.Title = cmp.Or(t.Title, a.Title)
+	if a.ReadOnlyHint {
+		info.Hints = append(info.Hints, "read-only")
+	} else if a.DestructiveHint != nil && *a.DestructiveHint {
+		info.Hints = append(info.Hints, "destructive")
+	}
+	if a.IdempotentHint {
+		info.Hints = append(info.Hints, "idempotent")
+	}
+	if a.OpenWorldHint != nil && *a.OpenWorldHint {
+		info.Hints = append(info.Hints, "open world")
+	}
+	return info
 }
 
 // probeMCP checks that a URL upstream answers MCP initialize and tools/list
@@ -86,8 +115,8 @@ func (ui *WebUI) handleUpstreamTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]toolInfo, 0, len(tools))
-	for _, t := range tools {
-		out = append(out, toolInfo{Name: t.Name, Description: t.Description})
+	for i := range tools {
+		out = append(out, newToolInfo(&tools[i]))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tools": out})
 }

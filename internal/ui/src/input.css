@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @source "../templates";
+@source "../assets/app.js";
 
 /* JS sets data-theme; without JS the system preference still applies. */
 @custom-variant dark {

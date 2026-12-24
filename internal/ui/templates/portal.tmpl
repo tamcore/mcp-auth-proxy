@@ -8,6 +8,8 @@
 {{define "content"}}{{with .Data}}
 {{with .Error}}<p class="alert-error" role="alert">{{.}}</p>{{end}}
 {{if .NoPushTarget}}<p class="alert-error" role="note">No push target set: codes for your keys only appear on this page. <a href="/settings">Set one in Settings</a>.</p>{{end}}
+<p class="sr-only" role="status" data-pending-news></p>
+<p class="alert-error" role="status" data-pending-offline hidden>The proxy does not answer. The list of requests may be out of date; it updates itself when the connection is back.</p>
 <div data-pending-region{{if not .Pending}} hidden{{end}}>
 {{if .Pending}}
 <section class="card border-amber-300 ring-4 ring-amber-500/10 dark:border-amber-400/40" aria-labelledby="pending" data-testid="pending">

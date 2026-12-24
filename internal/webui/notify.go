@@ -143,10 +143,14 @@ func (ui *WebUI) handleNotifyDelete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
-// handlePendingIDs lets the portal poll for new or resolved requests.
+// handlePendingIDs lets the portal poll for new or resolved requests. It
+// answers a signed-out browser with 401, because the script that asks could not
+// tell a redirect to the login page from another failure.
 func (ui *WebUI) handlePendingIDs(w http.ResponseWriter, r *http.Request) {
-	user, ok := ui.sessions.Require(w, r, ui.store)
+	w.Header().Set("Cache-Control", "no-store")
+	user, ok := ui.sessions.User(r, ui.store)
 	if !ok {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{errorField: "signed out"})
 		return
 	}
 	pending, err := ui.store.PendingChallengesForUser(r.Context(), user.ID, time.Now().UTC())

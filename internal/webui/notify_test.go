@@ -142,3 +142,15 @@ func assertNotifyKeepAndRemove(t *testing.T, st *store.Store, ts *httptest.Serve
 		t.Fatal("target must be removed")
 	}
 }
+
+func TestPendingListTellsASignedOutBrowser(t *testing.T) {
+	_, ts := newTestUI(t)
+	resp, err := noRedirectClient().Get(ts.URL + "/portal/pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("status %d, type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}

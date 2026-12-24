@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"regexp"
 	"testing"
 
@@ -72,4 +73,38 @@ func TestUIRefreshAndBackNeverRepeatACreate(t *testing.T) {
 	must(t, err)
 	must(t, expect.Locator(page.GetByTestId("token")).ToHaveCount(0))
 	must(t, expect.Locator(page.GetByTestId("key")).ToHaveCount(3))
+}
+
+// TestUINewKeyBesideAnApprovalCard keeps a new token on the screen while its
+// first request appears above it, on a phone and on a desktop.
+func TestUINewKeyBesideAnApprovalCard(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	cards, keys := page.Locator("[data-pending-id]"), page.GetByTestId("key")
+	for i, width := range []int{375, 1280} {
+		must(t, page.SetViewportSize(width, 800))
+		gotoPath(t, page, "/")
+		token := uiNewToken(t, page, fmt.Sprintf("notebook-%d", width))
+		copyToken := page.Locator("[data-one-time] [data-copy]").First()
+		must(t, copyToken.Focus())
+		if res := callTool(t, e.mcpClient(t, token), echoTool, map[string]any{textArg: "hi"}); !res.IsError {
+			t.Fatal("the call must be blocked")
+		}
+		must(t, expect.Locator(cards).ToHaveCount(i+1,
+			playwright.LocatorAssertionsToHaveCountOptions{Timeout: playwright.Float(12000)}))
+		must(t, expect.Locator(copyToken).ToBeFocused())
+		must(t, expect.Locator(page.GetByTestId("token")).ToHaveText(token))
+		problems, err := page.Evaluate(cardProblems)
+		must(t, err)
+		if problems != "" {
+			t.Errorf("%dpx: %v", width, problems)
+		}
+		must(t, expect.Locator(cards.First()).ToContainText(fmt.Sprintf("notebook-%d", width)))
+		_, err = page.Reload()
+		must(t, err)
+		must(t, expect.Locator(page.GetByTestId("token")).ToHaveCount(0))
+		must(t, expect.Locator(cards).ToHaveCount(i+1))
+		must(t, expect.Locator(keys).ToHaveCount(i+1))
+	}
 }

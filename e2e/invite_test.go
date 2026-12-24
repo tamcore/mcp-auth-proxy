@@ -128,8 +128,21 @@ func TestUIInviteResultByKeyboardOnPhoneAndDesktop(t *testing.T) {
 		if fits != true {
 			t.Errorf("the result does not fit at %dpx", width)
 		}
-		copyButton := box.Locator("[data-copy]")
-		must(t, copyButton.Focus())
-		must(t, expect.Locator(copyButton).ToBeFocused())
+		must(t, box.Locator("[data-copy]").Focus())
+		must(t, page.Keyboard().Press("Enter"))
+		must(t, expect.Locator(box.GetByRole("status")).Not().ToHaveText(""))
+		_, err = page.Reload()
+		must(t, err)
+		must(t, expect.Locator(page.GetByTestId("invite-gone")).ToBeVisible())
+
+		alice := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: "alice"})
+		must(t, alice.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "New password reset link"}).Focus())
+		must(t, page.Keyboard().Press("Enter"))
+		must(t, expect.Locator(box.Locator("h2")).ToContainText("Password reset link for alice"))
+		gotoPath(t, page, "/settings")
+		_, err = page.GoBack()
+		must(t, err)
+		must(t, expect.Locator(page.GetByTestId("user-row").First()).ToBeVisible())
+		must(t, expect.Locator(box).ToHaveCount(0))
 	}
 }

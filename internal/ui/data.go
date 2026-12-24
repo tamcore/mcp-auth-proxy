@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
@@ -31,6 +33,18 @@ type Server struct {
 	ID     string
 	OAuth  bool
 	Linked bool
+	// Replaces is the kind of the configured server of the same name that this
+	// own one takes precedence over, empty for none.
+	Replaces string
+	// Unusable marks an own server that the proxy does not start for this user.
+	Unusable bool
+}
+
+// KeyServer is a server assigned to a key. Missing ones do not exist for the
+// user any more and give the key no tools.
+type KeyServer struct {
+	Name    string
+	Missing bool
 }
 
 // Key is an API key listed on the portal.
@@ -39,7 +53,7 @@ type Key struct {
 	Ref         string
 	Label       string
 	Kind        string
-	Upstreams   []string
+	Upstreams   []KeyServer
 	Revoked     bool
 	LastUsed    *time.Time
 	LastSuccess *time.Time
@@ -52,6 +66,22 @@ type Key struct {
 	// AllowedNetworks and TrustedNetworks are comma-separated CIDRs, empty if none.
 	AllowedNetworks string
 	TrustedNetworks string
+}
+
+// Has reports whether the key has the named server.
+func (k Key) Has(name string) bool {
+	return slices.ContainsFunc(k.Upstreams, func(u KeyServer) bool { return u.Name == name })
+}
+
+// Missing returns the names of the key's servers that do not exist any more.
+func (k Key) Missing() string {
+	var names []string
+	for _, u := range k.Upstreams {
+		if u.Missing {
+			names = append(names, u.Name)
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 // PortalData feeds portal.tmpl. NewToken is set once, right after creation.

@@ -97,6 +97,19 @@ func (p *Pool) Get(name string) (*Upstream, error) {
 	return u, nil
 }
 
+// GetFor returns the upstream by name if the user may use it. To others it is
+// unknown.
+func (p *Pool) GetFor(username, name string) (*Upstream, error) {
+	u, err := p.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	if !u.cfg.Allows(username) {
+		return nil, fmt.Errorf("%w: %s", ErrUnknownUpstream, name)
+	}
+	return u, nil
+}
+
 // Config returns the config of a named upstream.
 func (p *Pool) Config(name string) (config.UpstreamConfig, error) {
 	u, err := p.Get(name)

@@ -70,7 +70,7 @@
           </div>
           <div class="mt-1 flex flex-wrap gap-1">
             <code class="muted font-mono text-xs" data-testid="key-ref">#{{.Ref}} · {{.Kind}}</code>
-            {{range .Upstreams}}<span class="badge">{{.}}</span>{{end}}
+            {{range .Upstreams}}<span class="badge">{{.Name}}{{if .Missing}} (unavailable){{end}}</span>{{end}}
           </div>
           <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}} · last success {{when .LastSuccess}}{{if not .Revoked}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}not authorized{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
           {{if or .AllowedNetworks .TrustedNetworks}}<p class="muted mt-1 text-xs" data-testid="key-networks">{{with .AllowedNetworks}}only from {{.}}{{end}}{{if and .AllowedNetworks .TrustedNetworks}} · {{end}}{{with .TrustedNetworks}}pre-authorized from {{.}}{{end}}</p>{{end}}
@@ -113,12 +113,13 @@
             <form method="post" action="/portal/key/upstreams" class="mt-2 space-y-2">
               <input type="hidden" name="id" value="{{.ID}}">
               <div class="flex flex-wrap gap-2">
-                {{range $.Data.Servers}}
+                {{range $.Data.Servers}}{{if not .Unusable}}
                 <label class="badge cursor-pointer has-checked:bg-teal-50 has-checked:text-teal-800 has-checked:ring-1 has-checked:ring-teal-300 dark:has-checked:bg-teal-400/10 dark:has-checked:text-teal-200 dark:has-checked:ring-teal-400/40">
-                  <input type="checkbox" name="upstream" value="{{.Name}}" {{if has $key.Upstreams .Name}}checked{{end}} class="accent-teal-700 dark:accent-teal-400"> {{.Name}}
+                  <input type="checkbox" name="upstream" value="{{.Name}}" {{if $key.Has .Name}}checked{{end}} class="accent-teal-700 dark:accent-teal-400"> {{.Name}} <span class="muted text-xs">{{.Kind}}</span>
                 </label>
-                {{end}}
+                {{end}}{{end}}
               </div>
+              {{with .Missing}}<p class="muted text-xs" data-testid="missing-servers">Unavailable: {{.}}. The key gets no tools from there; saving removes the assignment.</p>{{end}}
               <button type="submit" class="btn-ghost">Save servers</button>
             </form>
           </details>
@@ -181,11 +182,11 @@
       <fieldset>
         <legend class="field-label">MCP servers</legend>
         <div class="flex flex-wrap gap-2">
-          {{range .Servers}}
+          {{range .Servers}}{{if not .Unusable}}
           <label class="badge cursor-pointer has-checked:bg-teal-50 has-checked:text-teal-800 has-checked:ring-1 has-checked:ring-teal-300 dark:has-checked:bg-teal-400/10 dark:has-checked:text-teal-200 dark:has-checked:ring-teal-400/40">
-            <input type="checkbox" name="upstream" value="{{.Name}}" checked class="accent-teal-700 dark:accent-teal-400"> {{.Name}}
+            <input type="checkbox" name="upstream" value="{{.Name}}" checked class="accent-teal-700 dark:accent-teal-400"> {{.Name}} <span class="muted text-xs">{{.Kind}}</span>
           </label>
-          {{end}}
+          {{end}}{{end}}
         </div>
       </fieldset>
       <button type="submit" class="btn">Create key</button>
@@ -203,7 +204,7 @@
       <span class="{{if eq .Kind "own"}}badge-accent{{else}}badge{{end}}">{{.Kind}}</span>
       {{if .OAuth}}{{if .Linked}}<span class="badge-accent">linked</span>{{else}}<span class="badge">not linked</span>{{end}}{{end}}
       <code class="muted min-w-0 flex-1 truncate font-mono text-xs">{{.Source}}</code>
-      <button type="button" class="btn-ghost" data-tools="{{.Name}}">Tools</button>
+      {{if not .Unusable}}<button type="button" class="btn-ghost" data-tools="{{.Name}}">Tools</button>{{end}}
       {{if .OAuth}}
       <form method="post" action="/portal/upstream/link">
         <input type="hidden" name="name" value="{{.Name}}">
@@ -221,6 +222,7 @@
         <input type="hidden" name="id" value="{{.ID}}">
         <button class="btn-danger">Delete</button>
       </form>
+      <p class="muted w-full text-xs" data-testid="server-note">{{if .Unusable}}Not used: only admins may run commands.{{else if .Replaces}}Takes precedence over the {{.Replaces}} server of the same name. If you delete yours, your keys use the {{.Replaces}} one.{{else}}If you delete it, it becomes unavailable for the keys that have it.{{end}}</p>
       {{end}}
     </li>
     {{end}}

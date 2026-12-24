@@ -47,7 +47,13 @@ type Proxy struct {
 	// forgets counts ForgetUser calls per user, so a cache read or server
 	// build that raced one is not used or published.
 	forgets map[string]uint64
+
+	recordTimeout time.Duration
 }
+
+// recordTimeout bounds the database writes after a call. The store has one
+// connection, and waiting for it has no limit of its own.
+const recordTimeout = 2 * time.Second
 
 // Options configures the proxy.
 type Options struct {
@@ -71,7 +77,7 @@ func New(o Options) *Proxy {
 		pool: o.Pool, store: o.Store, gate: o.Gate, metrics: o.Metrics, logger: o.Logger,
 		auditEnabled: o.AuditEnabled, logResponses: o.LogResponses, userClient: o.UserClient,
 		servers: map[string]cachedServer{}, userUps: map[string]map[string]*upstream.Upstream{},
-		forgets: map[string]uint64{},
+		forgets: map[string]uint64{}, recordTimeout: recordTimeout,
 	}
 }
 
@@ -107,8 +113,7 @@ func (p *Proxy) audit(ctx context.Context, key *store.Key,
 		attrs = append(attrs, "response", *e.Response)
 	}
 	p.logger.Info("tool call", attrs...)
-	// Also when the client gave up on the call.
-	if err := p.store.AppendAudit(context.WithoutCancel(ctx), e); err != nil {
+	if err := p.store.AppendAudit(ctx, e); err != nil {
 		p.logger.Error("append audit", "error", err)
 	}
 }
@@ -127,9 +132,13 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 		return err
 	})
 	took := time.Since(start)
+	// The records are written also when the client gave up on the call, but
+	// never hold up its result for longer than recordTimeout.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.recordTimeout)
+	defer cancel()
 	if errors.Is(err, errNotConfigured) {
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, 0)
-		p.audit(ctx, key, fullName, args, nil, store.AuditFailed)
+		p.audit(rctx, key, fullName, args, nil, store.AuditFailed)
 		msg := fmt.Sprintf("Tool %q failed: upstream %q is not configured.", fullName, upstreamName)
 		return errorResult(msg), nil
 	}
@@ -137,7 +146,7 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 		p.logger.Error("upstream call failed", "upstream", upstreamName, "tool", toolName,
 			"error", upstream.ScrubError(err))
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, took)
-		p.audit(ctx, key, fullName, args, nil, store.AuditFailed)
+		p.audit(rctx, key, fullName, args, nil, store.AuditFailed)
 		msg := fmt.Sprintf("Tool %q failed on upstream %q: %s.", fullName, upstreamName, upstream.FailureReason(err))
 		return errorResult(msg), nil
 	}
@@ -146,9 +155,9 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 		outcome, audited = metrics.ToolError, store.AuditToolError
 	}
 	p.metrics.ToolCall(who, upstreamName, toolName, outcome, took)
-	p.audit(ctx, key, fullName, args, res, audited)
+	p.audit(rctx, key, fullName, args, res, audited)
 	if !res.IsError {
-		if err := p.store.MarkKeySuccess(ctx, key.ID, time.Now().UTC()); err != nil {
+		if err := p.store.MarkKeySuccess(rctx, key.ID, time.Now().UTC()); err != nil {
 			p.logger.Warn("mark key success", "key", key.ID, "error", err)
 		}
 	}

@@ -93,6 +93,7 @@ func runServe(cmd *cobra.Command) error {
 	guard := egress.New(cfg.EgressAllow)
 	userHTTP := guard.Client(30 * time.Second)
 	devices := webpush.New(st, userHTTP, pushKeys, cfg.BaseURL, logger)
+	defer devices.Wait() // before the store closes
 	g.SetNotifier(ntfy.NewUserNotifier(st, userHTTP, logger, g.ApproveURL, g.DenyURL).WithDevices(devices))
 	pool := upstream.NewPool(cfg.Upstreams, st, httpClient, logger)
 	proxy := mcpserver.New(mcpserver.Options{

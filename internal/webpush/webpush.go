@@ -11,8 +11,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	wp "github.com/SherClockHolmes/webpush-go"
@@ -77,6 +79,7 @@ type Sender struct {
 	keys       Keys
 	subscriber string
 	logger     *slog.Logger
+	cleanups   sync.WaitGroup
 }
 
 // New builds a sender. subscriber identifies the proxy to push services
@@ -110,6 +113,9 @@ func (s *Sender) Send(ctx context.Context, sub *store.PushSubscription, p Payloa
 		VAPIDPublicKey: s.keys.Public, VAPIDPrivateKey: s.keys.Private,
 	})
 	if err != nil {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err // the endpoint URL is a credential of the device
+		}
 		return fmt.Errorf("webpush: send: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -123,29 +129,72 @@ func (s *Sender) Send(ctx context.Context, sub *store.PushSubscription, p Payloa
 	return nil
 }
 
-// Push sends to every subscription of the user and returns how many were
-// delivered. Subscriptions the push service reports gone are deleted.
+// maxParallelSends bounds how many devices of a user are contacted at once.
+const maxParallelSends = 8
+
+// deliver runs send for each index, at most maxParallelSends at once, and
+// returns the results in order.
+func deliver(count int, send func(i int) error) []error {
+	results := make([]error, count)
+	slots := make(chan struct{}, maxParallelSends)
+	var wg sync.WaitGroup
+	for i := range count {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			results[i] = send(i)
+		})
+	}
+	wg.Wait()
+	return results
+}
+
+// Push sends to the user's subscriptions in parallel, so a slow push service
+// does not hold up the other devices, and returns how many were delivered. ctx
+// bounds all of it. Subscriptions the push service reports gone are deleted in
+// the background, because the blocked tool call waits for Push.
 func (s *Sender) Push(ctx context.Context, userID string, p Payload) (int, error) {
 	subs, err := s.store.ListPushSubscriptions(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
+	results := deliver(len(subs), func(i int) error { return s.Send(ctx, subs[i], p) })
 	sent := 0
 	var errs []error
-	for _, sub := range subs {
-		err := s.Send(ctx, sub, p)
-		switch {
+	var gone []*store.PushSubscription
+	for i, sub := range subs {
+		switch err := results[i]; {
 		case err == nil:
 			sent++
 			s.logger.Info("push sent", "user_id", userID, "subscription", sub.ID, "label", sub.Label)
 		case errors.Is(err, errGone):
-			s.logger.Info("push subscription gone; removed", "user_id", userID, "subscription", sub.ID)
-			if err := s.store.DeletePushSubscriptionByEndpoint(ctx, sub.Endpoint); err != nil {
-				errs = append(errs, err)
-			}
+			s.logger.Info("push subscription gone; removing it", "user_id", userID, "subscription", sub.ID)
+			gone = append(gone, sub)
 		default:
 			errs = append(errs, fmt.Errorf("subscription %s: %w", sub.ID, err))
 		}
 	}
+	if len(gone) > 0 {
+		s.cleanups.Go(func() { s.forget(context.WithoutCancel(ctx), userID, gone) })
+	}
 	return sent, errors.Join(errs...)
 }
+
+// forgetTimeout bounds the removal of all gone subscriptions of one Push.
+const forgetTimeout = 5 * time.Second
+
+// forget removes gone subscriptions by ID. If a device registered again
+// meanwhile, that registration has another ID and stays.
+func (s *Sender) forget(ctx context.Context, userID string, gone []*store.PushSubscription) {
+	ctx, cancel := context.WithTimeout(ctx, forgetTimeout)
+	defer cancel()
+	for _, sub := range gone {
+		err := s.store.DeletePushSubscription(ctx, sub.ID, sub.UserID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.logger.Error("remove gone push subscription", "user_id", userID, "subscription", sub.ID, "error", err)
+		}
+	}
+}
+
+// Wait returns when no removal of gone subscriptions is running any more.
+func (s *Sender) Wait() { s.cleanups.Wait() }

@@ -160,6 +160,7 @@ func TestPushEncryptsForEveryDeviceAndDropsGoneOnes(t *testing.T) {
 		!strings.Contains(auth, "k="+keys.Public) || req.Header.Get("TTL") == "" {
 		t.Fatalf("headers: %v", req.Header)
 	}
+	s.Wait()
 	subs, _ := st.ListPushSubscriptions(ctx, "u_1")
 	if len(subs) != 2 {
 		t.Fatalf("410 must drop only that subscription, left: %d", len(subs))

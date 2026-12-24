@@ -19,12 +19,13 @@ type PushSubscription struct {
 }
 
 // SavePushSubscription upserts by endpoint; a browser re-subscribing under
-// another login moves to that user.
+// another login moves to that user. Each registration gets its own ID, so that
+// removing an earlier one by ID cannot hit a later one.
 func (s *Store) SavePushSubscription(ctx context.Context, p *PushSubscription) error {
 	_, err := s.db.ExecContext(ctx, `
 INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
-    label = excluded.label`,
+ON CONFLICT (endpoint) DO UPDATE SET id = excluded.id, user_id = excluded.user_id, p256dh = excluded.p256dh,
+    auth = excluded.auth, label = excluded.label`,
 		p.ID, p.UserID, p.Endpoint, p.P256dh, p.Auth, p.Label, FormatTime(p.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("store: save push subscription: %w", err)
@@ -64,15 +65,6 @@ func (s *Store) DeletePushSubscription(ctx context.Context, id, userID string) e
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
-	}
-	return nil
-}
-
-// DeletePushSubscriptionByEndpoint drops a subscription the push service
-// reported as gone.
-func (s *Store) DeletePushSubscriptionByEndpoint(ctx context.Context, endpoint string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint); err != nil {
-		return fmt.Errorf("store: delete push subscription: %w", err)
 	}
 	return nil
 }

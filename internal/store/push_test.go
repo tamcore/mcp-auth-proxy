@@ -33,14 +33,19 @@ func TestPushSubscriptions(t *testing.T) {
 	if err != nil || len(subs) != 1 || subs[0].P256dh != "pk2" || subs[0].Label != "Firefox" {
 		t.Fatalf("list: %+v %v", subs, err)
 	}
-	id := subs[0].ID
-	if err := st.DeletePushSubscription(ctx, id, "u_p1"); !errors.Is(err, ErrNotFound) {
+	if subs[0].ID != "ps_2" {
+		t.Fatalf("a new registration must get its own ID, got %s", subs[0].ID)
+	}
+	if err := st.DeletePushSubscription(ctx, "ps_1", "u_p2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the ID of the earlier registration: want ErrNotFound, got %v", err)
+	}
+	if err := st.DeletePushSubscription(ctx, "ps_2", "u_p1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign delete: want ErrNotFound, got %v", err)
 	}
-	if err := st.DeletePushSubscriptionByEndpoint(ctx, sub.Endpoint); err != nil {
+	if err := st.DeletePushSubscription(ctx, "ps_2", "u_p2"); err != nil {
 		t.Fatal(err)
 	}
 	if subs, _ := st.ListPushSubscriptions(ctx, "u_p2"); len(subs) != 0 {
-		t.Fatalf("delete by endpoint: %+v", subs)
+		t.Fatalf("after the delete: %+v", subs)
 	}
 }

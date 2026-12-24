@@ -19,8 +19,35 @@ self.addEventListener("push", (e) => {
   );
 });
 
+// The result replaces the request; a tap on it opens the portal, which has the
+// current state. A decision is sent once and never repeated.
+const showResult = (tag, title, body) => self.registration.showNotification(title, { body, tag });
+
+const decide = async (action, url) => {
+  const verb = action === "approve" ? "Approve" : "Deny";
+  let res;
+  try {
+    // A followed redirect could repeat the decision, or end on an unrelated page.
+    res = await fetch(url, { method: "POST", redirect: "manual" });
+  } catch {
+    return showResult(url, `${verb}: no answer`, "The proxy could not be reached, so the result is unknown. Tap to check in the portal.");
+  }
+  if (res.type === "opaqueredirect") {
+    return showResult(url, `${verb}: no clear answer`, "The proxy sent this device elsewhere, so the result is unknown. Tap to check in the portal.");
+  }
+  if (res.ok) {
+    return action === "approve"
+      ? showResult(url, "Approved", "The AI client can retry its tool call.")
+      : showResult(url, "Denied", "The tool call stays blocked.");
+  }
+  if (res.status === 404 || res.status === 410) {
+    return showResult(url, "Request no longer open", "It expired, was answered or was replaced. Nothing was changed. Tap to open the portal.");
+  }
+  return showResult(url, `${verb} failed`, `The proxy answered with status ${res.status}. Tap to open the portal.`);
+};
+
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const url = e.notification.data && e.notification.data[e.action];
-  e.waitUntil(url ? fetch(url, { method: "POST" }) : self.clients.openWindow("/"));
+  e.waitUntil(url ? decide(e.action, url) : self.clients.openWindow("/"));
 });

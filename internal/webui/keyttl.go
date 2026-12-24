@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
 const (
@@ -29,32 +31,13 @@ func parseKeyTTL(s string) (int64, error) {
 	return int64(d / time.Second), nil
 }
 
-// formatTTL renders a duration without zero parts (8h, 1h30m, 1h5s), in a form
-// that time.ParseDuration reads back exactly.
-func formatTTL(d time.Duration) string {
-	var b strings.Builder
-	for _, u := range []struct {
-		size time.Duration
-		name string
-	}{{time.Hour, "h"}, {time.Minute, "m"}} {
-		if n := d / u.size; n > 0 {
-			fmt.Fprintf(&b, "%d%s", n, u.name)
-		}
-		d %= u.size
-	}
-	if d > 0 || b.Len() == 0 {
-		b.WriteString(d.String()) // seconds, with their fraction if any
-	}
-	return b.String()
-}
-
 // retentionLabel renders a retention in days if it is two or more full days.
 func retentionLabel(d time.Duration) string {
 	const day = 24 * time.Hour
 	if d >= 2*day && d%day == 0 {
 		return fmt.Sprintf("%d days", d/day)
 	}
-	return formatTTL(d)
+	return view.FormatDuration(d)
 }
 
 // handleKeyTTL sets or clears the session TTL of one of the user's keys.

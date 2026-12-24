@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -73,8 +74,8 @@ func TestRemoveRevokedKeyAndAuthzExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	bob := login(t, ts, testBob, linkPw)
-	if !strings.Contains(portalBody(t, ts, bob), "not authorized") {
-		t.Fatal("key without session must show not authorized")
+	if !strings.Contains(portalBody(t, ts, bob), "the next call needs a code") {
+		t.Fatal("key without session must say that the next call needs a code")
 	}
 	until := now.Add(2 * time.Hour)
 	sess := &store.Session{KeyID: key.ID, CreatedAt: now, ExpiresAt: until, Origin: "otp"}
@@ -193,5 +194,51 @@ func TestAuthorizeKeyFromPortal(t *testing.T) {
 	}
 	if code := authorize(bob); code != http.StatusNotFound {
 		t.Fatalf("revoked key: want 404, got %d", code)
+	}
+}
+
+func TestKeyStatusSaysWhenACodeIsNeeded(t *testing.T) {
+	const (
+		always  = "the next call needs a code"
+		outside = "calls from outside its pre-authorized networks need a code"
+		open    = "authorized until"
+	)
+	for name, tc := range map[string]struct {
+		trusted, session, revoked bool
+		want                      string
+	}{
+		"idle":                         {want: always},
+		"idle, trusted networks":       {trusted: true, want: outside},
+		"open session":                 {session: true, want: open},
+		"open session, both":           {session: true, trusted: true, want: open},
+		"revoked":                      {revoked: true},
+		"revoked with trusted network": {revoked: true, trusted: true},
+	} {
+		st, ts, g := newTestUIGate(t)
+		user := seedUser(t, st, testAlice, linkPw)
+		key := &store.Key{ID: "k_s", Kind: store.KeyKindStatic, Label: "l", SecretHash: "h",
+			Upstreams: []string{testEcho}, CreatedAt: time.Now().UTC(), UserID: &user.ID}
+		if tc.trusted {
+			key.TrustedCIDRs = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+		}
+		if err := st.CreateKey(t.Context(), key); err != nil {
+			t.Fatal(err)
+		}
+		if tc.session {
+			if _, err := g.Authorize(t.Context(), key, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tc.revoked {
+			if err := st.RevokeKey(t.Context(), key.ID, time.Now().UTC()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		body := portalBody(t, ts, login(t, ts, testAlice, linkPw))
+		for _, text := range []string{always, outside, open} {
+			if strings.Contains(body, text) != (text == tc.want) {
+				t.Errorf("%s: the page says %q: %v", name, text, text != tc.want)
+			}
+		}
 	}
 }

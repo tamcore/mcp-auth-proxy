@@ -246,12 +246,12 @@ func (s *Server) handleDeny(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSignButton(w http.ResponseWriter, r *http.Request, approve bool) {
-	if r.Method == http.MethodGet {
-		s.pages.Render(w, http.StatusOK, "result", ui.Page{Title: "Confirm", Data: confirmPage(approve)})
-		return
-	}
 	id := r.PathValue("id")
 	sig := r.URL.Query().Get("sig")
+	if r.Method != http.MethodPost {
+		s.confirmDecision(w, r, approve, id, sig)
+		return
+	}
 	var err error
 	if approve {
 		err = s.gate.Approve(r.Context(), id, sig)
@@ -261,37 +261,6 @@ func (s *Server) handleSignButton(w http.ResponseWriter, r *http.Request, approv
 	status, res := signResult(approve, err)
 	res.Back = "/"
 	s.pages.Render(w, status, "result", ui.Page{Title: res.Heading, Data: res})
-}
-
-// confirmPage answers a GET (opened link, link preview): only the POST acts.
-func confirmPage(approve bool) ui.ResultData {
-	if approve {
-		return ui.ResultData{Tone: ui.ToneAsk, Heading: "Approve this request?",
-			Message: "The key gets a session and the waiting tool call can run.", Confirm: "Approve"}
-	}
-	return ui.ResultData{Tone: ui.ToneAsk, Heading: "Deny this request?",
-		Message: "The waiting tool call stays blocked.", Confirm: "Deny"}
-}
-
-func signResult(approve bool, err error) (int, ui.ResultData) {
-	switch {
-	case err == nil && approve:
-		return http.StatusOK, ui.ResultData{Tone: ui.ToneOK, Heading: "Approved",
-			Message: "The session is authorized; the AI client can retry its tool call."}
-	case err == nil:
-		return http.StatusOK, ui.ResultData{Tone: ui.ToneDeny, Heading: "Denied",
-			Message: "The tool call stays blocked."}
-	case errors.Is(err, gate.ErrBadSignature):
-		return http.StatusForbidden, ui.ResultData{Tone: ui.ToneError, Heading: "Forbidden",
-			Message: "This link has an invalid signature."}
-	case errors.Is(err, gate.ErrSuperseded):
-		return http.StatusGone, ui.ResultData{Tone: ui.ToneError, Heading: "No longer current",
-			Message: "Nothing was changed. A newer request replaced this one, or the key was authorized, " +
-				"ended or revoked in the meantime. The portal shows the current state."}
-	default:
-		return http.StatusNotFound, ui.ResultData{Tone: ui.ToneError, Heading: "Not found",
-			Message: "This request is unknown or has expired."}
-	}
 }
 
 // allowCrossOrigin lets the ntfy web app POST the Approve/Deny actions. The

@@ -115,13 +115,14 @@ func inviteURL(t *testing.T, logs *lockedBuffer, user string) string {
 	return m[1]
 }
 
-// redactInvite removes invite links from an error. URL and navigation errors
-// quote the address, and with it the token.
-func redactInvite(err error) error {
+// redactLinks removes invite links and signed approve and deny links from an
+// error. URL and navigation errors quote the address, and with it the secret.
+func redactLinks(err error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.New(regexp.MustCompile(`\S*/invite/[^\s"']*`).ReplaceAllString(err.Error(), "[invite link]"))
+	link := regexp.MustCompile(`\S*/(invite|approve|deny)/[^\s"']*`)
+	return errors.New(link.ReplaceAllString(err.Error(), "[secret link]"))
 }
 
 // setPasswordViaInvite clicks the invite link and sets a password, returning
@@ -140,7 +141,7 @@ func acceptInvite(inviteURL, pw string) (*http.Cookie, error) {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Get(inviteURL)
 	if err != nil {
-		return nil, fmt.Errorf("open invite: %w", redactInvite(err))
+		return nil, fmt.Errorf("open invite: %w", redactLinks(err))
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -148,7 +149,7 @@ func acceptInvite(inviteURL, pw string) (*http.Cookie, error) {
 	}
 	resp, err = client.PostForm(inviteURL, url.Values{"password": {pw}, "password2": {pw}})
 	if err != nil {
-		return nil, fmt.Errorf("set password: %w", redactInvite(err))
+		return nil, fmt.Errorf("set password: %w", redactLinks(err))
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusFound {

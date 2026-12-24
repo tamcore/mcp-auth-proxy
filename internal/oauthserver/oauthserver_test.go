@@ -85,16 +85,12 @@ func consentAndGetCode(t *testing.T, s *Server, verifier string) string {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("authorize: %d %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "never authorizes tool calls") &&
-		!strings.Contains(rec.Body.String(), "Every proxied tool call still requires") {
+	if !strings.Contains(rec.Body.String(), "It does not authorize tool calls.") {
 		t.Fatalf("consent page not honest: %s", rec.Body.String())
 	}
 	form := hiddenFields(t, rec.Body.String())
 	form.Set("label", "Claude on laptop")
-	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodPost, "/oauth/consent", strings.NewReader(form.Encode()))
-	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	s.HandleConsent(rec2, req2)
+	rec2 := submitConsent(s, form)
 	if rec2.Code != http.StatusFound {
 		t.Fatalf("consent: %d %s", rec2.Code, rec2.Body.String())
 	}
@@ -135,10 +131,7 @@ func TestRedirectURIWithQueryKeepsIt(t *testing.T) {
 	}
 	q := authorizeQuery("v")
 	q.Set("redirect_uri", withQuery)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/oauth/consent", strings.NewReader(q.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	s.HandleConsent(rec, req)
+	rec := submitConsent(s, openConsent(t, s, q))
 	loc, err := url.Parse(rec.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)

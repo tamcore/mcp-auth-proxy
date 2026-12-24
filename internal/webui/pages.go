@@ -28,16 +28,16 @@ func portalData(globals []config.UpstreamConfig, own []*store.UserUpstream,
 		d.MCPURL = d.MCPEndpoint + "/" + newToken
 	}
 	d.Servers = effectiveServers(globals, own, admin, linked)
-	d.DefaultTTL = formatTTL(cfg.SessionTTL)
+	d.DefaultTTL = view.FormatDuration(cfg.SessionTTL)
 	for _, k := range keys {
 		v := view.Key{
 			ID: k.ID, Ref: k.Ref(), Label: k.Label, Kind: k.Kind, Revoked: k.Revoked(),
 			Upstreams: keyServers(k.Upstreams, d.Servers),
-			LastUsed:  k.LastUsedAt, LastSuccess: k.LastSuccessAt, SessionTTL: formatTTL(cfg.SessionTTL),
+			LastUsed:  k.LastUsedAt, LastSuccess: k.LastSuccessAt, SessionTTL: view.FormatDuration(cfg.SessionTTL),
 			AllowedNetworks: formatNetworks(k.AllowedCIDRs), TrustedNetworks: formatNetworks(k.TrustedCIDRs),
 		}
 		if k.TTLSeconds > 0 {
-			v.CustomTTL = formatTTL(time.Duration(k.TTLSeconds) * time.Second)
+			v.CustomTTL = view.FormatDuration(time.Duration(k.TTLSeconds) * time.Second)
 			v.SessionTTL = v.CustomTTL
 		}
 		d.Keys = append(d.Keys, v)

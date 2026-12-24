@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-//go:embed assets/app.css assets/app.js assets/sw.js assets/manifest.json assets/*.png templates/*.tmpl
+//go:embed assets/app.css assets/*.js assets/manifest.json assets/*.png templates/*.tmpl
 var files embed.FS
 
 // User is the logged-in user shown in the top bar.
@@ -59,7 +59,8 @@ func New(logger *slog.Logger) *Renderer {
 	}
 	r := &Renderer{pages: map[string]*template.Template{}, assets: map[string]asset{}, logger: logger}
 	versions := map[string]string{}
-	names := []string{"app.css", "app.js", "sw.js", "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png"}
+	names := []string{"app.css", "app.js", "push.js", "sw.js", "manifest.json",
+		"icon-180.png", "icon-192.png", "icon-512.png"}
 	for _, name := range names {
 		body, err := files.ReadFile("assets/" + name)
 		if err != nil {

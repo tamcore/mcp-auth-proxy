@@ -46,6 +46,8 @@ helm install mcp-auth-proxy oci://ghcr.io/tamcore/charts/mcp-auth-proxy \
   --set 'config.users[0]=alice' --set 'config.admins[0]=alice'
 ```
 
+The container port follows the port of `config.listenAddr` (default 8080), and the Service and the NetworkPolicy refer to it by name. `service.port` is independent of it. The chart refuses an address that the Service cannot reach, such as a loopback address, and port 9090, which the ops listener uses.
+
 Passkeys need https. With `httpRoute.httpsRedirect.enabled` the chart adds a permanent http → https redirect on the gateway's http listener, and the proxy sends HSTS whenever `base_url` is https. Pin `httpRoute.parentRefs[].sectionName` to the https listener; otherwise the app route also serves plain http.
 
 Behind a reverse proxy, set `config.trustedProxies` to the proxy pods' CIDR so per-key networks see the real client address, and enable `networkPolicy` with `httpFrom` selecting only those proxy pods: pod IPs change, so the CIDR is usually the whole pod network, and every other pod in it could otherwise forge `X-Forwarded-For`.

@@ -166,9 +166,7 @@ func (s *Sender) Push(ctx context.Context, userID string, p Payload) (int, error
 			s.logger.Info("push sent", "user_id", userID, "subscription", sub.ID, "label", sub.Label)
 		case errors.Is(err, errGone):
 			s.logger.Info("push subscription gone; removed", "user_id", userID, "subscription", sub.ID)
-			// Also when another device used up ctx.
-			err := s.store.DeletePushSubscriptionByEndpoint(context.WithoutCancel(ctx), sub.Endpoint)
-			if err != nil {
+			if err := s.forget(ctx, sub); err != nil {
 				errs = append(errs, err)
 			}
 		default:
@@ -176,4 +174,19 @@ func (s *Sender) Push(ctx context.Context, userID string, p Payload) (int, error
 		}
 	}
 	return sent, errors.Join(errs...)
+}
+
+// forgetTimeout bounds the removal of one subscription.
+const forgetTimeout = 2 * time.Second
+
+// forget removes a gone subscription, also when the sends used up ctx. If the
+// device registered again meanwhile, that registration stays.
+func (s *Sender) forget(ctx context.Context, sub *store.PushSubscription) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgetTimeout)
+	defer cancel()
+	err := s.store.DeletePushSubscription(ctx, sub.ID, sub.UserID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	return err
 }

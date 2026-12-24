@@ -381,10 +381,16 @@
     }
     const push = e.target.closest("[data-push-enable]");
     if (push) {
-      enablePush(push.dataset.pushEnable).catch((err) => {
-        const status = document.querySelector("[data-push-status]");
-        if (status) status.textContent = `Push not enabled: ${err.message}`;
-      });
+      // One attempt at a time: a second one could share the subscription that
+      // the first removes when it fails.
+      if (push.ariaBusy === "true") return;
+      push.ariaBusy = "true";
+      enablePush(push.dataset.pushEnable)
+        .catch((err) => {
+          const status = document.querySelector("[data-push-status]");
+          if (status) status.textContent = `Push not enabled: ${err.message}`;
+        })
+        .finally(() => (push.ariaBusy = "false"));
       return;
     }
     if (e.target.closest("[data-install]")) {

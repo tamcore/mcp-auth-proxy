@@ -135,3 +135,51 @@ func TestUIFailedDeviceRegistrationKeepsAWorkingDevice(t *testing.T) {
 		}
 	}
 }
+
+// TestUIRepeatedDeviceActivationRunsOnce presses Enable again while the first
+// registration waits for its answer, then retries after a failure.
+func TestUIRepeatedDeviceActivationRunsOnce(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	must(t, page.AddInitScript(playwright.Script{Content: playwright.String(
+		`const EXISTING = "kept";` + fakePush)}))
+	uiAcceptInvite(t, page, logs, "alice")
+	waiting := make(chan playwright.Route, 4)
+	must(t, page.Route("**/portal/push/subscribe", func(r playwright.Route) { waiting <- r }))
+	button := page.Locator("[data-push-enable]")
+	log := func() any {
+		t.Helper()
+		steps, err := page.Evaluate("() => JSON.stringify(window.pushLog)")
+		must(t, err)
+		return steps
+	}
+	for _, width := range []int{375, 1280} {
+		must(t, page.SetViewportSize(width, 800))
+		gotoPath(t, page, "/settings")
+		must(t, button.Click())
+		first := <-waiting
+		must(t, button.Click())
+		must(t, button.Focus())
+		must(t, page.Keyboard().Press("Enter"))
+		must(t, expect.Locator(button).ToHaveAttribute("aria-busy", "true"))
+		must(t, fulfill(first, 400, `{"error":"test push failed"}`))
+		must(t, expect.Locator(page.Locator("[data-push-status]")).ToContainText("gets no notifications"))
+		must(t, expect.Locator(button).ToHaveAttribute("aria-busy", "false"))
+		if got := log(); len(waiting) != 0 || got != `["subscribe","unsubscribe new"]` {
+			t.Fatalf("%dpx: %d more registrations were sent, steps %v", width, len(waiting), got)
+		}
+
+		must(t, button.Focus())
+		must(t, page.Keyboard().Press("Enter"))
+		retry := <-waiting
+		if got := log(); got != `["subscribe","unsubscribe new","subscribe"]` {
+			t.Fatalf("%dpx: steps of the retry: %v", width, got)
+		}
+		must(t, fulfill(retry, 200, `{"id":"ps_1"}`))
+		_, err := page.WaitForFunction("() => window.pushLog.length === 0", nil) // the page reloaded
+		must(t, err)
+		if len(waiting) != 0 {
+			t.Fatalf("%dpx: %d more registrations after the retry", width, len(waiting))
+		}
+	}
+}

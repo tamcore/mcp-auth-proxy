@@ -3,10 +3,14 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/mxschmitt/playwright-go"
 )
 
@@ -202,4 +206,38 @@ func TestUIToolsDialogFitsAndKeepsFocus(t *testing.T) {
 		must(t, expect.Locator(dialog).ToBeHidden())
 		must(t, expect.Locator(opener).ToBeFocused())
 	}
+}
+
+func TestUIToolsDialogShowsMetadataOnDemand(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "weather", Version: "dev"}, nil)
+	for _, tool := range []*mcp.Tool{
+		{Name: "forecast", Title: "Hourly <b>forecast</b>", Annotations: readOnly, InputSchema: json.RawMessage(
+			`{"type":"object","properties":{"station":{"type":"integer"}}}`)},
+		{Name: "plain", InputSchema: json.RawMessage(`{"type":"object"}`)},
+	} {
+		srv.AddTool(tool, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{}, nil
+		})
+	}
+	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{Stateless: true}))
+	t.Cleanup(ts.Close)
+	must(t, page.Locator("#up-name").Fill("weather"))
+	must(t, page.Locator("#up-url").Fill(ts.URL))
+	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Add server"}).Click())
+	must(t, page.Locator("[data-tools=weather]").Click())
+
+	rows := page.Locator("[data-tools-list] li")
+	must(t, expect.Locator(rows.First()).ToContainText("Hourly <b>forecast</b>")) // text, not markup
+	must(t, expect.Locator(rows.First()).ToContainText("The server says: read-only"))
+	schema := rows.First().Locator("pre")
+	must(t, expect.Locator(schema).ToBeHidden())
+	must(t, rows.First().Locator("summary").Click())
+	must(t, expect.Locator(schema).ToContainText("station"))
+	must(t, expect.Locator(rows.Last().Locator("details, strong")).ToHaveCount(0))
+	must(t, expect.Locator(rows.Last()).Not().ToContainText("The server says"))
 }

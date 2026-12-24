@@ -28,7 +28,31 @@
     const p = document.createElement("p");
     p.className = "muted mt-1";
     p.textContent = t.description;
-    li.append(code, p);
+    li.append(code);
+    if (t.title) {
+      const title = document.createElement("strong");
+      title.className = "text-sm";
+      title.textContent = ` ${t.title}`;
+      li.append(title);
+    }
+    li.append(p);
+    if (t.hints?.length) {
+      const hints = document.createElement("p");
+      hints.className = "muted mt-1 text-xs";
+      hints.textContent = `The server says: ${t.hints.join(", ")}`;
+      li.append(hints);
+    }
+    if (Object.keys(t.input?.properties || {}).length) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.className = "cursor-pointer text-sm text-teal-700 dark:text-teal-300";
+      summary.textContent = "Input";
+      const schema = document.createElement("pre");
+      schema.className = "mono whitespace-pre-wrap";
+      schema.textContent = JSON.stringify(t.input, null, 2);
+      details.append(summary, schema);
+      li.append(details);
+    }
     return li;
   };
 
@@ -65,7 +89,7 @@
       return;
     }
     const total = `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`;
-    const rows = tools.map((t) => [`${t.name} ${t.description}`.toLowerCase(), toolRow(t)]);
+    const rows = tools.map((t) => [`${t.name} ${t.title || ""} ${t.description}`.toLowerCase(), toolRow(t)]);
     const render = () => {
       const want = filter.value.trim().toLowerCase();
       const hits = rows.filter(([text]) => text.includes(want));

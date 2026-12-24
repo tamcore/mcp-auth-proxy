@@ -73,6 +73,22 @@ Instead of the code you can tap **Approve** in the notification; the button URL 
 
 Every user links their **own** upstream account in the portal; tokens are stored and refreshed per user and never shared. A key only reaches an OAuth upstream with its owner's token. Register `{base_url}/portal/upstream/callback` as redirect URI at the upstream's authorization server. The CLI `upstream link` (loopback redirect) links the slot used by keys without a user.
 
+## Tool definitions
+
+A client sees each upstream tool under its namespaced name with this part of the upstream's definition:
+
+| Field | Passed on |
+|---|---|
+| name | as `{upstream}__{tool}` |
+| title (or the title in the annotations) | with the upstream's name in front, e.g. `weather: Forecast` |
+| description, input schema, output schema | unchanged |
+| behavior hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) | unchanged |
+| `_meta`, icons | not passed on: icons would make the client load addresses that the upstream chooses |
+
+The hints are claims of the upstream. The proxy never uses them for access: a tool that calls itself read-only needs the one-time code like any other. The Tools dialog in the portal shows titles, hints and the input schema.
+
+Structured results pass through, but integers beyond ±2^53 in them lose precision, because the MCP library decodes them as floating point. The text content of the same result is not affected.
+
 ## Commands
 
 ```

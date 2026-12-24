@@ -129,13 +129,10 @@ func (p *Proxy) addUpstreamTools(ctx context.Context, srv *mcp.Server,
 	}
 	for _, t := range tools {
 		tool := t
-		srv.AddTool(&mcp.Tool{
-			Name:        name + NamespaceSep + tool.Name,
-			Description: tool.Description,
-			InputSchema: tool.InputSchema,
-		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return p.callProxied(ctx, key, name, tool.Name, req.Params.Arguments)
-		})
+		}
+		srv.AddTool(namespaced(name, &tool), call)
 	}
 	return tg, nil
 }

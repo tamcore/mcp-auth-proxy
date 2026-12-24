@@ -1,0 +1,137 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"io"
+	"testing"
+
+	"github.com/mxschmitt/playwright-go"
+)
+
+// clickNotification runs the service worker with a fake scope, presses a
+// button of an auth request, and returns what the worker did.
+const clickNotification = `async ({ source, action, status }) => {
+  const handlers = {}, seen = { posts: 0, closed: 0, shown: [], opened: [] };
+  const scope = {
+    addEventListener: (type, fn) => (handlers[type] = fn),
+    registration: { showNotification: async (title, o) => seen.shown.push([title, o.tag, !!o.actions]) },
+    clients: { openWindow: async (url) => seen.opened.push(url) },
+  };
+  const fetch = async (url, o) => {
+    seen.posts += o.method === "POST" && url === "/" + action + "/c1?sig=x" ? 1 : 100;
+    if (!status) throw new TypeError("Failed to fetch");
+    return { ok: status < 300, status };
+  };
+  new Function("self", "fetch", source)(scope, fetch);
+  const press = async (action, data) => {
+    let done;
+    const notification = { data, close: () => seen.closed++ };
+    handlers.notificationclick({ action, notification, waitUntil: (p) => (done = p) });
+    await done;
+  };
+  await press(action, { approve: "/approve/c1?sig=x", deny: "/deny/c1?sig=x" });
+  const result = JSON.stringify(seen);
+  await press("", undefined); // a tap on the result
+  return result + " " + JSON.stringify(seen.opened);
+}`
+
+func TestUINotificationButtonsReportTheResult(t *testing.T) {
+	e, _ := startMultiUserEnv(t)
+	resp, err := e.client.Get(e.base + "/sw.js")
+	must(t, err)
+	source, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	must(t, err)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{BypassCSP: playwright.Bool(true)})
+	gotoPath(t, page, "/login")
+	const approve, deny = "approve", "deny"
+	for _, tc := range []struct {
+		action string
+		status int // 0: offline
+		title  string
+	}{
+		{approve, 200, "Approved"},
+		{deny, 200, "Denied"},
+		{approve, 404, "Request no longer open"},
+		{deny, 410, "Request no longer open"},
+		{approve, 500, "Approve failed"},
+		{deny, 403, "Deny failed"},
+		{approve, 0, "Approve: no answer"},
+	} {
+		got, err := page.Evaluate(clickNotification,
+			map[string]any{"source": string(source), "action": tc.action, "status": tc.status})
+		must(t, err)
+		want := `{"posts":1,"closed":1,"shown":[["` + tc.title + `","/` + tc.action +
+			`/c1?sig=x",false]],"opened":[]} ["/"]`
+		if got != want {
+			t.Errorf("%s, status %d: got %v, want %s", tc.action, tc.status, got, want)
+		}
+	}
+}
+
+// fakePush replaces the browser's push API. window.pushLog records each step.
+const fakePush = `(() => {
+  const log = (window.pushLog = []);
+  const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
+  const make = (name, key) => ({
+    options: { applicationServerKey: key },
+    unsubscribe: async () => { log.push("unsubscribe " + name); current = null; return true; },
+    toJSON: () => ({ endpoint: "https://push.example/" + name, keys: { p256dh: "x", auth: "y" } }),
+  });
+  let current = null;
+  const pushManager = {
+    getSubscription: async () => {
+      const key = document.querySelector("[data-push-enable]").dataset.pushEnable;
+      if (EXISTING === "current") current = make("old", bytes(key));
+      if (EXISTING === "outdated") current = make("old", new Uint8Array(65).buffer);
+      return current;
+    },
+    subscribe: async (o) => { log.push("subscribe"); return (current = make("new", o.applicationServerKey)); },
+  };
+  const reg = { pushManager };
+  const serviceWorker = { register: async () => reg, ready: Promise.resolve(reg) };
+  Object.defineProperty(navigator, "serviceWorker", { value: serviceWorker });
+  window.PushManager = function () {};
+  window.Notification = { requestPermission: async () => "granted" };
+})()`
+
+func TestUIFailedDeviceRegistrationKeepsAWorkingDevice(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	setup := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, setup, logs, "alice")
+	cookies, err := setup.Context().Cookies()
+	must(t, err)
+	const off = "gets no notifications"
+	for existing, tc := range map[string]struct{ steps, endpoint, status string }{
+		"current":  {`[]`, "https://push.example/old", "it stays enabled"},
+		"outdated": {`["unsubscribe old","subscribe","unsubscribe new"]`, "https://push.example/new", off},
+		"none":     {`["subscribe","unsubscribe new"]`, "https://push.example/new", off},
+	} {
+		page := newPage(t, e, playwright.BrowserNewContextOptions{})
+		for _, c := range cookies {
+			must(t, page.Context().AddCookies([]playwright.OptionalCookie{c.ToOptionalCookie()}))
+		}
+		must(t, page.AddInitScript(playwright.Script{Content: playwright.String(
+			`const EXISTING = "` + existing + `";` + fakePush)}))
+		sent := make(chan string, 2)
+		must(t, page.Route("**/portal/push/subscribe", func(r playwright.Route) {
+			var body struct{ Endpoint string }
+			_ = r.Request().PostDataJSON(&body)
+			sent <- body.Endpoint
+			_ = r.Fulfill(playwright.RouteFulfillOptions{Status: playwright.Int(400),
+				ContentType: playwright.String("application/json"), Body: `{"error":"test push failed"}`})
+		}))
+		gotoPath(t, page, "/settings")
+		must(t, page.Locator("[data-push-enable]").Click())
+		must(t, expect.Locator(page.Locator("[data-push-status]")).ToContainText(tc.status))
+		steps, err := page.Evaluate("() => JSON.stringify(window.pushLog)")
+		must(t, err)
+		if steps != tc.steps {
+			t.Errorf("%s: steps %v, want %s", existing, steps, tc.steps)
+		}
+		if got := <-sent; got != tc.endpoint || len(sent) != 0 {
+			t.Errorf("%s: registered %q, want %q once", existing, got, tc.endpoint)
+		}
+	}
+}

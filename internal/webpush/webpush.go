@@ -11,8 +11,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	wp "github.com/SherClockHolmes/webpush-go"
@@ -110,6 +112,9 @@ func (s *Sender) Send(ctx context.Context, sub *store.PushSubscription, p Payloa
 		VAPIDPublicKey: s.keys.Public, VAPIDPrivateKey: s.keys.Private,
 	})
 	if err != nil {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err // the endpoint URL is a credential of the device
+		}
 		return fmt.Errorf("webpush: send: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -123,24 +128,47 @@ func (s *Sender) Send(ctx context.Context, sub *store.PushSubscription, p Payloa
 	return nil
 }
 
-// Push sends to every subscription of the user and returns how many were
-// delivered. Subscriptions the push service reports gone are deleted.
+// maxParallelSends bounds how many devices of a user are contacted at once.
+const maxParallelSends = 8
+
+// deliver runs send for each index, at most maxParallelSends at once, and
+// returns the results in order.
+func deliver(count int, send func(i int) error) []error {
+	results := make([]error, count)
+	slots := make(chan struct{}, maxParallelSends)
+	var wg sync.WaitGroup
+	for i := range count {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			results[i] = send(i)
+		})
+	}
+	wg.Wait()
+	return results
+}
+
+// Push sends to the user's subscriptions in parallel, so a slow push service
+// does not hold up the other devices, and returns how many were delivered. ctx
+// bounds all of it. Subscriptions the push service reports gone are deleted.
 func (s *Sender) Push(ctx context.Context, userID string, p Payload) (int, error) {
 	subs, err := s.store.ListPushSubscriptions(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
+	results := deliver(len(subs), func(i int) error { return s.Send(ctx, subs[i], p) })
 	sent := 0
 	var errs []error
-	for _, sub := range subs {
-		err := s.Send(ctx, sub, p)
-		switch {
+	for i, sub := range subs {
+		switch err := results[i]; {
 		case err == nil:
 			sent++
 			s.logger.Info("push sent", "user_id", userID, "subscription", sub.ID, "label", sub.Label)
 		case errors.Is(err, errGone):
 			s.logger.Info("push subscription gone; removed", "user_id", userID, "subscription", sub.ID)
-			if err := s.store.DeletePushSubscriptionByEndpoint(ctx, sub.Endpoint); err != nil {
+			// Also when another device used up ctx.
+			err := s.store.DeletePushSubscriptionByEndpoint(context.WithoutCancel(ctx), sub.Endpoint)
+			if err != nil {
 				errs = append(errs, err)
 			}
 		default:

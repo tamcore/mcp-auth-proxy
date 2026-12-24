@@ -37,7 +37,12 @@ type UserNotifier struct {
 	devices   DevicePusher
 	approveFn func(id string) string
 	denyFn    func(id string) string
+	timeout   time.Duration
 }
+
+// notifyTimeout bounds all channels of one notification together; the blocked
+// tool call waits for it.
+const notifyTimeout = 10 * time.Second
 
 // WithDevices also pushes every challenge to the owner's subscribed devices.
 func (n *UserNotifier) WithDevices(d DevicePusher) *UserNotifier {
@@ -52,11 +57,14 @@ func NewUserNotifier(st *store.Store, client *http.Client, logger *slog.Logger,
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &UserNotifier{store: st, client: client, logger: logger, approveFn: approveFn, denyFn: denyFn}
+	return &UserNotifier{store: st, client: client, logger: logger, approveFn: approveFn, denyFn: denyFn,
+		timeout: notifyTimeout}
 }
 
-// Notify sends the challenge push. The plaintext code rides only in this
-// message and in memory.
+// Notify sends the challenge push to the owner's devices and ntfy target at the
+// same time, so that neither waits for the other. It fails only if no channel
+// took the message. The plaintext code rides only in this message and in
+// memory.
 func (n *UserNotifier) Notify(ctx context.Context, ch *store.Challenge, keyLabel string) error {
 	m := challengeMessage(ch, keyLabel, n.approveFn, n.denyFn)
 	key, err := n.store.KeyByID(ctx, ch.KeyID)
@@ -66,16 +74,28 @@ func (n *UserNotifier) Notify(ctx context.Context, ch *store.Challenge, keyLabel
 	if key.UserID == nil {
 		return NewLogPublisher(n.logger).Publish(ctx, m)
 	}
-	reached := n.pushDevices(ctx, *key.UserID, ch.ID, m)
-	target, err := n.store.GetUserNotify(ctx, *key.UserID)
-	if errors.Is(err, store.ErrNotFound) {
-		if reached > 0 {
-			return nil
-		}
+	ctx, cancel := context.WithTimeout(ctx, n.timeout)
+	defer cancel()
+	devices := make(chan int, 1)
+	go func() { devices <- n.pushDevices(ctx, *key.UserID, ch.ID, m) }()
+	err = n.publish(ctx, *key.UserID, m)
+	if reached := <-devices; reached > 0 {
+		return nil // a failed publish was logged; the owner has the code
+	}
+	if errors.Is(err, ErrNoTarget) {
 		n.logger.Info("no push target configured; code only in the portal", "user_id", *key.UserID, "key", key.ID)
+	}
+	return err
+}
+
+// publish sends m to the user's ntfy target, or returns ErrNoTarget.
+func (n *UserNotifier) publish(ctx context.Context, userID string, m Message) error {
+	target, err := n.store.GetUserNotify(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
 		return ErrNoTarget
 	}
 	if err != nil {
+		n.logger.Error("load push target", "user_id", userID, "error", err)
 		return err
 	}
 	m.Topic = target.Topic

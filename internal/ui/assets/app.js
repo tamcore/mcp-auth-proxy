@@ -138,7 +138,8 @@
     return os ? `${browser} on ${os}` : browser;
   };
 
-  // A fresh subscription each time, so a rotated server key never lingers.
+  // A subscription for the current server key is kept and registered again; one
+  // for an older key cannot receive anything and is replaced.
   const enablePush = async (key) => {
     const status = document.querySelector("[data-push-status]");
     const say = (msg) => {
@@ -156,10 +157,17 @@
     await navigator.serviceWorker.register("/sw.js");
     const reg = await navigator.serviceWorker.ready;
     const old = await reg.pushManager.getSubscription();
-    if (old) await old.unsubscribe();
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64.dec(key) });
+    const usable = old?.options.applicationServerKey && b64.enc(old.options.applicationServerKey) === key;
+    if (old && !usable) await old.unsubscribe();
+    const sub = usable ? old : await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64.dec(key) });
     const { endpoint, keys } = sub.toJSON();
-    await postJSON("/portal/push/subscribe", JSON.stringify({ endpoint, keys, label: deviceName() }));
+    try {
+      await postJSON("/portal/push/subscribe", JSON.stringify({ endpoint, keys, label: deviceName() }));
+    } catch (err) {
+      if (usable) throw new Error(`${err.message}. If this device was already in the list, it stays enabled.`);
+      await sub.unsubscribe();
+      throw new Error(`${err.message}. This device gets no notifications. Try again.`);
+    }
     location.reload();
   };
 

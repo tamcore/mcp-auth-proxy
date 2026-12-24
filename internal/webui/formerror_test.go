@@ -88,9 +88,12 @@ func wantUnchanged(t *testing.T, st *store.Store) {
 	}
 }
 
-// invalidControl returns the input that the page marks as invalid. Buttons with
-// autofocus, for example in a confirmation, do not count.
-var invalidControl = regexp.MustCompile(`<input [^>]*aria-invalid="true" aria-describedby="form-error" autofocus>`)
+// invalidControls returns the inputs that the page marks as invalid. Buttons
+// with autofocus, for example in a confirmation, do not count.
+func invalidControls(body string) []string {
+	return regexp.MustCompile(`<input [^>]*aria-invalid="true" aria-describedby="form-error" autofocus>`).
+		FindAllString(body, -1)
+}
 
 func TestRefusedFormsKeepTheirInputAndChangeNothing(t *testing.T) {
 	st, ts, cookie := refusedForms(t)
@@ -105,12 +108,12 @@ func TestRefusedFormsKeepTheirInputAndChangeNothing(t *testing.T) {
 			`name="trusted" value="laptop"`, `value="10.0.0.0/8"`},
 		"one-off": {"/portal/key/authorize", url.Values{"one_off": {"1"}, fieldFor: {"30s"}},
 			`name="for" value="30s"`, ""},
-		"server": {"/portal/upstream", url.Values{nameField: {takenName}, urlField: {"https://mcp.example/2"}},
-			`name="name" value="taken"`, `value="https://mcp.example/2"`},
+		"server": {"/portal/upstream", url.Values{nameField: {takenName}, urlField: {"https://mcp.example/api/mcp"}},
+			`name="name" value="taken"`, `value="https://mcp.example/api/mcp"`},
 	} {
 		tc.form.Set("id", formKey)
 		code, body := postForm(t, ts, cookie, tc.path, tc.form)
-		controls := invalidControl.FindAllString(body, -1)
+		controls := invalidControls(body)
 		if code != http.StatusBadRequest || len(controls) != 1 || !strings.Contains(controls[0], tc.control) {
 			t.Errorf("%s: status %d, invalid inputs %q, want one with %s", name, code, controls, tc.control)
 		}
@@ -126,19 +129,21 @@ func TestRefusedFormsKeepTheirInputAndChangeNothing(t *testing.T) {
 }
 
 func TestRefusedServerRepeatsNoSecret(t *testing.T) {
-	const plain, theURL = "https://mcp.example/team/mcp", "the URL"
+	const plain, theURL = "https://mcp.example/mcp", "the URL"
 	st, ts, cookie := refusedForms(t)
 	for name, tc := range map[string]struct {
 		field, value, omitted string
 	}{
-		"user in the URL":     {urlField, "https://SENTINEL@mcp.example/mcp", theURL},
-		"password in the URL": {urlField, "https://u:SENTINEL@mcp.example/mcp", theURL},
-		"query":               {urlField, plain + "?token=SENTINEL", theURL},
-		"fragment":            {urlField, plain + "#SENTINEL", theURL},
-		"token in the path":   {urlField, "https://mcp.example/mcp/SENTINEL0123456789abcdef0123", theURL},
-		"not a URL":           {urlField, "SENTINEL", theURL},
-		"command argument":    {commandField, "server --token SENTINEL", "the command"},
-		"bearer token":        {bearerField, "SENTINEL", "the bearer token"},
+		"user in the URL":         {urlField, "https://SENTINEL@mcp.example/mcp", theURL},
+		"password in the URL":     {urlField, "https://u:SENTINEL@mcp.example/mcp", theURL},
+		"query":                   {urlField, plain + "?token=SENTINEL", theURL},
+		"fragment":                {urlField, plain + "#SENTINEL", theURL},
+		"token in the path":       {urlField, "https://mcp.example/mcp/SENTINEL0123456789abcdef0123", theURL},
+		"short token in the path": {urlField, "https://mcp.example/token/SENTINEL", theURL},
+		"token as the path":       {urlField, "https://mcp.example/SENTINEL", theURL},
+		"not a URL":               {urlField, "SENTINEL", theURL},
+		"command argument":        {commandField, "server --token SENTINEL", "the command"},
+		"bearer token":            {bearerField, "SENTINEL", "the bearer token"},
 	} {
 		form := url.Values{nameField: {takenName}, tc.field: {tc.value}}
 		if tc.field == bearerField {
@@ -148,7 +153,7 @@ func TestRefusedServerRepeatsNoSecret(t *testing.T) {
 		if code != http.StatusBadRequest || strings.Contains(body, "SENTINEL") {
 			t.Errorf("%s: status %d, or the page repeats the secret", name, code)
 		}
-		controls := invalidControl.FindAllString(body, -1)
+		controls := invalidControls(body)
 		if len(controls) != 1 || !strings.Contains(controls[0], `name="name" value="taken"`) {
 			t.Errorf("%s: the name is not kept with the focus", name)
 		}

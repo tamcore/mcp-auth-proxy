@@ -87,10 +87,6 @@ func (ui *WebUI) handleAddUpstream(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-// maxPlainSegment is the longest part of a URL path that does not look like a
-// token.
-const maxPlainSegment = 24
-
 // repeatableServer returns the input that a refused form may show again, and
 // the names of the fields that it leaves out because they can have a secret.
 func repeatableServer(f url.Values) (values url.Values, omitted []string) {
@@ -111,13 +107,18 @@ func repeatableServer(f url.Values) (values url.Values, omitted []string) {
 	return values, omitted
 }
 
+// isPlainURL reports whether an address has nothing but a host and a usual MCP
+// path. Some servers put the token in the path, and it can look like a word.
 func isPlainURL(address string) bool {
 	u, err := url.Parse(address)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return false
 	}
-	isLong := func(segment string) bool { return len(segment) > maxPlainSegment }
-	return !slices.ContainsFunc(strings.Split(u.EscapedPath(), "/"), isLong)
+	switch strings.TrimSuffix(u.EscapedPath(), "/") {
+	case "", "/mcp", "/sse", "/api/mcp", "/v1/mcp":
+		return true
+	}
+	return false
 }
 
 // checkOwnServer refuses a name that the user already has and an address that

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -21,5 +22,18 @@ func TestFormStateBelongsToOneForm(t *testing.T) {
 	}
 	if f.Err(field, "key_a", "label") != "" {
 		t.Error("the error appears at another field")
+	}
+}
+
+func TestDeleteNoteNamesTheRealEffect(t *testing.T) {
+	for want, s := range map[string]Server{
+		"nothing changes for your keys":      {Unusable: true},
+		"No key uses it.":                    {},
+		"Keys that use it: tablet #1.":       {UsedBy: "tablet #1"},
+		"They then use the global server of": {UsedBy: "tablet #1", Replaces: "global"},
+	} {
+		if got := deleteNote(s); !strings.Contains(got, want) {
+			t.Errorf("%+v: %q does not say %q", s, got, want)
+		}
 	}
 }

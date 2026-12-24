@@ -224,7 +224,7 @@
       {{end}}
       {{end}}
       {{if .ID}}
-      {{template "confirm" (list (printf "delete-%s" .ID) "/portal/upstream/delete" "id" .ID "Delete" (printf "Delete your server %s?" .Name) (printf "Its address and token are deleted. You cannot undo this. %s%s" (usedBy .UsedBy) (fallbackNote .)))}}
+      {{template "confirm" (list (printf "delete-%s" .ID) "/portal/upstream/delete" "id" .ID "Delete" (printf "Delete your server %s?" .Name) (deleteNote .))}}
       <p class="muted w-full text-xs" data-testid="server-note">{{if .Unusable}}Not used: only admins may run commands.{{else if .Replaces}}Takes precedence over the {{.Replaces}} server of the same name. If you delete yours, your keys use the {{.Replaces}} one.{{else}}If you delete it, it becomes unavailable for the keys that have it.{{end}}</p>
       {{end}}
     </li>

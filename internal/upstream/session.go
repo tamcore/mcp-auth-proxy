@@ -1,6 +1,7 @@
 package upstream
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -107,16 +108,55 @@ func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, [
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, err)
 	}
-	res, err := sess.ListTools(ctx, nil)
+	tools, err := listTools(ctx, sess, cmp.Or(u.toolListBudget, maxToolListBytes))
 	if err != nil {
 		_ = sess.Close()
 		return nil, nil, nil, fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, err)
 	}
-	tools := make([]mcp.Tool, 0, len(res.Tools))
-	for _, t := range res.Tools {
-		tools = append(tools, *t)
-	}
 	return client, sess, tools, nil
+}
+
+const (
+	// maxToolPages stops an upstream that never ends its tool list.
+	maxToolPages = 1000
+	// maxToolListBytes caps what one discovery keeps: the JSON size of the
+	// tools and the cursors, over all pages.
+	maxToolListBytes = maxResponseBytes
+)
+
+// listTools reads every page of the tool list; any failure drops all of it,
+// so an incomplete list is never used. The SDK iterator follows a repeated
+// cursor forever, hence the loop here.
+func listTools(ctx context.Context, sess *mcp.ClientSession, budget int) ([]mcp.Tool, error) {
+	tools := []mcp.Tool{}
+	params := &mcp.ListToolsParams{}
+	seen := map[string]bool{}
+	size := 0
+	for range maxToolPages {
+		res, err := sess.ListTools(ctx, params)
+		if err != nil {
+			return nil, err
+		}
+		page, err := json.Marshal(res.Tools)
+		if err != nil {
+			return nil, err
+		}
+		if size += len(page) + len(res.NextCursor); size > budget {
+			return nil, fmt.Errorf("list is larger than %d bytes", budget)
+		}
+		for _, t := range res.Tools {
+			tools = append(tools, *t)
+		}
+		if res.NextCursor == "" {
+			return tools, nil
+		}
+		if seen[res.NextCursor] {
+			return nil, errors.New("upstream repeated a page cursor")
+		}
+		seen[res.NextCursor] = true
+		params = &mcp.ListToolsParams{Cursor: res.NextCursor}
+	}
+	return nil, fmt.Errorf("list has more than %d pages", maxToolPages)
 }
 
 // Close ends the upstream session (and a stdio child process), if any. A

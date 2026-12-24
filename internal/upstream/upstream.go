@@ -42,6 +42,8 @@ type Upstream struct {
 	gen uint64
 	// pingTimeout overrides the package default when set (tests).
 	pingTimeout time.Duration
+	// toolListBudget overrides maxToolListBytes when set (tests).
+	toolListBudget int
 	// dialing admits one connect at a time; waiters give up with their
 	// context or when done closes (Close), which also cancels the dial.
 	dialing    chan struct{}

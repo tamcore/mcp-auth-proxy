@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/ntfy"
 	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
@@ -199,7 +200,8 @@ func (ui *WebUI) deliveryOf(id string) string {
 }
 
 // notifyAndPending fills the push target status and the pending requests.
-func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, d *view.PortalData) {
+func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, servers []config.UpstreamConfig,
+	d *view.PortalData) {
 	d.NoChannel = !ui.hasChannel(r.Context(), user)
 	d.PendingRev = ui.pendingRev(nil)
 	if ui.approvals == nil {
@@ -221,8 +223,10 @@ func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, d *view.Por
 	rev := ui.pendingRev(ids)
 	for _, p := range pending {
 		code, _ := ui.approvals.PendingCode(p.ID)
+		_, canAllow := targetOf(servers, p.Provider, p.ToolName)
 		d.Pending = append(d.Pending, view.Pending{
-			ID: p.ID, Key: p.KeyLabel, KeyRef: keys[p.KeyID].Ref, SessionTTL: keys[p.KeyID].SessionTTL,
+			ID: p.ID, Key: p.KeyLabel, KeyRef: keys[p.KeyID].Ref, KeyKind: keys[p.KeyID].Kind,
+			SessionTTL: keys[p.KeyID].SessionTTL, CanAllow: canAllow,
 			Tool: p.ToolName, Expires: p.ExpiresAt, Code: code, Delivery: ui.deliveryOf(p.ID),
 			ApproveURL: ui.approvals.ApproveURL(p.ID), DenyURL: ui.approvals.DenyURL(p.ID),
 		})

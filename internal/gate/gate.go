@@ -128,9 +128,10 @@ func (g *Gate) Check(ctx context.Context, keyID string) bool {
 // Block gates a tool call: it creates (or reuses, respecting the re-notify
 // floor) a challenge, pushes the notification, and returns the LLM-readable
 // contract message. It returns ErrAuthorized if the key was authorized after
-// the caller checked; the call can then proceed.
-func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (string, error) {
-	ch, isNew, err := g.openRequest(ctx, key, toolName, g.now())
+// the caller checked; the call can then proceed. provider is the exact server of
+// the tool, empty if unknown; the challenge keeps it.
+func (g *Gate) Block(ctx context.Context, key *store.Key, toolName, provider string) (string, error) {
+	ch, isNew, err := g.openRequest(ctx, key, toolName, provider, g.now())
 	if errors.Is(err, store.ErrSessionLive) {
 		return "", ErrAuthorized
 	}
@@ -159,7 +160,7 @@ func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (stri
 // openRequest returns the key's open challenge if it is younger than the
 // re-notify floor, or a new one.
 func (g *Gate) openRequest(ctx context.Context, key *store.Key,
-	toolName string, now time.Time) (ch *store.Challenge, isNew bool, err error) {
+	toolName, provider string, now time.Time) (ch *store.Challenge, isNew bool, err error) {
 	otp, err := g.genOTP()
 	if err != nil {
 		return nil, false, err
@@ -169,6 +170,7 @@ func (g *Gate) openRequest(ctx context.Context, key *store.Key,
 		KeyID:      key.ID,
 		OTPHash:    store.HashSecret(otp),
 		ToolName:   toolName,
+		Provider:   provider,
 		Status:     store.ChallengePending,
 		Attempts:   0,
 		CreatedAt:  now,

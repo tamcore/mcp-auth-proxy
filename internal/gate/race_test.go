@@ -15,7 +15,7 @@ const parallel = 40
 func TestConcurrentWrongGuessesAreCheckedAtMostMaxAttemptsTimes(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	wrong := "00000"
@@ -47,7 +47,7 @@ func TestConcurrentWrongGuessesAreCheckedAtMostMaxAttemptsTimes(t *testing.T) {
 func TestConcurrentApproveAndDenyResolveOnce(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	id := e.ntf.last().ID

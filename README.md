@@ -5,11 +5,12 @@ A personal [Model Context Protocol](https://modelcontextprotocol.io) auth proxy.
 - **One endpoint, many upstreams**: Streamable HTTP or stdio MCP servers, exposed to clients as `{upstream}__{tool}`.
 - **Per-client keys**: revoke one client without touching the others; see when each key was last used.
 - **A human in the loop**: a blocked call tells the client to ask you for the code. You type it, or tap **Approve** in the push or the web portal. The session then allows calls for a configurable TTL (default 8h).
+- **A whitelist for unattended jobs**: let selected clients, or all of yours, call selected tools without a code until you remove the rule. **Always allow** on an open request adds such a rule for one client and one tool.
 - **Multi-user web portal**: invite links instead of shared passwords, passkeys, per-user push targets, per-user upstream OAuth accounts, and an audit log of proxied tool calls.
 
 ## Identity is never authorization
 
-Clients authenticate with a static `mak_…` key or an OAuth `map_…` token, and upstreams can use OAuth too. That only proves *who* is calling: the right to list tools and ask for authorization. **Every proxied tool call still requires the one-time code.** There is no path from "authenticated" to "authorized".
+Clients authenticate with a static `mak_…` key or an OAuth `map_…` token, and upstreams can use OAuth too. That only proves *who* is calling: the right to list tools and ask for authorization. **Every proxied tool call still requires the one-time code.** There is no path from "authenticated" to "authorized", except the two that you set yourself in the portal: networks from which a key needs no code, and whitelist rules for exact tools of exact servers.
 
 ## Quick start
 

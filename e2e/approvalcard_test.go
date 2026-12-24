@@ -92,7 +92,7 @@ func assertDecisionFocusOrder(t *testing.T, page playwright.Page, cards playwrig
 	t.Helper()
 	buttons := cards.GetByRole("button")
 	must(t, buttons.First().Focus())
-	for i, want := range []string{"Approve for 1m30s", "Deny", "Approve for 1m30s", "Deny"} {
+	for i, want := range []string{"Approve for 1m30s", "Deny", alwaysAllow, "Approve for 1m30s", "Deny", alwaysAllow} {
 		must(t, expect.Locator(buttons.Nth(i)).ToHaveText(want))
 		must(t, expect.Locator(buttons.Nth(i)).ToBeFocused())
 		must(t, page.Keyboard().Press("Tab"))

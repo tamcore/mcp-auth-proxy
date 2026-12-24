@@ -16,6 +16,7 @@
     {{end}}
     <p class="muted">{{.Message}}</p>
     {{with .Confirm}}<form method="post" class="mt-5" data-once><button class="btn w-full">{{.}}</button></form>{{end}}
+    {{if .Link}}<p class="mt-5"><a href="{{.Link}}" class="btn-ghost no-underline">{{.LinkText}}</a></p>{{end}}
     {{with .Back}}<p class="mt-5"><a href="{{.}}">Back to portal</a></p>{{end}}
   </div>
 </div>

@@ -25,7 +25,7 @@ import (
 )
 
 // NamespaceSep separates upstream and tool names in proxied tool names.
-const NamespaceSep = "__"
+const NamespaceSep = store.NamespaceSep
 
 // AuthToolName is the ungated authorization tool.
 const AuthToolName = "auth"
@@ -129,11 +129,12 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 	upstreamName, toolName string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	fullName := upstreamName + NamespaceSep + toolName
 	who := metrics.WhoOf(ctx, p.store, key)
-	if blocked := p.gateBlocked(ctx, key, who, upstreamName, toolName); blocked != nil {
+	pinned, blocked := p.gateBlocked(ctx, key, who, upstreamName, toolName)
+	if blocked != nil {
 		return blocked, nil
 	}
 	start := time.Now()
-	res, err := p.callUpstream(ctx, key, upstreamName, toolName, args)
+	res, err := p.callUpstream(ctx, key, upstreamName, toolName, pinned, args)
 	took := time.Since(start)
 	// The records are written also when the client gave up on the call, but
 	// never hold up its result for longer than recordTimeout.

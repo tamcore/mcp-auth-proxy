@@ -22,7 +22,7 @@
     <li class="grid gap-3 py-4 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" data-pending-id="{{.ID}}">
       <div class="min-w-0 space-y-1">
         <p class="wrap-anywhere"><strong data-testid="pending-key">{{.Key}}</strong></p>
-        <p class="muted wrap-anywhere font-mono text-xs" data-testid="pending-key-ref">#{{.KeyRef}}</p>
+        <p class="muted wrap-anywhere font-mono text-xs" data-testid="pending-key-ref">#{{.KeyRef}} · {{.KeyKind}}</p>
         <p><span class="badge-accent wrap-anywhere rounded-lg" data-testid="pending-tool">{{.Tool}}</span></p>
         <p class="muted text-xs" data-testid="pending-expiry">expires {{when .Expires}}</p>
         {{with .Delivery}}<p class="muted text-xs" data-testid="pending-delivery">{{.}}</p>{{end}}
@@ -32,6 +32,12 @@
         <form method="post" action="{{.ApproveURL}}" data-once><button class="btn">Approve for {{.SessionTTL}}</button></form>
         <form method="post" action="{{.DenyURL}}" data-once><button class="btn-danger">Deny</button></form>
       </div>
+      {{if .CanAllow}}
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 md:col-span-2 dark:border-slate-700" data-testid="always-allow">
+        <p class="muted min-w-0 flex-1 basis-72 wrap-anywhere"><strong>Always allow</strong> saves a rule for this key and <span class="font-mono text-xs">{{.Tool}}</span> only, with any arguments, until you remove it on the Whitelist page. Models that share the key share the rule. No session starts.</p>
+        <form method="post" action="/portal/pending/{{.ID}}/allow" data-once><button class="btn-ghost border-teal-600 text-teal-800 dark:border-teal-400/60 dark:text-teal-200">Always allow</button></form>
+      </div>
+      {{end}}
     </li>
     {{end}}
   </ul>
@@ -75,6 +81,7 @@
         <div><dt class="font-medium">Key or sign-in</dt><dd>Says who the client is. It can list tools and ask for a code, but not call tools.</dd></div>
         <div><dt class="font-medium">Session</dt><dd>Starts when you approve a request or give the client the code. Until it ends, the calls of this key need no code.</dd></div>
         <div><dt class="font-medium">Pre-authorized network</dt><dd>You set it on a key. Calls of this key from there never need a code.</dd></div>
+        <div><dt class="font-medium">Whitelist rule</dt><dd>You set it on the <a href="/portal/whitelist">Whitelist</a> page or with Always allow. The selected clients can call the selected tools without a code, until you remove the rule.</dd></div>
       </dl>
     </details>
     <ul class="divide-y divide-slate-200 dark:divide-slate-700">
@@ -89,7 +96,7 @@
             <code class="muted font-mono text-xs" data-testid="key-ref">#{{.Ref}} · {{.Kind}}</code>
             {{range .Upstreams}}<span class="badge wrap-anywhere rounded-lg">{{.Name}}{{if .Missing}} (unavailable){{end}}</span>{{end}}
           </div>
-          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}}{{if .Revoked}} · last success {{when .LastSuccess}}{{else}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}{{if .TrustedNetworks}}calls from outside its pre-authorized networks need a code{{else}}the next call needs a code{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
+          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}}{{if .Revoked}} · last success {{when .LastSuccess}}{{else}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}{{if .TrustedNetworks}}calls from outside its pre-authorized networks need a code{{else}}the next call needs a code{{end}}{{if .Whitelisted}}, except for tools on the <a href="/portal/whitelist">whitelist</a>{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
           {{if not .Revoked}}{{with .CodeWaitUntil}}<p class="alert-error mt-2" data-testid="key-wait">Too many wrong one-time codes. No code is accepted and no notification is sent until {{when .}}. If this is your client, you can authorize the key under Manage.</p>{{end}}{{end}}
           {{if or .AllowedNetworks .TrustedNetworks}}<p class="muted mt-1 text-xs wrap-anywhere" data-testid="key-networks">{{with .AllowedNetworks}}only from {{.}}{{end}}{{if and .AllowedNetworks .TrustedNetworks}} · {{end}}{{with .TrustedNetworks}}pre-authorized from {{.}}{{end}}</p>{{end}}
         </div>

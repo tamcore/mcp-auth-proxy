@@ -37,6 +37,12 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 	if g.user != nil {
 		account = g.user.Username
 	}
+	allowed, err := s.allowedByRules(r, g)
+	if err != nil {
+		s.logger.Error("consent: load whitelist", "error", err)
+		s.writeError(w, http.StatusInternalServerError, "server_error", "could not load your whitelist")
+		return
+	}
 	s.pages.Render(w, status, "consent", ui.Page{Title: "Authorize identity", Data: ui.ConsentData{
 		Client:        name,
 		ClientID:      p.clientID,
@@ -45,11 +51,30 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 		State:         p.state,
 		Account:       account,
 		Servers:       g.servers,
+		Allowed:       allowed,
 		SessionTTL:    ui.FormatDuration(s.cfg.SessionTTL),
 		Grantee:       g.ref(),
 		Changed:       changed,
 		Label:         r.PostForm.Get("label"),
 	}})
+}
+
+// allowedByRules names the tools that rules for all clients of the account let
+// the new key call without a code.
+func (s *Server) allowedByRules(r *http.Request, g *grantee) ([]string, error) {
+	if g.user == nil {
+		return nil, nil
+	}
+	rules, err := s.store.ListToolRules(r.Context(), g.user.ID)
+	var out []string
+	for _, rule := range rules {
+		for _, t := range rule.Tools {
+			if rule.AllKeys && slices.Contains(g.servers, t.Server) && !slices.Contains(out, t.FullName()) {
+				out = append(out, t.FullName())
+			}
+		}
+	}
+	return out, err
 }
 
 // grantee is who gets the new key and for which servers. user is nil only if

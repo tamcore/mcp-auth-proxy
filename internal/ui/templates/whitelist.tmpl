@@ -1,0 +1,105 @@
+{{define "content"}}{{with .Data}}
+<div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+  <h1 class="text-xl font-semibold text-slate-900 dark:text-white">Tool whitelist</h1>
+  <a href="/portal/whitelist?add=1" class="btn ml-auto no-underline sm:row-span-2">+ Add rule</a>
+  <p class="muted w-full">Matching calls skip the one-time code until you remove the rule.</p>
+</div>
+<section class="card p-0! sm:p-0!" aria-labelledby="rules">
+  <h2 id="rules" class="sr-only">Your rules</h2>
+  {{if .Rules}}
+  <div class="hidden grid-cols-[0.9fr_1.2fr_1.7fr_10.5rem] gap-4 rounded-t-2xl bg-slate-50 px-5 py-3 text-xs font-medium tracking-wide text-slate-600 uppercase md:grid dark:bg-slate-900/60 dark:text-slate-300" aria-hidden="true">
+    <span>Rule</span><span>AI clients</span><span>Tools</span><span class="text-right">Actions</span>
+  </div>
+  <ul class="divide-y divide-slate-200 md:border-t md:border-slate-200 dark:divide-slate-700 dark:md:border-slate-700">
+    {{range .Rules}}
+    <li id="{{.ID}}" class="grid scroll-mt-4 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 p-5 last:rounded-b-2xl target:bg-teal-50 md:grid-cols-[0.9fr_1.2fr_1.7fr_10.5rem] dark:target:bg-teal-400/10" data-testid="rule">
+      <h3 class="min-w-0 font-semibold wrap-anywhere" data-testid="rule-name">{{.Name}}</h3>
+      <ul class="col-span-2 row-start-2 flex min-w-0 flex-wrap gap-1.5 md:col-span-1 md:row-start-auto" aria-label="AI clients" data-testid="rule-clients">
+        {{if .AllKeys}}<li class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40">All my clients</li>
+        {{else}}{{range .Keys}}<li class="{{if .Revoked}}badge{{else}}badge-accent{{end}} max-w-full flex-wrap wrap-anywhere">{{.Label}} <span class="font-mono font-normal">#{{.Ref}}</span>{{if .Revoked}} (revoked){{end}}</li>
+        {{else}}<li class="muted">No client left: the rule allows nothing.</li>{{end}}{{end}}
+      </ul>
+      <ul class="col-span-2 row-start-3 flex min-w-0 flex-col items-start gap-1 md:col-span-1 md:row-start-auto" aria-label="Tools" data-testid="rule-tools">
+        {{range .Tools}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}</li>
+        {{end}}
+        {{if .Stale}}<li class="muted text-xs" data-testid="rule-stale">Unavailable: the server was removed or replaced. The rule never covers another server of the same name.</li>{{end}}
+      </ul>
+      <div class="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 md:col-start-auto md:row-start-auto">
+        <a href="/portal/whitelist?edit={{.ID}}" class="btn-ghost no-underline" aria-label="Edit {{.Name}}">Edit</a>
+        {{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/delete" "id" .ID "Remove" (printf "Remove rule %s?" .Name) "It stops allowing calls at once. Another rule for the same tools, and a session that is open, still apply.")}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<p class="muted p-5" data-testid="no-rules">No rules yet. Add a rule to allow specific tools without a code.</p>{{end}}
+</section>
+{{with .Editor}}{{$e := .}}
+<form method="post" action="/portal/whitelist" class="card" data-rule-form data-once>
+  <h2 class="card-title">{{if .ID}}Edit rule{{else}}Add rule{{end}}</h2>
+  <input type="hidden" name="id" value="{{.ID}}">
+  <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+    <div class="min-w-0 space-y-4">
+      <div>
+        <label class="field-label" for="rule-name">Rule name <span class="muted">(optional)</span></label>
+        <input class="field" id="rule-name" type="text" name="name" value="{{.Name}}" maxlength="80" placeholder="e.g. GitHub digest"{{if not .Message}} autofocus{{end}}{{template "invalid" (.Err "name")}}>
+        {{template "fielderr" (.Err "name")}}
+      </div>
+      <fieldset class="group/clients min-w-0">
+        <legend class="field-label">AI clients</legend>
+        {{template "choiceerr" (.Err "scope")}}
+        <div class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <label class="flex min-h-9 cursor-pointer items-center gap-2"><input type="radio" name="scope" value="selected"{{if not .AllKeys}} checked{{end}} class="size-4 accent-teal-700 dark:accent-teal-400"> Selected clients</label>
+          <label class="flex min-h-9 cursor-pointer items-center gap-2"><input type="radio" name="scope" value="all"{{if .AllKeys}} checked{{end}} class="size-4 accent-teal-700 dark:accent-teal-400"> All my clients</label>
+        </div>
+        <div class="mt-2 max-h-80 divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 group-has-[[value=all]:checked]/clients:hidden dark:divide-slate-700 dark:border-slate-700" data-testid="client-choices">
+          {{range .Keys}}
+          <label class="flex min-h-11 cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-slate-50 has-checked:bg-teal-50/70 dark:hover:bg-slate-700/50 dark:has-checked:bg-teal-400/10">
+            <input type="checkbox" name="client" value="{{.ID}}"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-teal-700 dark:accent-teal-400">
+            <span class="min-w-0 font-medium wrap-anywhere">{{.Label}}{{if .Revoked}} (revoked){{end}}</span>
+            <span class="muted ml-auto font-mono text-xs whitespace-nowrap">{{.Kind}} · #{{.Ref}}</span>
+          </label>
+          {{else}}<p class="muted p-3">You have no keys. <a href="/">Create one in the portal</a>.</p>{{end}}
+        </div>
+        <p class="mt-2 hidden rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200 group-has-[[value=all]:checked]/clients:block dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" data-testid="all-clients-warning">This applies to all your current <strong>and future</strong> keys that have the selected servers, also to those of clients that you connect later.</p>
+        <p class="muted mt-2">A client is its key: models that share a key share the permission. A rule gives a key no server that it does not have.</p>
+      </fieldset>
+    </div>
+    <fieldset class="min-w-0">
+      <legend class="field-label">Tools</legend>
+      {{template "choiceerr" (.Err "tool")}}
+      <div class="mb-2 flex items-center gap-2" data-rule-filter hidden>
+        <input class="field min-w-0 flex-1" type="search" autocomplete="off" placeholder="Search servers and tools" aria-label="Search servers and tools" data-rule-search>
+        <button type="button" class="btn-ghost shrink-0" aria-pressed="false" title="Show only the selected tools" data-rule-only></button>
+      </div>
+      <div class="max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700" data-testid="tool-choices">
+        {{range .Servers}}
+        <div role="group" aria-label="{{.Name}}" data-rule-server="{{.Name}}">
+          <p class="sticky top-0 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 wrap-anywhere dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{{.Name}}</p>
+          {{with .Problem}}<p class="muted px-3 py-2 text-xs" data-testid="server-problem">{{.}}</p>{{end}}
+          {{$server := .Name}}
+          {{range .Tools}}
+          <label class="flex min-h-10 cursor-pointer items-center gap-2 border-b border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50 has-checked:bg-teal-50/70 dark:border-slate-700 dark:hover:bg-slate-700/50 dark:has-checked:bg-teal-400/10" data-rule-tool>
+            <input type="checkbox" name="tool" value="{{.Value}}" aria-label="{{$server}}__{{.Name}}{{if .Missing}}, not offered now{{end}}"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-teal-700 dark:accent-teal-400">
+            <code class="min-w-0 font-mono text-xs wrap-anywhere">{{.Name}}</code>
+            {{if .Missing}}<span class="badge ml-auto shrink-0">not offered now</span>{{end}}
+          </label>
+          {{end}}
+        </div>
+        {{else}}<p class="muted p-3">You have no servers.</p>{{end}}
+        <p class="muted p-3" data-rule-none hidden>No tool matches. Clear the search or show all tools.</p>
+      </div>
+      <p class="muted mt-2">The rule covers all arguments for each selected tool. New tools of a server are never added by themselves.</p>
+    </fieldset>
+  </div>
+  <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+    <p class="text-sm font-medium" role="status" data-rule-summary></p>
+    <div class="ml-auto flex gap-2 max-sm:w-full">
+      <a href="/portal/whitelist" class="btn-ghost no-underline max-sm:flex-1">Cancel</a>
+      <button class="btn disabled:cursor-default disabled:opacity-50 max-sm:flex-1" data-rule-save>{{if $e.ID}}Save changes{{else}}Add rule{{end}}</button>
+    </div>
+  </div>
+</form>
+<script defer src="{{asset "whitelist.js"}}"></script>
+{{end}}
+<p class="muted">Whitelisted calls never start or extend a session. Other calls follow the usual approval rules.</p>
+{{end}}{{end}}

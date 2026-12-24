@@ -72,6 +72,8 @@ type Key struct {
 	TrustedNetworks string
 	// NetworksRev identifies both lists, so that an outdated form is refused.
 	NetworksRev string
+	// Whitelisted says that a rule lets the key call some tools without a code.
+	Whitelisted bool
 }
 
 // Has reports whether the key has the named server.
@@ -120,7 +122,11 @@ type Pending struct {
 	ID     string
 	Key    string
 	KeyRef string
-	Tool   string
+	// KeyKind is static or oauth.
+	KeyKind string
+	Tool    string
+	// CanAllow offers a permanent rule for the key and the tool.
+	CanAllow bool
 	// SessionTTL is how long an approval authorizes the key.
 	SessionTTL string
 	Expires    time.Time
@@ -206,6 +212,9 @@ type ConsentData struct {
 	Account       string // empty if there are no user accounts
 	Servers       []string
 	SessionTTL    string
+	// Allowed lists the tools that whitelist rules for all clients of the
+	// account let the new key call without a code.
+	Allowed []string
 	// Grantee binds the form to the account and servers on the page.
 	Grantee string
 	// Changed says that they differ from those on the submitted page.
@@ -228,6 +237,8 @@ type ResultData struct {
 	Message string
 	// Back is an optional link target shown as "Back to portal".
 	Back string
+	// Link is an optional second target with its text.
+	Link, LinkText string
 	// Confirm, if set, labels a button that POSTs back to the current URL.
 	Confirm string
 	// Request, if set, says what the decision is about.

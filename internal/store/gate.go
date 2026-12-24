@@ -223,6 +223,7 @@ type Challenge struct {
 	Attempts   int
 	CreatedAt  time.Time
 	ExpiresAt  time.Time
+	Provider   string // the exact server of the blocked call, empty if unknown
 	PendingOTP string `db:"-"`
 }
 
@@ -256,9 +257,9 @@ func (s *Store) challengeWhere(ctx context.Context, where string, args []any) (*
 func getChallenge(ctx context.Context, q rowQuerier, where string, args []any) (*Challenge, error) {
 	var ch Challenge
 	var created, expires string
-	err := q.QueryRowContext(ctx, `SELECT id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at
-FROM challenges WHERE `+where, args...).Scan(
-		&ch.ID, &ch.KeyID, &ch.OTPHash, &ch.ToolName, &ch.Status, &ch.Attempts, &created, &expires)
+	err := q.QueryRowContext(ctx, `SELECT id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at,
+    provider FROM challenges WHERE `+where, args...).Scan(
+		&ch.ID, &ch.KeyID, &ch.OTPHash, &ch.ToolName, &ch.Status, &ch.Attempts, &created, &expires, &ch.Provider)
 	if isNoRows(err) {
 		return nil, ErrNotFound
 	}
@@ -325,9 +326,10 @@ func insertChallenge(ctx context.Context, tx *sql.Tx, ch *Challenge) error {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `
-INSERT INTO challenges (id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at)
-SELECT ?, id, ?, ?, ?, ?, ?, ? FROM keys WHERE id = ? AND revoked_at IS NULL`,
-		ch.ID, ch.OTPHash, ch.ToolName, ch.Status, ch.Attempts, FormatTime(ch.CreatedAt), FormatTime(ch.ExpiresAt), ch.KeyID)
+INSERT INTO challenges (id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at, provider)
+SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM keys WHERE id = ? AND revoked_at IS NULL`,
+		ch.ID, ch.OTPHash, ch.ToolName, ch.Status, ch.Attempts, FormatTime(ch.CreatedAt), FormatTime(ch.ExpiresAt),
+		ch.Provider, ch.KeyID)
 	if err != nil {
 		return fmt.Errorf("store: create challenge: %w", err)
 	}

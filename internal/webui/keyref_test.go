@@ -23,7 +23,7 @@ func seedTwins(t *testing.T, st *store.Store, g *gate.Gate, now time.Time) *stor
 		if err := st.CreateKey(t.Context(), k); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := g.Block(t.Context(), k, "echo__echo"); err != nil {
+		if _, err := g.Block(t.Context(), k, "echo__echo", ""); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -59,7 +59,7 @@ func New(logger *slog.Logger) *Renderer {
 	}
 	r := &Renderer{pages: map[string]*template.Template{}, assets: map[string]asset{}, logger: logger}
 	versions := map[string]string{}
-	names := []string{"app.css", "app.js", "pending.js", "push.js", "sw.js", "manifest.json",
+	names := []string{"app.css", "app.js", "pending.js", "push.js", "sw.js", "whitelist.js", "manifest.json",
 		"icon-180.png", "icon-192.png", "icon-512.png"}
 	for _, name := range names {
 		body, err := files.ReadFile("assets/" + name)
@@ -200,6 +200,7 @@ type navItem struct {
 func navItems(admin bool) []navItem {
 	items := []navItem{
 		{"/", "Portal", "portal"},
+		{"/portal/whitelist", "Whitelist", "whitelist"},
 		{"/portal/audit", "Audit log", "audit"},
 		{"/settings", "Settings", "settings"},
 	}

@@ -306,7 +306,7 @@ func TestUIMobileNoHorizontalScroll(t *testing.T) {
 	uiAcceptInvite(t, page, logs, "alice")
 	must(t, page.Locator("#label").Fill("phone"))
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: createKeyButton}).Click())
-	for _, path := range []string{"", auditPath, "/admin"} {
+	for _, path := range []string{"", whitelistPath, auditPath, "/admin"} {
 		if path != "" {
 			gotoPath(t, page, path)
 		}

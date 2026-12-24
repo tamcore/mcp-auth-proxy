@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -69,12 +68,12 @@ func (ui *WebUI) refuseForm(w http.ResponseWriter, r *http.Request, user *store.
 // from the result.
 func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *store.User,
 	status int, result view.PortalData) {
-	globals := ui.allowedUpstreams(user.Username)
+	globals, own := ui.allowedUpstreams(user.Username), ui.ownUpstreams(r, user.ID)
 	linked, err := ui.store.LinkedUpstreams(r.Context(), user.ID)
 	if err != nil {
 		ui.logger.Error("list linked upstreams", "error", err)
 	}
-	data := portalData(globals, ui.ownUpstreams(r, user.ID), ui.ownKeys(r, user.ID), ui.cfg,
+	data := portalData(globals, own, ui.ownKeys(r, user.ID), ui.cfg,
 		result.NewToken, linked, user.Admin)
 	data.Error, data.Form = result.Error, result.Form
 	data.Submission = newSubmission()
@@ -82,7 +81,13 @@ func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *stor
 	if created := r.URL.Query().Get(createdParam); created != "" && result.NewToken == "" {
 		data.Notice = spentForm(data.Keys, created)
 	}
-	ui.notifyAndPending(r, user, &data)
+	servers := resolvedServers(globals, own, user.Admin)
+	ui.notifyAndPending(r, user, servers, &data)
+	rules, err := ui.store.ListToolRules(r.Context(), user.ID)
+	if err != nil {
+		ui.logger.Error("list tool rules", "error", err)
+	}
+	markWhitelisted(data.Keys, rules, servers)
 	now := time.Now().UTC()
 	ends, err := ui.store.SessionEnds(r.Context(), user.ID, now)
 	if err != nil {
@@ -97,14 +102,6 @@ func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *stor
 		}
 	}
 	ui.pages.Render(w, status, "portal", page("mcp-auth-proxy", user, data))
-}
-
-func (ui *WebUI) ownUpstreamsCtx(ctx context.Context, userID string) []*store.UserUpstream {
-	ups, err := ui.store.RunnableUserUpstreams(ctx, userID)
-	if err != nil {
-		return nil
-	}
-	return ups
 }
 
 func (ui *WebUI) handleRevokeKey(w http.ResponseWriter, r *http.Request) {

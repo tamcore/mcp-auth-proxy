@@ -23,6 +23,7 @@ type UserUpstream struct {
 // Config converts the row to an upstream config (namespace name unchanged).
 func (u *UserUpstream) Config() config.UpstreamConfig {
 	return config.UpstreamConfig{
+		OwnID:   u.ID,
 		Name:    u.Name,
 		URL:     u.URL,
 		Command: u.Command,

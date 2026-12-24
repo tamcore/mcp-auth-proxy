@@ -24,7 +24,7 @@ The `admins` list is the only source of the admin role, for every stored account
 
 At `{base_url}/login` a user logs in with username and password, or with a passkey, and reaches a self-contained portal (same-origin CSS and JS only, no external assets; light, dark, or auto theme, auto follows the system and is the default) to:
 
-- create API keys for the globally configured MCP servers available to them, and change a key's servers later; optionally set a per-key session TTL (1m to 168h in whole seconds, e.g. `90s` or `1h30m`; empty follows `session_ttl`; a change applies from the next authorization); each key shows when it was last seen and last succeeded;
+- create API keys for the globally configured MCP servers available to them, and change a key's servers later; optionally set a per-key session TTL (1m to 168h in whole seconds, e.g. `90s` or `1h30m`; empty follows `session_ttl`; a change applies from the next authorization); each key is one row with its servers, when it was last seen and when its session ends; **Manage** on the row has everything else: authorize, edit and revoke;
 - run the OAuth flow for registered clients;
 - revoke keys, delete own servers, unlink accounts and delete passkeys; the portal asks for a confirmation that names the target and the keys it affects
 - add their **own** MCP servers (stored in the database, visible only to them); a URL server must answer MCP `initialize` and `tools/list` when it is added, so the proxy never talks to other URLs on a user's behalf; an own server takes precedence over a configured one with the same name, and the portal lists each name once with the server that is used. After an own server is deleted, keys that have its name use the configured one, or show the name as unavailable if there is none;
@@ -32,6 +32,8 @@ At `{base_url}/login` a user logs in with username and password, or with a passk
 - view their **audit log**: which client called which tool with which parameters and how the call ended: success, an error from the tool, or no answer from the server (responses optional via `audit.log_responses`). The log and the counts on the admin page cover the same time, `audit.retention` (default 30 days). Older entries are removed on start and then every hour, or more often for a retention below an hour. The log has 100 calls per page.
 
 Config upstreams may be global or restricted via `users: [alice]`; a user's own upstreams always win over same-named global ones.
+
+Links right below the open requests go to the form for a new key and to the servers. After a change, the portal goes back to the row of the key. On a narrow screen, the tables of the audit log and the admin page show each row as a list of labelled values.
 
 Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload, also while you fill in a form or have a dialog open. If the proxy does not answer, the page says that the list may be out of date. After a logout in another tab, the page goes to the login. Approving in the portal is equivalent to the Approve button in the push.
 
@@ -57,9 +59,9 @@ Under **Settings** (`/settings`) users change their password (all their other br
 
    > Session authorized until 2025-01-01T20:00:00Z. Retry the tool call you were blocked on.
 
-5. The client retries the original call — it now runs. The session allows further calls until it expires (`session_ttl`, default 8h; per-key override in the portal or with `key create --ttl`). To skip the code, use **Authorize now** (or **Renew session**) on the key in the portal before the call; **Authorize/Renew for a custom time** grants one session for a given duration or until a given local time (up to 168h) without changing the key's TTL. **End session** revokes the authorization early. Each of these actions, and a newer request, supersedes the request that was still open on the key: its code and its Approve/Deny links stop working, and the next blocked call creates a new request.
+5. The client retries the original call — it now runs. The session allows further calls until it expires (`session_ttl`, default 8h; per-key override in the portal or with `key create --ttl`). To skip the code, use **Authorize now** (or **Renew session**) under **Manage** on the key in the portal before the call; **Authorize/Renew for a custom time** grants one session for a given duration or until a given local time (up to 168h) without changing the key's TTL. **End session** revokes the authorization early. Each of these actions, and a newer request, supersedes the request that was still open on the key: its code and its Approve/Deny links stop working, and the next blocked call creates a new request.
 
-Per key, **Edit networks** in the portal sets two optional lists of CIDRs or addresses:
+Per key, **Manage → Edit networks** in the portal sets two optional lists of CIDRs or addresses:
 
 - **Only allow from**: requests from any other network get a 403, `tools/list` included. Empty allows any network.
 - **Pre-authorized from**: tool calls from these networks run without a one-time code; calls from elsewhere ask for one as usual.

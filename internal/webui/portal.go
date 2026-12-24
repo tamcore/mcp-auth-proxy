@@ -142,7 +142,7 @@ func (ui *WebUI) handleEndKeySession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.logger.Info("key session ended", "key", key.ID, "user", user.Username)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	toKey(w, r, key.ID)
 }
 
 // handleDeleteKey removes one of the user's revoked keys; its audit history
@@ -188,7 +188,12 @@ func (ui *WebUI) handleKeyUpstreams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.logger.Info("key upstreams updated", "key", key.ID, "user", user.Username, "upstreams", names)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	toKey(w, r, key.ID)
+}
+
+// toKey goes back to the key's row on the portal, which takes the focus.
+func toKey(w http.ResponseWriter, r *http.Request, id string) {
+	http.Redirect(w, r, "/#key-"+url.PathEscape(id), http.StatusSeeOther)
 }
 
 func (ui *WebUI) handleAudit(w http.ResponseWriter, r *http.Request) {

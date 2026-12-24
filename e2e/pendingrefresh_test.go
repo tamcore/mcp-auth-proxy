@@ -74,6 +74,7 @@ func TestUIPendingListStaysCurrentDuringEditing(t *testing.T) {
 	e, page, tokens := uiPortalWithKeys(t, "one", "two")
 	cards, news := page.Locator("[data-pending-id]"), page.Locator("[data-pending-news]")
 	draft := page.Locator("#label")
+	openManage(t, page.GetByTestId("key").First())
 	must(t, page.GetByTestId("key").First().GetByText("Edit session TTL").Click())
 	must(t, draft.Fill("half a la"))
 	must(t, draft.Focus())
@@ -99,7 +100,7 @@ func TestUIPendingListStaysCurrentDuringEditing(t *testing.T) {
 	must(t, expect.Locator(page.Locator("#tools-dialog")).ToBeVisible())
 	must(t, page.Keyboard().Press("Escape"))
 	must(t, expect.Locator(draft).ToHaveValue("half a label"))
-	must(t, expect.Locator(page.GetByTestId("key").First().Locator("details[open]")).ToHaveCount(1))
+	must(t, expect.Locator(page.GetByTestId("key").First().Locator("details[open]")).ToHaveCount(2))
 }
 
 func TestUISignOutElsewhereEndsAStalePage(t *testing.T) {

@@ -101,5 +101,5 @@ func (ui *WebUI) handleAuthorizeKey(w http.ResponseWriter, r *http.Request) {
 	}
 	ui.logger.Info("key authorized from portal", "key", key.ID, "user", user.Username,
 		"expires_at", expires, "one_off", !until.IsZero())
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	toKey(w, r, key.ID)
 }

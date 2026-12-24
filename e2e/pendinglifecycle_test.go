@@ -33,6 +33,7 @@ func TestUISessionChangesRetireThePendingRequest(t *testing.T) {
 	}
 	press := func(name, activity string) {
 		t.Helper()
+		openManage(t, key)
 		must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: name}).Click())
 		must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText(activity))
 		gotoPath(t, page, "/")

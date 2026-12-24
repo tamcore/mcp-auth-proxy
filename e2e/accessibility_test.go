@@ -169,6 +169,7 @@ func TestUIKeyboardAndNarrowReflow(t *testing.T) {
 		}
 		gotoPath(t, page, "/")
 		must(t, expect.Locator(page.GetByTestId("pending")).ToBeVisible())
+		openManage(t, page.GetByTestId("key"))
 		must(t, page.GetByText("Edit networks").Click())
 		if missed := missedControls(t, page); len(missed) != 0 {
 			t.Errorf("%dpx: no visible focus on %q", width, missed)

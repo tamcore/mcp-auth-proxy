@@ -37,6 +37,10 @@
 </section>
 {{end}}
 </div>
+<nav class="flex flex-wrap gap-2" aria-label="On this page">
+  <a class="btn-ghost no-underline" href="#create">Create key</a>
+  <a class="btn-ghost no-underline" href="#servers">Servers</a>
+</nav>
 {{with .Notice}}<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="status" data-testid="token-gone">{{.}}</p>{{end}}
 {{if .NewToken}}
 <section class="card border-teal-300 ring-4 ring-teal-500/10 dark:border-teal-400/40" aria-labelledby="newkey" data-testid="new-key" data-one-time>
@@ -60,7 +64,7 @@
 </section>
 {{end}}
 
-<div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+<div class="space-y-6">
   <section class="card" aria-labelledby="keys">
     <h2 id="keys" class="card-title">Your keys</h2>
     {{if not .Keys}}<p class="muted">None yet.</p>{{end}}
@@ -74,20 +78,26 @@
     </details>
     <ul class="divide-y divide-slate-200 dark:divide-slate-700">
       {{range .Keys}}
-      <li class="flex flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0" data-testid="key">
-        <div class="min-w-0 flex-1">
+      <li id="key-{{.ID}}" tabindex="-1" class="relative py-3 last:pb-0" data-testid="key">
+        <div class="sm:pr-28">
           <div class="flex flex-wrap items-center gap-2">
             <strong class="wrap-anywhere">{{.Label}}</strong>
             {{if .Revoked}}<span class="badge">revoked</span>{{else if .AuthorizedUntil}}<span class="badge-accent">session open</span>{{else}}<span class="badge">no session</span>{{end}}
           </div>
-          <div class="mt-1 flex flex-wrap gap-1">
+          <div class="mt-1 flex flex-wrap items-center gap-1">
             <code class="muted font-mono text-xs" data-testid="key-ref">#{{.Ref}} · {{.Kind}}</code>
-            {{range .Upstreams}}<span class="badge">{{.Name}}{{if .Missing}} (unavailable){{end}}</span>{{end}}
+            {{range .Upstreams}}<span class="badge wrap-anywhere rounded-lg">{{.Name}}{{if .Missing}} (unavailable){{end}}</span>{{end}}
           </div>
-          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}} · last success {{when .LastSuccess}}{{if not .Revoked}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}{{if .TrustedNetworks}}calls from outside its pre-authorized networks need a code{{else}}the next call needs a code{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
-          {{if or .AllowedNetworks .TrustedNetworks}}<p class="muted mt-1 text-xs" data-testid="key-networks">{{with .AllowedNetworks}}only from {{.}}{{end}}{{if and .AllowedNetworks .TrustedNetworks}} · {{end}}{{with .TrustedNetworks}}pre-authorized from {{.}}{{end}}</p>{{end}}
-          {{if not .Revoked}}
-          <div class="mt-1 flex flex-wrap gap-2">
+          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}}{{if not .Revoked}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}{{if .TrustedNetworks}}calls from outside its pre-authorized networks need a code{{else}}the next call needs a code{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
+          {{if or .AllowedNetworks .TrustedNetworks}}<p class="muted mt-1 text-xs wrap-anywhere" data-testid="key-networks">{{with .AllowedNetworks}}only from {{.}}{{end}}{{if and .AllowedNetworks .TrustedNetworks}} · {{end}}{{with .TrustedNetworks}}pre-authorized from {{.}}{{end}}</p>{{end}}
+        </div>
+        {{if .Revoked}}
+        <div class="mt-2 sm:absolute sm:top-3 sm:right-0 sm:mt-0">{{template "confirm" (list (printf "remove-%s" .ID) "/portal/key/delete" "id" .ID "Remove" (printf "Remove key %s #%s from the list?" .Label .Ref) "The key does not work any more. Its audit entries stay. You cannot undo this.")}}</div>
+        {{else}}
+        <details class="group mt-2 sm:mt-0" data-testid="manage"{{if eq $.Data.Form.ID .ID}} open{{end}}>
+          <summary class="btn-ghost sm:absolute sm:top-3 sm:right-0">Manage<span class="sr-only"> key {{.Label}} #{{.Ref}}</span> <span class="group-open:rotate-180" aria-hidden="true">▾</span></summary>
+          <p class="muted mt-3 text-xs">Last success {{when .LastSuccess}}</p>
+          <div class="mt-2 flex flex-wrap gap-2">
             <form method="post" action="/portal/key/authorize">
               <input type="hidden" name="id" value="{{.ID}}">
               <button class="btn-ghost text-xs">{{if .AuthorizedUntil}}Renew session{{else}}Authorize now{{end}}</button>
@@ -118,8 +128,6 @@
             {{template "fielderr" ($.Data.Form.Err "one_off" .ID "for")}}{{template "fielderr" ($.Data.Form.Err "one_off" .ID "until")}}
             <p class="muted mt-1 text-xs">One-off; the session TTL stays unchanged. The end time is your local time (UTC without JavaScript).</p>
           </details>
-          {{end}}
-          {{if not .Revoked}}
           {{$key := .}}
           <details class="mt-2"{{if $.Data.Form.Is "upstreams" .ID}} open{{end}}>
             <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Edit servers</summary>
@@ -128,7 +136,7 @@
               {{template "choiceerr" ($.Data.Form.Err "upstreams" .ID "upstream")}}
               <div class="flex flex-wrap gap-2">
                 {{range $.Data.Servers}}{{if not .Unusable}}
-                <label class="badge cursor-pointer has-checked:bg-teal-50 has-checked:text-teal-800 has-checked:ring-1 has-checked:ring-teal-300 dark:has-checked:bg-teal-400/10 dark:has-checked:text-teal-200 dark:has-checked:ring-teal-400/40">
+                <label class="badge cursor-pointer wrap-anywhere rounded-lg has-checked:bg-teal-50 has-checked:text-teal-800 has-checked:ring-1 has-checked:ring-teal-300 dark:has-checked:bg-teal-400/10 dark:has-checked:text-teal-200 dark:has-checked:ring-teal-400/40">
                   <input type="checkbox" name="upstream" value="{{.Name}}" {{if $.Data.Form.Checked "upstreams" $key.ID "upstream" .Name ($key.Has .Name)}}checked{{end}} class="accent-teal-700 dark:accent-teal-400"> {{.Name}} <span class="muted text-xs">{{.Kind}}</span>
                 </label>
                 {{end}}{{end}}
@@ -166,12 +174,8 @@
               <button type="submit" class="btn-ghost">Save networks</button>
             </form>
           </details>
-          {{end}}
-        </div>
-        {{if not .Revoked}}
-        <div>{{template "confirm" (list (printf "revoke-%s" .ID) "/portal/key/revoke" "id" .ID "Revoke" (printf "Revoke key %s #%s?" .Label .Ref) "Clients that use this key lose access at once. Its session and its open request end. You cannot undo this.")}}</div>
-        {{else}}
-        <div>{{template "confirm" (list (printf "remove-%s" .ID) "/portal/key/delete" "id" .ID "Remove" (printf "Remove key %s #%s from the list?" .Label .Ref) "The key does not work any more. Its audit entries stay. You cannot undo this.")}}</div>
+          <div class="mt-3">{{template "confirm" (list (printf "revoke-%s" .ID) "/portal/key/revoke" "id" .ID "Revoke" (printf "Revoke key %s #%s?" .Label .Ref) "Clients that use this key lose access at once. Its session and its open request end. You cannot undo this.")}}</div>
+        </details>
         {{end}}
       </li>
       {{end}}
@@ -179,8 +183,8 @@
   </section>
 
   <section class="card" aria-labelledby="create">
-    <h2 id="create" class="card-title">Create a key</h2>
-    <form method="post" action="/portal/key" class="space-y-4">
+    <h2 id="create" class="card-title scroll-mt-8" tabindex="-1">Create a key</h2>
+    <form method="post" action="/portal/key" class="grid gap-4 sm:grid-cols-2">
       <input type="hidden" name="submission" value="{{.Submission}}">
       <div>
         <label class="field-label" for="label">Label</label>
@@ -191,32 +195,32 @@
         <input class="field" id="ttl" type="text" name="ttl" value="{{.Form.Value "create" "" "ttl" ""}}" placeholder="{{.DefaultTTL}}" pattern="[0-9hms. ]*" maxlength="16"{{template "invalid" ($.Data.Form.Err "create" "" "ttl")}}>
         {{template "fielderr" ($.Data.Form.Err "create" "" "ttl")}}
       </div>
-      <fieldset>
+      <fieldset class="min-w-0 sm:col-span-2">
         <legend class="field-label">MCP servers</legend>
         {{template "choiceerr" (.Form.Err "create" "" "upstream")}}
         <div class="flex flex-wrap gap-2">
           {{range .Servers}}{{if not .Unusable}}
-          <label class="badge cursor-pointer has-checked:bg-teal-50 has-checked:text-teal-800 has-checked:ring-1 has-checked:ring-teal-300 dark:has-checked:bg-teal-400/10 dark:has-checked:text-teal-200 dark:has-checked:ring-teal-400/40">
+          <label class="badge cursor-pointer wrap-anywhere rounded-lg has-checked:bg-teal-50 has-checked:text-teal-800 has-checked:ring-1 has-checked:ring-teal-300 dark:has-checked:bg-teal-400/10 dark:has-checked:text-teal-200 dark:has-checked:ring-teal-400/40">
             <input type="checkbox" name="upstream" value="{{.Name}}" {{if $.Data.Form.Checked "create" "" "upstream" .Name true}}checked{{end}} class="accent-teal-700 dark:accent-teal-400"> {{.Name}} <span class="muted text-xs">{{.Kind}}</span>
           </label>
           {{end}}{{end}}
         </div>
       </fieldset>
-      <button type="submit" class="btn">Create key</button>
+      <div class="sm:col-span-2"><button type="submit" class="btn">Create key</button></div>
     </form>
   </section>
 </div>
 
 <section class="card" aria-labelledby="servers">
-  <h2 id="servers" class="card-title">MCP servers</h2>
+  <h2 id="servers" class="card-title scroll-mt-8" tabindex="-1">MCP servers</h2>
   {{if not .Servers}}<p class="muted">No servers available.</p>{{end}}
   <ul class="space-y-2">
     {{range .Servers}}
     <li class="flex flex-wrap items-center gap-2" data-testid="server">
-      <strong>{{.Name}}</strong>
+      <strong class="wrap-anywhere">{{.Name}}</strong>
       <span class="{{if eq .Kind "own"}}badge-accent{{else}}badge{{end}}">{{.Kind}}</span>
       {{if .OAuth}}{{if .Linked}}<span class="badge-accent">linked</span>{{else}}<span class="badge">not linked</span>{{end}}{{end}}
-      <code class="muted min-w-0 flex-1 truncate font-mono text-xs">{{.Source}}</code>
+      <code class="muted min-w-32 flex-1 font-mono text-xs wrap-anywhere">{{.Source}}</code>
       {{if not .Unusable}}<button type="button" class="btn-ghost" data-tools="{{.Name}}">Tools</button>{{end}}
       {{if .OAuth}}
       <form method="post" action="/portal/upstream/link">
@@ -279,7 +283,7 @@
   <h2 id="oauth" class="card-title">Connect an OAuth client</h2>
   {{if .OAuthClients}}
   <p class="muted mb-3">Start the OAuth flow from the client. It lands here after login.</p>
-  <div class="flex flex-wrap gap-2">{{range .OAuthClients}}<span class="badge">{{.}}</span>{{end}}</div>
+  <div class="flex flex-wrap gap-2">{{range .OAuthClients}}<span class="badge wrap-anywhere rounded-lg">{{.}}</span>{{end}}</div>
   {{else}}
   <p class="muted">No OAuth clients registered in config.</p>
   {{end}}

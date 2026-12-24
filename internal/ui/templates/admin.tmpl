@@ -3,7 +3,7 @@
 {{with .Notice}}<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="status" data-testid="invite-gone">{{.}}</p>{{end}}
 {{if .Invite}}
 <section class="card border-teal-300 ring-4 ring-teal-500/10 dark:border-teal-400/40" aria-labelledby="newinvite" data-testid="new-invite" data-one-time>
-  <h2 id="newinvite" class="card-title">{{if .InviteResets}}Password reset link{{else}}Invite link{{end}} for {{.InviteFor}}, hand it over now</h2>
+  <h2 id="newinvite" class="card-title wrap-anywhere">{{if .InviteResets}}Password reset link{{else}}Invite link{{end}} for {{.InviteFor}}, hand it over now</h2>
   <div class="flex flex-wrap items-center gap-2">
     <code class="mono min-w-0 flex-1">{{.Invite}}</code>
     <button type="button" class="btn-ghost" data-copy="{{.Invite}}">Copy</button>
@@ -14,7 +14,7 @@
 <section class="card p-0 sm:p-0" aria-labelledby="users">
   <h2 id="users" class="card-title px-5 pt-5 sm:px-6 sm:pt-6">Users</h2>
   <div class="overflow-x-auto">
-    <table class="w-full text-left text-sm">
+    <table class="stack-table">
       <thead class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
         <tr class="border-b border-slate-200 dark:border-slate-700">
           <th scope="col" class="px-5 py-3 font-medium sm:px-6">User</th>
@@ -26,11 +26,11 @@
       <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
         {{range .Users}}
         <tr data-testid="user-row">
-          <td class="px-5 py-3 font-medium sm:px-6">{{.Username}}</td>
-          <td class="px-5 py-3">{{if .Admin}}<span class="badge-accent">admin</span>{{else}}<span class="badge">user</span>{{end}}</td>
-          <td class="px-5 py-3">{{if .Disabled}}<span class="badge">disabled</span>{{else if not .PasswordHash}}<span class="badge">invite pending</span>{{else}}<span class="badge-accent">active</span>{{end}}</td>
+          <td class="px-5 py-3 font-medium wrap-anywhere sm:px-6" data-label="User">{{.Username}}</td>
+          <td class="px-5 py-3" data-label="Role">{{if .Admin}}<span class="badge-accent">admin</span>{{else}}<span class="badge">user</span>{{end}}</td>
+          <td class="px-5 py-3" data-label="State">{{if .Disabled}}<span class="badge">disabled</span>{{else if not .PasswordHash}}<span class="badge whitespace-nowrap">invite pending</span>{{else}}<span class="badge-accent">active</span>{{end}}</td>
           <td class="px-5 py-3">
-            <div class="flex flex-wrap justify-end gap-2">
+            <div class="flex flex-wrap gap-2 lg:justify-end">
               {{if .Disabled}}
               <form method="post" action="/admin/disable">
                 <input type="hidden" name="id" value="{{.ID}}">
@@ -72,7 +72,7 @@
 <section class="card p-0 sm:p-0" aria-labelledby="per-user">
   <h2 id="per-user" class="card-title px-5 pt-5 sm:px-6 sm:pt-6">Activity per user</h2>
   <div class="overflow-x-auto">
-    <table class="w-full text-left text-sm">
+    <table class="stack-table">
       <thead class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
         <tr class="border-b border-slate-200 dark:border-slate-700">
           <th scope="col" class="px-5 py-3 font-medium sm:px-6">User</th>
@@ -88,14 +88,14 @@
       <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
         {{range .Users}}{{$s := index $.Data.Activity .ID}}
         <tr data-testid="activity-{{.Username}}">
-          <td class="px-5 py-3 font-medium sm:px-6">{{.Username}}</td>
-          <td class="whitespace-nowrap px-5 py-3">{{when $s.LastActive}}</td>
-          <td class="whitespace-nowrap px-5 py-3">{{when $s.LastToolCall}}</td>
-          <td class="whitespace-nowrap px-5 py-3">{{when $s.LastGranted}}</td>
-          <td class="whitespace-nowrap px-5 py-3">{{when $s.LastDenied}}</td>
-          <td class="px-5 py-3 tabular-nums">{{toolCalls $.Data.Retention $s.ToolCalls}}</td>
-          <td class="px-5 py-3 tabular-nums">{{$s.Granted}} / {{$s.Denied}} / {{$s.Expired}} / {{$s.Superseded}}{{if $s.Pending}} <span class="badge-accent">{{$s.Pending}} pending</span>{{end}}</td>
-          <td class="px-5 py-3 tabular-nums">{{$s.ActiveKeys}} / {{$s.RevokedKeys}}</td>
+          <td class="px-5 py-3 font-medium wrap-anywhere sm:px-6" data-label="User">{{.Username}}</td>
+          <td class="px-5 py-3" data-label="Last active">{{when $s.LastActive}}</td>
+          <td class="px-5 py-3" data-label="Last tool call">{{when $s.LastToolCall}}</td>
+          <td class="px-5 py-3" data-label="Last granted">{{when $s.LastGranted}}</td>
+          <td class="px-5 py-3" data-label="Last denied">{{when $s.LastDenied}}</td>
+          <td class="px-5 py-3 tabular-nums" data-label="{{toolCallsLabel $.Data.Retention}}">{{toolCalls $.Data.Retention $s.ToolCalls}}</td>
+          <td class="px-5 py-3 tabular-nums" data-label="Granted / denied / expired / superseded"><span>{{$s.Granted}} / {{$s.Denied}} / {{$s.Expired}} / {{$s.Superseded}}{{if $s.Pending}} <span class="badge-accent">{{$s.Pending}} pending</span>{{end}}</span></td>
+          <td class="px-5 py-3 tabular-nums" data-label="Keys active / revoked">{{$s.ActiveKeys}} / {{$s.RevokedKeys}}</td>
         </tr>
         {{end}}
       </tbody>

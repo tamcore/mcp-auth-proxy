@@ -21,6 +21,7 @@ func TestUISavingAnUneditedTTLKeepsIt(t *testing.T) {
 	must(t, expect.Locator(activity).ToContainText("session 1m30s"))
 	const edited = "1h5s"
 	for _, step := range []struct{ fill, want string }{{"", "1m30s"}, {edited, edited}, {"", edited}} {
+		openManage(t, key)
 		must(t, key.GetByText("Edit session TTL").Click())
 		if step.fill != "" {
 			must(t, key.Locator("input[name=ttl]").Fill(step.fill))

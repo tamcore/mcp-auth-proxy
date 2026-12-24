@@ -75,6 +75,7 @@ func uiEditTTL(t *testing.T, page playwright.Page, label, ttl string) {
 	t.Helper()
 	gotoPath(t, page, "/")
 	key := page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: label})
+	openManage(t, key)
 	must(t, key.GetByText("Edit session TTL").Click())
 	must(t, key.Locator("input[name=ttl]").Fill(ttl))
 	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Save TTL"}).Click())

@@ -92,7 +92,7 @@ func TestDisabledUserKeyRefused(t *testing.T) {
 	if _, err := r.Resolve(ctx, "mak_user"); err != nil {
 		t.Fatalf("active user's key must resolve: %v", err)
 	}
-	if err := st.SetUserDisabled(ctx, u.ID, true); err != nil {
+	if err := st.SetUserDisabled(ctx, u.ID, true, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Resolve(ctx, "mak_user"); !errors.Is(err, ErrUnauthorized) {

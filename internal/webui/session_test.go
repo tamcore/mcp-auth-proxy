@@ -52,7 +52,7 @@ func TestSessionRejectedAfterCutoffOrDisable(t *testing.T) {
 	if _, ok := s.User(req(s.IssueFor(u)), st); !ok {
 		t.Fatal("a login right after a password change must be valid")
 	}
-	if err := st.SetUserDisabled(ctx, "u_s", true); err != nil {
+	if err := st.SetUserDisabled(ctx, "u_s", true, clock); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := s.User(req(fresh), st); ok {

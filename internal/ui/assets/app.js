@@ -58,7 +58,8 @@
       if (res.ok) tools = body.tools;
       else error = body.error || error;
     } catch {}
-    if (request.signal.aborted) return;
+    // The close event runs in a later task, so check the dialog itself too.
+    if (request.signal.aborted || !dialog.open) return;
     if (!tools) {
       status.textContent = error;
       return;

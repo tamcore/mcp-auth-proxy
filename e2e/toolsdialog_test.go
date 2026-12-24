@@ -123,3 +123,83 @@ func TestUIToolsDialogCountsAndFilters(t *testing.T) {
 	must(t, expect.Locator(status).ToHaveText("1 tool"))
 	must(t, expect.Locator(filter).ToBeHidden())
 }
+
+// closeThenAnswer closes the dialog and answers its request in one task, so
+// the answer is processed before the queued close event. It returns what the
+// dialog holds when the page code is done with the answer.
+const closeThenAnswer = `async ({ ok, body }) => {
+  const dialog = document.getElementById("tools-dialog");
+  const real = window.fetch;
+  let answer;
+  window.fetch = () => new Promise((resolve) => (answer = resolve));
+  document.querySelector("[data-tools=echo]").click();
+  window.fetch = real;
+  let closed = false;
+  dialog.addEventListener("close", () => (closed = true), { once: true });
+  let read;
+  const wasRead = new Promise((resolve) => (read = resolve));
+  dialog.close();
+  answer({ ok, json: async () => (read(), body) });
+  await wasRead;
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  return JSON.stringify({
+    closeEventRan: closed,
+    rows: dialog.querySelectorAll("[data-tools-list] li").length,
+    status: dialog.querySelector("[data-tools-status]").textContent,
+  });
+}`
+
+func TestUIAnswerBetweenCloseAndItsEventIsIgnored(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	for name, answer := range map[string]map[string]any{
+		"success": {"ok": true, "body": map[string]any{"tools": []any{map[string]any{"name": "late", "description": ""}}}},
+		"failure": {"ok": false, "body": map[string]any{"error": "late error"}},
+	} {
+		got, err := page.Evaluate(closeThenAnswer, answer)
+		must(t, err)
+		if want := `{"closeEventRan":false,"rows":0,"status":"Loading…"}`; got != want {
+			t.Errorf("%s: dialog holds %v, want %s", name, got, want)
+		}
+	}
+}
+
+func TestUIToolsDialogFitsAndKeepsFocus(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	held := holdTools(t, page, "echo")
+	names := make([]string, 0, 115)
+	for i := range 115 {
+		names = append(names, fmt.Sprintf("a_rather_long_tool_name_for_a_narrow_screen_%03d", i))
+	}
+	opener, dialog := page.Locator("[data-tools=echo]"), page.Locator("#tools-dialog")
+	for _, width := range []int{375, 1280} {
+		must(t, page.SetViewportSize(width, 800))
+		must(t, opener.Focus())
+		must(t, page.Keyboard().Press("Enter"))
+		must(t, fulfill(<-held, 200, toolsBody(t, names...)))
+		must(t, expect.Locator(dialog.Locator("[data-tools-list] li")).ToHaveCount(115))
+		fits, err := dialog.Evaluate(`(d) => {
+  const box = d.getBoundingClientRect();
+  return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
+    [d, ...d.querySelectorAll("li, input, [data-tools-list]")].every((el) => el.scrollWidth <= el.clientWidth);
+}`, nil)
+		must(t, err)
+		if fits != true {
+			t.Errorf("the dialog does not fit at %dpx", width)
+		}
+		must(t, expect.Locator(dialog.Locator("form[method=dialog] button")).ToBeFocused())
+		must(t, page.Keyboard().Press("Tab"))
+		must(t, expect.Locator(dialog.GetByLabel("Filter tools")).ToBeFocused())
+		must(t, page.Keyboard().Type("_114"))
+		must(t, expect.Locator(dialog.Locator("[data-tools-list] li")).ToHaveCount(1))
+		must(t, page.Keyboard().Press("Escape")) // a search field may take the first one to clear itself
+		if open, err := dialog.IsVisible(); err == nil && open {
+			must(t, page.Keyboard().Press("Escape"))
+		}
+		must(t, expect.Locator(dialog).ToBeHidden())
+		must(t, expect.Locator(opener).ToBeFocused())
+	}
+}

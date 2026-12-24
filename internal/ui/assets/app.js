@@ -20,36 +20,61 @@
     }
   };
 
+  const toolRow = (t) => {
+    const li = document.createElement("li");
+    const code = document.createElement("code");
+    code.className = "mono";
+    code.textContent = t.name;
+    const p = document.createElement("p");
+    p.className = "muted mt-1";
+    p.textContent = t.description;
+    li.append(code, p);
+    return li;
+  };
+
+  const FILTER_FROM = 10;
+  let toolsRequest; // the open dialog's request; an older one must not write
+
   const showTools = async (name) => {
     const dialog = document.getElementById("tools-dialog");
     const status = dialog.querySelector("[data-tools-status]");
     const list = dialog.querySelector("[data-tools-list]");
+    const filter = dialog.querySelector("[data-tools-filter]");
+    toolsRequest?.abort();
+    const request = (toolsRequest = new AbortController());
+    dialog.onclose = () => dialog.open || request.abort();
     dialog.querySelector("h2").textContent = `Tools of ${name}`;
     status.textContent = "Loading…";
     list.replaceChildren();
+    filter.value = "";
+    filter.parentElement.hidden = true;
     dialog.showModal();
+
+    let tools;
+    let error = "Could not load tools.";
     try {
-      const res = await fetch(`/portal/upstream/tools?name=${encodeURIComponent(name)}`);
+      const res = await fetch(`/portal/upstream/tools?name=${encodeURIComponent(name)}`, { signal: request.signal });
       const body = await res.json();
-      if (!res.ok) {
-        status.textContent = body.error || "Could not load tools.";
-        return;
-      }
-      status.textContent = `${body.tools.length} tools`;
-      for (const t of body.tools) {
-        const li = document.createElement("li");
-        const code = document.createElement("code");
-        code.className = "mono";
-        code.textContent = t.name;
-        const p = document.createElement("p");
-        p.className = "muted mt-1";
-        p.textContent = t.description;
-        li.append(code, p);
-        list.append(li);
-      }
-    } catch {
-      status.textContent = "Could not load tools.";
+      if (res.ok) tools = body.tools;
+      else error = body.error || error;
+    } catch {}
+    // The close event runs in a later task, so check the dialog itself too.
+    if (request.signal.aborted || !dialog.open) return;
+    if (!tools) {
+      status.textContent = error;
+      return;
     }
+    const total = `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`;
+    const rows = tools.map((t) => [`${t.name} ${t.description}`.toLowerCase(), toolRow(t)]);
+    const render = () => {
+      const want = filter.value.trim().toLowerCase();
+      const hits = rows.filter(([text]) => text.includes(want));
+      list.replaceChildren(...hits.map(([, li]) => li));
+      status.textContent = want ? `${hits.length} of ${total}` : total;
+    };
+    filter.oninput = render;
+    filter.parentElement.hidden = tools.length < FILTER_FROM;
+    render();
   };
 
   const b64 = {

@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -69,4 +70,66 @@ func TestUIInviteResultSurvivesARefresh(t *testing.T) {
 	must(t, bob.Locator("#password").Fill("bob-password-2"))
 	must(t, bob.Locator("form[action='/login'] button").Click())
 	must(t, expect.Locator(bob.GetByTestId("username")).ToHaveText("bob"))
+}
+
+// TestInviteErrorsNeverShowTheLink forces an error at each step that opens an
+// invite link.
+func TestInviteErrorsNeverShowTheLink(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef0123456789abcdef"
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			panic(http.ErrAbortHandler) // drops the connection
+		}
+	}))
+	t.Cleanup(ts.Close)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	e, _ := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	for step, run := range map[string]func() error{
+		"open invite":  func() error { _, err := acceptInvite(gone.URL+"/invite/"+token, "pw"); return err },
+		"set password": func() error { _, err := acceptInvite(ts.URL+"/invite/"+token, "pw"); return err },
+		"page.goto":    func() error { return openPage(page, gone.URL+"/invite/"+token) },
+	} {
+		err := run()
+		if err == nil {
+			t.Fatalf("%s: no error", step)
+		}
+		msg := strings.ToLower(err.Error())
+		if strings.Contains(msg, token) || strings.Contains(msg, "/invite/") || strings.Contains(msg, "http://") {
+			t.Errorf("%s: the error has the link", step)
+		}
+		if !strings.Contains(msg, step) && !strings.Contains(msg, "err_connection_refused") {
+			t.Errorf("%s: the error does not name the step", step)
+		}
+	}
+}
+
+// TestUIInviteResultByKeyboardOnPhoneAndDesktop mints a link with the
+// keyboard and checks that the result fits.
+func TestUIInviteResultByKeyboardOnPhoneAndDesktop(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	for _, width := range []int{375, 1280} {
+		must(t, page.SetViewportSize(width, 800))
+		gotoPath(t, page, "/admin")
+		row := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: "bob"})
+		must(t, row.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "New invite link"}).Focus())
+		must(t, page.Keyboard().Press("Enter"))
+		box := page.GetByTestId("new-invite")
+		must(t, expect.Locator(box).ToBeVisible())
+		fits, err := page.Evaluate(`() => {
+  const box = document.querySelector("[data-testid=new-invite]").getBoundingClientRect();
+  const root = document.documentElement;
+  return root.scrollWidth <= root.clientWidth && box.left >= 0 && box.right <= root.clientWidth;
+}`)
+		must(t, err)
+		if fits != true {
+			t.Errorf("the result does not fit at %dpx", width)
+		}
+		copyButton := box.Locator("[data-copy]")
+		must(t, copyButton.Focus())
+		must(t, expect.Locator(copyButton).ToBeFocused())
+	}
 }

@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -114,36 +115,51 @@ func inviteURL(t *testing.T, logs *lockedBuffer, user string) string {
 	return m[1]
 }
 
+// redactInvite removes invite links from an error. URL and navigation errors
+// quote the address, and with it the token.
+func redactInvite(err error) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(regexp.MustCompile(`\S*/invite/[^\s"']*`).ReplaceAllString(err.Error(), "[invite link]"))
+}
+
 // setPasswordViaInvite clicks the invite link and sets a password, returning
 // the session cookie.
 func setPasswordViaInvite(t *testing.T, inviteURL, pw string) *http.Cookie {
 	t.Helper()
-	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	resp, err := client.Get(inviteURL)
+	c, err := acceptInvite(inviteURL, pw)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return c
+}
+
+// acceptInvite is setPasswordViaInvite with an error that never has the link.
+func acceptInvite(inviteURL, pw string) (*http.Cookie, error) {
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(inviteURL)
+	if err != nil {
+		return nil, fmt.Errorf("open invite: %w", redactInvite(err))
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("invite page: %d", resp.StatusCode)
+		return nil, fmt.Errorf("open invite: status %d", resp.StatusCode)
 	}
 	resp, err = client.PostForm(inviteURL, url.Values{"password": {pw}, "password2": {pw}})
 	if err != nil {
-		t.Fatal(err)
+		return nil, fmt.Errorf("set password: %w", redactInvite(err))
 	}
-	defer func() { _ = resp.Body.Close() }()
+	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("invite set: %d", resp.StatusCode)
+		return nil, fmt.Errorf("set password: status %d", resp.StatusCode)
 	}
 	for _, c := range resp.Cookies() {
 		if c.Name == "mcp_proxy_session" {
-			return c
+			return c, nil
 		}
 	}
-	t.Fatal("no session cookie after invite")
-	return nil
+	return nil, errors.New("set password: no session cookie")
 }
 
 func TestMultiUserPortalAndVisibility(t *testing.T) {

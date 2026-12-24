@@ -151,7 +151,7 @@ func strictTransport(baseURL string, next http.Handler) http.Handler {
 }
 
 // OpsHandler serves the ops endpoints: /metrics, /healthz (process up) and
-// /readyz (database reachable).
+// /readyz (database readable).
 func (s *Server) OpsHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", s.metrics.Handler())
@@ -159,7 +159,7 @@ func (s *Server) OpsHandler() http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		if err := s.store.DB().PingContext(r.Context()); err != nil {
+		if err := s.store.Ready(r.Context()); err != nil {
 			s.logger.Warn("readyz: database unreachable", "error", err)
 			http.Error(w, "database unreachable", http.StatusServiceUnavailable)
 			return

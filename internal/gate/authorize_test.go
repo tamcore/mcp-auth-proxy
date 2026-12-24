@@ -43,42 +43,41 @@ func (e *testEnv) storedExpiry(t *testing.T) time.Time {
 	return sess.ExpiresAt
 }
 
-// grantPaths are the ways to a session; each gets the caller's key as it was
-// loaded before any edit and returns the expiry reported to the caller.
-var grantPaths = map[string]func(*testing.T, *testEnv, *store.Key) time.Time{
-	"one-time code": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
-		t.Helper()
-		if _, err := e.gate.Block(t.Context(), stale, "t"); err != nil {
-			t.Fatal(err)
-		}
-		got, err := e.gate.Verify(t.Context(), stale, e.ntf.last().PendingOTP)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	},
-	"notification": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
-		t.Helper()
-		if _, err := e.gate.Block(t.Context(), stale, "t"); err != nil {
-			t.Fatal(err)
-		}
-		id := e.ntf.last().ID
-		if err := e.gate.Approve(t.Context(), id, e.gate.sig(id)); err != nil {
-			t.Fatal(err)
-		}
-		return e.storedExpiry(t)
-	},
-	"portal": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
-		t.Helper()
-		got, err := e.gate.Authorize(t.Context(), stale, time.Time{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
-	},
-}
-
 func TestGrantUsesTheCurrentKeyTTL(t *testing.T) {
+	// Each path gets the key as it was loaded before the edit and returns the
+	// expiry reported to the caller.
+	grantPaths := map[string]func(*testing.T, *testEnv, *store.Key) time.Time{
+		"one-time code": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
+			t.Helper()
+			if _, err := e.gate.Block(t.Context(), stale, "t"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := e.gate.Verify(t.Context(), stale, e.ntf.last().PendingOTP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		},
+		"notification": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
+			t.Helper()
+			if _, err := e.gate.Block(t.Context(), stale, "t"); err != nil {
+				t.Fatal(err)
+			}
+			id := e.ntf.last().ID
+			if err := e.gate.Approve(t.Context(), id, e.gate.sig(id)); err != nil {
+				t.Fatal(err)
+			}
+			return e.storedExpiry(t)
+		},
+		"portal": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
+			t.Helper()
+			got, err := e.gate.Authorize(t.Context(), stale, time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		},
+	}
 	for path, grant := range grantPaths {
 		for name, tc := range map[string]struct{ before, after, want time.Duration }{
 			"unchanged":        {time.Hour, time.Hour, time.Hour},

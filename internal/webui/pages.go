@@ -33,7 +33,7 @@ func portalData(globals []config.UpstreamConfig, own []*store.UserUpstream,
 		v := view.Key{
 			ID: k.ID, Ref: k.Ref(), Label: k.Label, Kind: k.Kind, Revoked: k.Revoked(),
 			Upstreams: keyServers(k.Upstreams, d.Servers),
-			LastUsed: k.LastUsedAt, LastSuccess: k.LastSuccessAt, SessionTTL: formatTTL(cfg.SessionTTL),
+			LastUsed:  k.LastUsedAt, LastSuccess: k.LastSuccessAt, SessionTTL: formatTTL(cfg.SessionTTL),
 			AllowedNetworks: formatNetworks(k.AllowedCIDRs), TrustedNetworks: formatNetworks(k.TrustedCIDRs),
 		}
 		if k.TTLSeconds > 0 {

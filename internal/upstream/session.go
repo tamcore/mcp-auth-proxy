@@ -221,6 +221,7 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callSt
 	pctx, pstatus := withCallStatus(pctx)
 	perr := sess.Ping(pctx, nil)
 	deadline := pctx.Err() // before cancel: a late status of this ping must not mask its timeout
+	code := pstatus.code.Load()
 	cancel()
 	if perr == nil || methodNotFound(perr) {
 		return sess, status, nil
@@ -237,7 +238,7 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callSt
 		perr = pstatus.wrap(ctx, perr)
 	}
 	u.logger.Info("upstream session lost, reconnecting", "upstream", u.cfg.Name,
-		"reason", FailureReason(perr), "status", pstatus.code.Load(), "error", ScrubError(perr))
+		"reason", FailureReason(perr), "status", code, "error", ScrubError(perr))
 	u.drop(sess)
 	rctx, status := withCallStatus(ctx)
 	sess, _, _, err = u.connect(rctx)

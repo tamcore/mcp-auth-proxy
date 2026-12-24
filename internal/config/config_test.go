@@ -137,6 +137,13 @@ users: [alice]
 admins: ["alice "]
 upstreams: [{name: e, command: [x]}]
 `,
+		"admin that is no user": `
+base_url: http://x
+state_dir: ./data
+users: [alice]
+admins: [bob]
+upstreams: [{name: e, command: [x]}]
+`,
 		"user name with spaces": `
 base_url: http://x
 state_dir: ./data

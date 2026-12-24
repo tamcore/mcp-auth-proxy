@@ -185,9 +185,7 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		if err := json.Unmarshal(args, &m); err != nil {
 			return nil, fmt.Errorf("upstream %s: decode arguments: %w", u.cfg.Name, err)
 		}
-		if m != nil {
-			params.Arguments = args // raw: decoding would round numbers to float64
-		}
+		params.Arguments = args // raw: decoding would round numbers to float64
 	}
 	sess, lstatus, err := u.liveSession(ctx)
 	if err != nil {

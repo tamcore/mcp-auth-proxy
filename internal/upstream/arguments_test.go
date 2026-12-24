@@ -40,8 +40,8 @@ func TestCallForwardsArgumentsUnchanged(t *testing.T) {
 		"decimals":             `{"a":0.1234567890123456789,"b":1.0,"c":1e2}`,
 		"null and other types": `{"a":null,"b":"1","c":true}`,
 		"empty object":         `{}`,
-		"no arguments":         ``,
-		"null arguments":       `null`,
+		"omitted arguments":    ``,
+		"explicit null":        `null`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := u.Call(t.Context(), "record", json.RawMessage(args)); err != nil {
@@ -52,7 +52,7 @@ func TestCallForwardsArgumentsUnchanged(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := args
-			if want == "" || want == "null" {
+			if want == "" {
 				want = "{}"
 			}
 			if compact.String() != want {

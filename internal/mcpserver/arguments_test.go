@@ -13,8 +13,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
-func TestProxiedNumbersReachUpstreamAndAuditExactly(t *testing.T) {
-	const want = `{"id":9007199254740993}`
+func TestProxiedArgumentsReachUpstreamAndAuditExactly(t *testing.T) {
 	got := make(chan string, 1)
 	up := mcp.NewServer(&mcp.Implementation{Name: "up", Version: "1"}, nil)
 	up.AddTool(&mcp.Tool{Name: echoToolName, InputSchema: map[string]any{"type": "object"}},
@@ -40,22 +39,25 @@ func TestProxiedNumbersReachUpstreamAndAuditExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := connectClient(t, srv).CallTool(t.Context(), &mcp.CallToolParams{
-		Name: "echo__" + echoToolName, Arguments: json.RawMessage(want)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.IsError {
-		t.Fatal("call failed")
-	}
-	if sent := <-got; sent != want {
-		t.Fatalf("upstream received %s, want %s", sent, want)
-	}
-	entries, err := p.store.ListAuditForUser(t.Context(), uid, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Arguments != want {
-		t.Fatalf("audit entries: %+v", entries)
+	sess := connectClient(t, srv)
+	for _, want := range []string{`{"id":9007199254740993}`, `{}`, `null`} {
+		res, err := sess.CallTool(t.Context(), &mcp.CallToolParams{
+			Name: "echo__" + echoToolName, Arguments: json.RawMessage(want)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.IsError {
+			t.Fatalf("%s: call failed", want)
+		}
+		if sent := <-got; sent != want {
+			t.Errorf("upstream received %s, want %s", sent, want)
+		}
+		entries, err := p.store.ListAuditForUser(t.Context(), uid, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Arguments != want {
+			t.Errorf("audit for %s: %+v", want, entries)
+		}
 	}
 }

@@ -129,21 +129,26 @@ func TestDeliveryNamesEachChannel(t *testing.T) {
 // TestGoneDevicesCountAsFailed uses the real sender. The store is blocked, so
 // the removal of the gone devices has not happened when the result is known.
 func TestGoneDevicesCountAsFailed(t *testing.T) {
-	ntfy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	t.Cleanup(ntfy.Close)
 	const gone404, gone410, ok = http.StatusNotFound, http.StatusGone, http.StatusCreated
 	for name, tc := range map[string]struct {
-		server       string
+		ntfy         int
 		statuses     []int
 		sent, failed []string
 	}{
-		"only a gone device":   {"", []int{gone410}, nil, []string{oneDevice}},
-		"only unknown devices": {"", []int{gone404, gone410}, nil, []string{"2 devices"}},
-		"beside a working one": {"", []int{gone404, ok}, []string{oneDevice}, []string{oneDevice}},
-		"beside ntfy":          {ntfy.URL, []int{gone410}, []string{channelNtfy}, []string{oneDevice}},
+		"only a gone device":   {http.StatusForbidden, []int{gone410}, nil, []string{channelNtfy, oneDevice}},
+		"only unknown devices": {http.StatusForbidden, []int{gone404, gone410}, nil, []string{channelNtfy, "2 devices"}},
+		"beside a working one": {http.StatusForbidden, []int{gone404, ok}, []string{oneDevice},
+			[]string{channelNtfy, oneDevice}},
+		"beside ntfy": {http.StatusOK, []int{gone410}, []string{channelNtfy}, []string{oneDevice}},
 	} {
-		n, ch := newChannelsNotifier(t, tc.server, nil)
-		sender, unblock := senderWithBlockedStore(t, n.store, tc.statuses)
+		published := make(chan struct{})
+		ntfy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.ntfy)
+			close(published)
+		}))
+		t.Cleanup(ntfy.Close)
+		n, ch := newChannelsNotifier(t, ntfy.URL, nil)
+		sender, unblock := senderWithBlockedStore(t, n.store, tc.statuses, published)
 		d, err := n.WithDevices(sender).Notify(t.Context(), ch, "k")
 		if !slices.Equal(d.Sent, tc.sent) || !slices.Equal(d.Failed, tc.failed) || (err == nil) != (len(tc.sent) > 0) {
 			t.Errorf("%s: sent %q, failed %q, error %v", name, d.Sent, d.Failed, err)
@@ -157,8 +162,10 @@ func TestGoneDevicesCountAsFailed(t *testing.T) {
 }
 
 // senderWithBlockedStore returns a sender for one device per status. After the
-// last answer the store is blocked until unblock is called.
-func senderWithBlockedStore(t *testing.T, st *store.Store, statuses []int) (s *webpush.Sender, unblock func()) {
+// last answer the store is blocked until unblock is called. The devices answer
+// after published, because ntfy needs the store to load its target.
+func senderWithBlockedStore(t *testing.T, st *store.Store, statuses []int,
+	published <-chan struct{}) (s *webpush.Sender, unblock func()) {
 	t.Helper()
 	for i := range statuses {
 		saveDevice(t, st, i)
@@ -170,6 +177,11 @@ func senderWithBlockedStore(t *testing.T, st *store.Store, statuses []int) (s *w
 		i, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/"))
 		if err != nil {
 			return nil, err
+		}
+		select {
+		case <-published:
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
 		}
 		if left.Add(-1) == 0 {
 			c, err := st.DB().Conn(context.Background())

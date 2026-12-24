@@ -79,7 +79,7 @@ func (ui *WebUI) handleUpstreamLink(w http.ResponseWriter, r *http.Request) {
 	up := upstream.NewFromConfig(c, ui.store, nil, ui.logger).WithOwner(user.ID)
 	req, err := up.BeginLink(ui.linkCallbackURL())
 	if err != nil {
-		ui.logger.Error("begin upstream link", "upstream", c.Name, "error", err)
+		ui.logger.Error("begin upstream link", "upstream", c.Name, "error", upstream.ScrubError(err))
 		http.Error(w, "could not start link", http.StatusInternalServerError)
 		return
 	}
@@ -112,7 +112,8 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 	}
 	up := upstream.NewFromConfig(c, ui.store, nil, ui.logger).WithOwner(user.ID)
 	if err := up.FinishLink(r.Context(), l.req, q.Get("code")); err != nil {
-		ui.logger.Error("finish upstream link", "upstream", l.name, "user", user.Username, "error", err)
+		ui.logger.Error("finish upstream link", "upstream", l.name, "user", user.Username,
+			"error", upstream.ScrubError(err))
 		ui.renderPortalStatus(w, r, user, http.StatusBadGateway, "", "Linking "+l.name+" failed. Try again later.")
 		return
 	}

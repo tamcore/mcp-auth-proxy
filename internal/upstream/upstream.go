@@ -40,13 +40,13 @@ type Upstream struct {
 	closed  bool
 	// gen changes with every new or dropped session (see Generation).
 	gen uint64
-	// dialing admits one connect at a time; waiters give up with their
-	// context or when done closes (Close), which also cancels the dial.
 	// pingTimeout overrides the package default when set (tests).
 	pingTimeout time.Duration
-	dialing     chan struct{}
-	done        chan struct{}
-	cancelDial  context.CancelFunc
+	// dialing admits one connect at a time; waiters give up with their
+	// context or when done closes (Close), which also cancels the dial.
+	dialing    chan struct{}
+	done       chan struct{}
+	cancelDial context.CancelFunc
 }
 
 // Pool is the set of configured upstreams by name.

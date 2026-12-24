@@ -42,10 +42,24 @@ func portalData(globals []config.UpstreamConfig, own []*store.UserUpstream,
 		}
 		d.Keys = append(d.Keys, v)
 	}
+	for i := range d.Servers {
+		d.Servers[i].UsedBy = usedBy(d.Servers[i].Name, d.Keys)
+	}
 	for _, c := range cfg.OAuth.Clients {
 		d.OAuthClients = append(d.OAuthClients, c.Name)
 	}
 	return d
+}
+
+// usedBy names the keys that have the server and still work.
+func usedBy(server string, keys []view.Key) string {
+	var out []string
+	for _, k := range keys {
+		if !k.Revoked && k.Has(server) {
+			out = append(out, k.Label+" #"+k.Ref)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func responsesLabel(c config.AuditConfig) string {

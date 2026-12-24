@@ -36,6 +36,8 @@ type Server struct {
 	// Replaces is the kind of the configured server of the same name that this
 	// own one takes precedence over, empty for none.
 	Replaces string
+	// UsedBy lists the keys that have the server, empty for none.
+	UsedBy string
 	// Unusable marks an own server that the proxy does not start for this user.
 	Unusable bool
 }
@@ -87,6 +89,7 @@ func (k Key) Missing() string {
 // PortalData feeds portal.tmpl. NewToken is set once, right after creation.
 type PortalData struct {
 	Error        string
+	Form         FormState
 	NoPushTarget bool
 	Pending      []Pending
 	NewToken     string

@@ -82,6 +82,18 @@ func New(logger *slog.Logger) *Renderer {
 			return string([]rune(name)[:1])
 		},
 		"navItems": navItems,
+		"usedBy": func(keys string) string {
+			if keys == "" {
+				return "No key uses it."
+			}
+			return "Keys that use it: " + keys + "."
+		},
+		"fallbackNote": func(s Server) string {
+			if s.Replaces == "" || s.UsedBy == "" {
+				return ""
+			}
+			return " They then use the " + s.Replaces + " server of the same name."
+		},
 		"toolCallsLabel": func(retention string) string {
 			if retention == "" {
 				return "Tool calls"

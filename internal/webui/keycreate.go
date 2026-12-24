@@ -81,12 +81,12 @@ func (ui *WebUI) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 	}
 	names, err := ui.validateChosenUpstreams(r.Context(), user, r.PostForm[upstreamField])
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		ui.refuseForm(w, r, user, "create", "", fieldError{upstreamField, err.Error()})
 		return
 	}
-	ttl, err := parseKeyTTL(r.PostForm.Get("ttl"))
+	ttl, err := parseKeyTTL(r.PostForm.Get(ttlField))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		ui.refuseForm(w, r, user, "create", "", fieldError{ttlField, err.Error()})
 		return
 	}
 	submission := r.PostForm.Get(submissionField)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -98,11 +99,13 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 	q := r.URL.Query()
 	l, ok := ui.links.take(q.Get("state"), user.ID, time.Now())
 	if !ok {
-		ui.renderPortalStatus(w, r, user, http.StatusBadRequest, "", "Link request unknown or expired. Start it again.")
+		ui.renderPortal(w, r, user, http.StatusBadRequest,
+			view.PortalData{Error: "Link request unknown or expired. Start it again."})
 		return
 	}
 	if e := q.Get("error"); e != "" {
-		ui.renderPortalStatus(w, r, user, http.StatusBadRequest, "", "Authorization for "+l.name+" failed: "+e)
+		ui.renderPortal(w, r, user, http.StatusBadRequest,
+			view.PortalData{Error: "Authorization for " + l.name + " failed: " + e})
 		return
 	}
 	c, ok := ui.oauthUpstream(l.name, user.Username)
@@ -114,7 +117,8 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 	if err := up.FinishLink(r.Context(), l.req, q.Get("code")); err != nil {
 		ui.logger.Error("finish upstream link", "upstream", l.name, "user", user.Username,
 			"error", upstream.ScrubError(err))
-		ui.renderPortalStatus(w, r, user, http.StatusBadGateway, "", "Linking "+l.name+" failed. Try again later.")
+		ui.renderPortal(w, r, user, http.StatusBadGateway,
+			view.PortalData{Error: "Linking " + l.name + " failed. Try again later."})
 		return
 	}
 	ui.upstreamsChanged(user.ID)

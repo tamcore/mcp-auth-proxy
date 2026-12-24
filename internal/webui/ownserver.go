@@ -1,0 +1,119 @@
+package webui
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
+)
+
+const (
+	serverForm   = "server"
+	commandField = "command"
+	bearerField  = "bearer"
+)
+
+// fieldError is an input error that the user can correct at a field.
+type fieldError struct{ field, message string }
+
+// parseOwnServer reads the form for an own server.
+func parseOwnServer(f url.Values, admin bool) (*store.UserUpstream, *fieldError) {
+	name := strings.TrimSpace(f.Get(nameField))
+	address := strings.TrimSpace(f.Get(urlField))
+	command := strings.TrimSpace(f.Get(commandField))
+	bearer := strings.TrimSpace(f.Get(bearerField))
+	switch {
+	case name == "":
+		return nil, &fieldError{nameField, "Enter a name for the server."}
+	case address == "" && command == "" && admin:
+		return nil, &fieldError{urlField, "Enter a URL or a command."}
+	case address == "" && command == "":
+		return nil, &fieldError{urlField, "Enter the URL of the server."}
+	case address != "" && command != "":
+		return nil, &fieldError{commandField, "Enter a URL or a command, not both."}
+	case bearer != "" && address == "":
+		return nil, &fieldError{bearerField, "A bearer token works only with a URL. Remove it or enter a URL."}
+	}
+	up := &store.UserUpstream{Name: name, URL: address, CreatedAt: time.Now().UTC()}
+	if command != "" {
+		up.Command = strings.Fields(command)
+	}
+	if bearer != "" {
+		up.Headers = map[string]string{"Authorization": "Bearer " + bearer}
+	}
+	return up, nil
+}
+
+func (ui *WebUI) handleAddUpstream(w http.ResponseWriter, r *http.Request) {
+	user, ok := ui.sessions.Require(w, r, ui.store)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "unreadable form", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(r.PostForm.Get(commandField)) != "" && !user.Admin {
+		http.Error(w, "only admins may add stdio command servers", http.StatusForbidden)
+		return
+	}
+	up, invalid := parseOwnServer(r.PostForm, user.Admin)
+	if invalid == nil {
+		invalid = ui.checkOwnServer(r, user, up)
+	}
+	if invalid != nil {
+		if r.PostForm.Get(bearerField) != "" && invalid.field != bearerField {
+			invalid.message += " Enter the bearer token again, too."
+		}
+		ui.refuseForm(w, r, user, serverForm, "", *invalid)
+		return
+	}
+	id := make([]byte, 8)
+	_, _ = rand.Read(id)
+	up.ID, up.UserID = "us_"+hex.EncodeToString(id), user.ID
+	if err := ui.store.CreateUserUpstream(r.Context(), up); err != nil {
+		ui.logger.Error("save own upstream", "user", user.Username, "error", err)
+		http.Error(w, "could not save the server", http.StatusInternalServerError)
+		return
+	}
+	ui.upstreamsChanged(user.ID)
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+// checkOwnServer refuses a name that the user already has and an address that
+// is not an MCP server.
+func (ui *WebUI) checkOwnServer(r *http.Request, user *store.User, up *store.UserUpstream) *fieldError {
+	isTaken := func(o *store.UserUpstream) bool { return o.Name == up.Name }
+	if slices.ContainsFunc(ui.ownUpstreams(r, user.ID), isTaken) {
+		return &fieldError{nameField, "You already have a server with this name."}
+	}
+	if up.URL == "" {
+		return nil
+	}
+	if err := ui.probeMCP(r.Context(), up); err != nil {
+		ui.logger.Warn("own upstream is not an MCP server", "user", user.Username, "upstream", up.Name,
+			"error", upstream.ScrubError(err))
+		return &fieldError{urlField, "This address did not answer as an MCP server."}
+	}
+	return nil
+}
+
+func (ui *WebUI) handleDeleteUpstream(w http.ResponseWriter, r *http.Request) {
+	user, ok := ui.sessions.Require(w, r, ui.store)
+	if !ok {
+		return
+	}
+	_ = r.ParseForm()
+	if err := ui.store.DeleteUserUpstream(r.Context(), user.ID, r.PostForm.Get("id")); err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	ui.upstreamsChanged(user.ID)
+	http.Redirect(w, r, "/", http.StatusFound)
+}

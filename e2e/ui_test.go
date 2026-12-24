@@ -157,12 +157,12 @@ func TestUIPortalFlow(t *testing.T) {
 	}
 	assertBrowserTime(t, key.Locator("time").First())
 	uiRenewUntil(t, key)
-	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Revoke"}).Click())
+	confirmAction(t, key, revokeButton)
 	must(t, expect.Locator(key.GetByText("revoked")).ToBeVisible())
 
 	must(t, page.Locator("#up-name").Fill("mine"))
 	must(t, page.Locator("#up-url").Fill(httpMCPUpstream(t)))
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Add server"}).Click())
+	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: addServerButton}).Click())
 	own := page.GetByTestId("server").Filter(playwright.LocatorFilterOptions{HasText: "mine"})
 	must(t, own.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Tools"}).Click())
 	dialog := page.Locator("#tools-dialog")
@@ -173,7 +173,7 @@ func TestUIPortalFlow(t *testing.T) {
 	must(t, echo.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Tools"}).Click())
 	must(t, expect.Locator(dialog.Locator("[data-tools-list] li").First()).ToContainText("echo"))
 	must(t, dialog.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Close"}).Click())
-	must(t, own.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Delete"}).Click())
+	confirmAction(t, own, deleteButton)
 	must(t, expect.Locator(own).ToHaveCount(0))
 
 	gotoPath(t, page, "/portal/audit")
@@ -346,7 +346,7 @@ func TestUISettingsPasswordAndPasskeys(t *testing.T) {
 	lastUsed := page.GetByTestId("passkey").Locator("time").Last()
 	must(t, expect.Locator(lastUsed).ToHaveAttribute("title", regexp.MustCompile(` UTC$`)))
 	must(t, expect.Locator(page.GetByTestId("passkey")).Not().ToContainText("UTC"))
-	must(t, page.GetByTestId("passkey").GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Delete"}).Click())
+	confirmAction(t, page.GetByTestId("passkey"), deleteButton)
 	must(t, expect.Locator(page.GetByText("Passkey removed.")).ToBeVisible())
 	must(t, expect.Locator(page.GetByTestId("passkey")).ToHaveCount(0))
 }

@@ -37,10 +37,7 @@
         <strong>{{.Name}}</strong>
         <p class="muted text-xs">added {{when (ptr .Created)}} · last used {{when .LastUsed}}</p>
       </div>
-      <form method="post" action="/settings/passkeys/delete">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <button class="btn-danger">Delete</button>
-      </form>
+      {{template "confirm" (list (printf "passkey-%s" .ID) "/settings/passkeys/delete" "id" .ID "Delete" (printf "Delete passkey %s?" .Name) "You can no longer log in with it. You cannot undo this.")}}
     </li>
     {{end}}
   </ul>

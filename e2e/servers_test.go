@@ -62,7 +62,7 @@ func TestUIOwnServerOverridesAndFallsBack(t *testing.T) {
 
 	gotoPath(t, page, "/")
 	for _, name := range []string{echo, extra} {
-		must(t, row(name).Locator("form[action='/portal/upstream/delete'] button").Click())
+		confirmAction(t, row(name), deleteButton)
 		must(t, expect.Locator(page.GetByTestId("server-note").Filter(
 			playwright.LocatorFilterOptions{HasText: "delete"})).ToHaveCount(map[string]int{echo: 1, extra: 0}[name]))
 	}

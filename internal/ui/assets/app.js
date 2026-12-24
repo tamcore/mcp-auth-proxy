@@ -299,6 +299,15 @@
   apply();
   system.addEventListener("change", apply);
   document.addEventListener("DOMContentLoaded", checkPasskeys);
+  // A confirmed action is sent once, also after a double click.
+  document.addEventListener("submit", (e) => {
+    if (!e.target.matches("[data-once]")) return;
+    if (e.target.dataset.sent) e.preventDefault();
+    e.target.dataset.sent = "1";
+  });
+  window.addEventListener("pageshow", () => {
+    for (const form of document.querySelectorAll("[data-sent]")) delete form.dataset.sent;
+  });
   document.addEventListener("DOMContentLoaded", copyStatus);
   document.addEventListener("DOMContentLoaded", watchPending);
   document.addEventListener("DOMContentLoaded", apply);

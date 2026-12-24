@@ -6,6 +6,7 @@
 <section class="card" aria-labelledby="password">
   <h2 id="password" class="card-title">Change password</h2>
   <p class="muted mb-4">All your other browser sessions are logged out; this one stays.</p>
+  {{if and .PasskeysEnabled .Passkeys}}<p class="mb-4 text-sm" data-testid="remaining-passkeys">These passkeys still log in after the change: {{range $i, $p := .Passkeys}}{{if $i}}, {{end}}<strong>{{$p.Name}}</strong>{{end}}. <a href="#passkeys">Delete</a> those that you do not trust.</p>{{end}}
   <form method="post" action="/settings/password" class="grid gap-4 sm:grid-cols-3">
     <div>
       <label class="field-label" for="current">Current password</label>
@@ -49,8 +50,13 @@
       <label class="field-label" for="passkey-name">Name</label>
       <input class="field" id="passkey-name" type="text" maxlength="60" placeholder="e.g. MacBook Touch ID">
     </div>
+    <div class="min-w-48 flex-1">
+      <label class="field-label" for="passkey-current">Current password</label>
+      <input class="field" id="passkey-current" type="password" autocomplete="current-password" aria-describedby="passkey-confirm">
+    </div>
     <button type="button" class="btn" data-passkey-add>Add passkey</button>
   </div>
+  <p class="muted mt-3" id="passkey-confirm">Your current password confirms that it is you.{{if .Passkeys}} Or leave it empty and confirm with a passkey that you have.{{end}}</p>
   <p class="alert-error mt-3" role="alert" data-passkey-error hidden></p>
   {{end}}
 </section>

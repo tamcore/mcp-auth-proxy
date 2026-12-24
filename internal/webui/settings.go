@@ -67,6 +67,9 @@ func (ui *WebUI) renderSettings(w http.ResponseWriter, r *http.Request, user *st
 			ID: base64.RawURLEncoding.EncodeToString(p.ID), Name: p.Name, Created: p.CreatedAt, LastUsed: p.LastUsedAt,
 		})
 	}
+	if done == "password" && len(d.Passkeys) > 0 {
+		d.Flash += " Your passkeys still log in; delete those that you do not trust."
+	}
 	ui.pushDevices(r, user, &d)
 	ui.pages.Render(w, status, "settings", page("Settings", user, d))
 }
@@ -93,14 +96,13 @@ func (ui *WebUI) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pw := r.PostForm.Get("password")
-	current, checked := ui.checkPassword(r.Context(), user.PasswordHash, r.PostForm.Get("current"))
+	status, msg := ui.confirmPassword(r, user, r.PostForm.Get("current"))
 	switch {
-	case !checked:
-		http.Error(w, "busy, try again", http.StatusServiceUnavailable)
+	case status == http.StatusServiceUnavailable:
+		http.Error(w, msg, status)
 		return
-	case !current:
-		ui.logger.Warn("password change: wrong current password", "user", user.Username, "remote", r.RemoteAddr)
-		ui.renderSettings(w, r, user, http.StatusBadRequest, "The current password is wrong.", "")
+	case status != http.StatusOK:
+		ui.renderSettings(w, r, user, status, msg, "")
 		return
 	case len(pw) < minPasswordLen:
 		ui.renderSettings(w, r, user, http.StatusBadRequest, "The new password must have at least 8 characters.", "")

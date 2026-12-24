@@ -21,6 +21,7 @@ const (
 	ceremonyCookie = "mcp_proxy_webauthn"
 	ceremonyTTL    = 5 * time.Minute
 	passkeyNameMax = 60
+	startFailed    = "could not start"
 )
 
 // newWebAuthn derives the relying party from base_url: the host is the RP ID,
@@ -65,14 +66,25 @@ func (ui *WebUI) loadPasskeyUser(r *http.Request, user *store.User) (*passkeyUse
 	return pu, nil
 }
 
+// ceremonyKind says what a ceremony is for. A challenge of one kind must never
+// finish another one: a confirmation starts without a proof.
+type ceremonyKind int
+
+const (
+	loginCeremony ceremonyKind = iota
+	confirmCeremony
+	registerCeremony
+)
+
 type ceremony struct {
+	kind     ceremonyKind
 	data     webauthn.SessionData
 	userID   string
 	deadline time.Time
 }
 
-// maxCeremonies caps open ceremonies per kind (login, registration): passkey
-// login begins unauthenticated. A full kind drops its oldest ceremony instead
+// maxCeremonies caps open ceremonies per kind: passkey login begins
+// unauthenticated. A full kind drops its oldest ceremony instead
 // of refusing, so a login flood cannot lock out real logins, only make one
 // retry, and never touches registrations.
 const maxCeremonies = 1000
@@ -85,7 +97,7 @@ type ceremonies struct {
 }
 
 // start stores a ceremony and sets the cookie that names it.
-func (c *ceremonies) start(w http.ResponseWriter, data *webauthn.SessionData, userID string) error {
+func (c *ceremonies) start(w http.ResponseWriter, kind ceremonyKind, data *webauthn.SessionData, userID string) error {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return err
@@ -93,8 +105,8 @@ func (c *ceremonies) start(w http.ResponseWriter, data *webauthn.SessionData, us
 	id := base64.RawURLEncoding.EncodeToString(raw)
 	now := time.Now()
 	c.mu.Lock()
-	c.makeRoom(now, userID == "")
-	c.m[id] = ceremony{data: *data, userID: userID, deadline: now.Add(ceremonyTTL)}
+	c.makeRoom(now, kind)
+	c.m[id] = ceremony{kind: kind, data: *data, userID: userID, deadline: now.Add(ceremonyTTL)}
 	c.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: ceremonyCookie, Value: id, Path: "/", MaxAge: int(ceremonyTTL / time.Second),
 		HttpOnly: true, Secure: c.secure, SameSite: http.SameSiteStrictMode})
@@ -103,13 +115,13 @@ func (c *ceremonies) start(w http.ResponseWriter, data *webauthn.SessionData, us
 
 // makeRoom drops expired ceremonies, then the oldest of the given kind if
 // that kind is full. The caller holds c.mu.
-func (c *ceremonies) makeRoom(now time.Time, isLogin bool) {
+func (c *ceremonies) makeRoom(now time.Time, kind ceremonyKind) {
 	n, oldest := 0, ""
 	for k, v := range c.m {
 		switch {
 		case now.After(v.deadline):
 			delete(c.m, k)
-		case (v.userID == "") == isLogin:
+		case v.kind == kind:
 			n++
 			if oldest == "" || v.deadline.Before(c.m[oldest].deadline) {
 				oldest = k
@@ -121,9 +133,9 @@ func (c *ceremonies) makeRoom(now time.Time, isLogin bool) {
 	}
 }
 
-// finish removes and returns the request's ceremony if it is live and belongs
-// to userID ("" for passkey login).
-func (c *ceremonies) finish(r *http.Request, userID string) (*webauthn.SessionData, bool) {
+// finish removes and returns the request's ceremony if it is live, of this kind
+// and belongs to userID ("" for passkey login).
+func (c *ceremonies) finish(r *http.Request, kind ceremonyKind, userID string) (*webauthn.SessionData, bool) {
 	ck, err := r.Cookie(ceremonyCookie)
 	if err != nil {
 		return nil, false
@@ -132,7 +144,7 @@ func (c *ceremonies) finish(r *http.Request, userID string) (*webauthn.SessionDa
 	defer c.mu.Unlock()
 	cer, ok := c.m[ck.Value]
 	delete(c.m, ck.Value)
-	if !ok || cer.userID != userID || time.Now().After(cer.deadline) {
+	if !ok || cer.kind != kind || cer.userID != userID || time.Now().After(cer.deadline) {
 		return nil, false
 	}
 	return &cer.data, true
@@ -146,7 +158,8 @@ func (ui *WebUI) passkeysOff(w http.ResponseWriter) bool {
 	return false
 }
 
-// handlePasskeyBegin starts registering a discoverable passkey.
+// handlePasskeyBegin starts registering a discoverable passkey. The request
+// must confirm who sends it; the registration ceremony is the record of that.
 func (ui *WebUI) handlePasskeyBegin(w http.ResponseWriter, r *http.Request) {
 	user, ok := ui.sessions.Require(w, r, ui.store)
 	if !ok || ui.passkeysOff(w) {
@@ -157,6 +170,10 @@ func (ui *WebUI) handlePasskeyBegin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: "could not load passkeys"})
 		return
 	}
+	if status, msg := ui.confirmUser(r, pu); status != http.StatusOK {
+		writeJSON(w, status, map[string]string{errorField: msg})
+		return
+	}
 	creation, data, err := ui.webauthn.BeginRegistration(pu,
 		webauthn.WithAuthenticatorSelection(protocol.AuthenticatorSelection{
 			ResidentKey:        protocol.ResidentKeyRequirementRequired,
@@ -165,11 +182,11 @@ func (ui *WebUI) handlePasskeyBegin(w http.ResponseWriter, r *http.Request) {
 		}),
 		webauthn.WithExclusions(webauthn.Credentials(pu.creds).CredentialDescriptors()))
 	if err == nil {
-		err = ui.ceremonies.start(w, data, user.ID)
+		err = ui.ceremonies.start(w, registerCeremony, data, user.ID)
 	}
 	if err != nil {
 		ui.logger.Error("begin passkey registration", "user", user.Username, "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: "could not start"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: startFailed})
 		return
 	}
 	writeJSON(w, http.StatusOK, creation)
@@ -181,7 +198,7 @@ func (ui *WebUI) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	if !ok || ui.passkeysOff(w) {
 		return
 	}
-	data, ok := ui.ceremonies.finish(r, user.ID)
+	data, ok := ui.ceremonies.finish(r, registerCeremony, user.ID)
 	pu, err := ui.loadPasskeyUser(r, user)
 	if !ok || err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{errorField: "registration expired; start again"})
@@ -195,7 +212,7 @@ func (ui *WebUI) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := json.Marshal(cred)
 	if err == nil {
-		err = ui.store.AddPasskey(r.Context(), &store.Passkey{ID: cred.ID, UserID: user.ID,
+		err = ui.store.AddPasskey(r.Context(), user, &store.Passkey{ID: cred.ID,
 			Name: passkeyName(r.URL.Query().Get("name")), Credential: string(raw), CreatedAt: time.Now().UTC()})
 	}
 	if err != nil {
@@ -244,11 +261,11 @@ func (ui *WebUI) handleLoginPasskeyBegin(w http.ResponseWriter, r *http.Request)
 	assertion, data, err := ui.webauthn.BeginDiscoverableLogin(
 		webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err == nil {
-		err = ui.ceremonies.start(w, data, "")
+		err = ui.ceremonies.start(w, loginCeremony, data, "")
 	}
 	if err != nil {
 		ui.logger.Error("begin passkey login", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: "could not start"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: startFailed})
 		return
 	}
 	writeJSON(w, http.StatusOK, assertion)
@@ -259,7 +276,7 @@ func (ui *WebUI) handleLoginPasskeyFinish(w http.ResponseWriter, r *http.Request
 	if ui.passkeysOff(w) {
 		return
 	}
-	data, ok := ui.ceremonies.finish(r, "")
+	data, ok := ui.ceremonies.finish(r, loginCeremony, "")
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{errorField: "login expired; try again"})
 		return
@@ -277,12 +294,7 @@ func (ui *WebUI) handleLoginPasskeyFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	user := found.(*passkeyUser).user
-	// The stored sign count must advance, or a cloned key goes undetected.
-	raw, err := json.Marshal(cred)
-	if err == nil {
-		err = ui.store.MarkPasskeyUsed(r.Context(), cred.ID, string(raw), time.Now().UTC())
-	}
-	if err != nil {
+	if err := ui.markPasskeyUsed(r, cred); err != nil {
 		ui.logger.Error("mark passkey used", "user", user.Username, "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: "could not record the login"})
 		return

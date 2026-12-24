@@ -322,12 +322,17 @@ func TestUIMobileNoHorizontalScroll(t *testing.T) {
 // always verifies the user.
 func addVirtualAuthenticator(t *testing.T, page playwright.Page) {
 	t.Helper()
+	addAuthenticator(t, page, "internal")
+}
+
+func addAuthenticator(t *testing.T, page playwright.Page, transport string) {
+	t.Helper()
 	cdp, err := page.Context().NewCDPSession(page)
 	must(t, err)
 	_, err = cdp.Send("WebAuthn.enable", map[string]any{})
 	must(t, err)
 	_, err = cdp.Send("WebAuthn.addVirtualAuthenticator", map[string]any{"options": map[string]any{
-		"protocol": "ctap2", "transport": "internal", "hasResidentKey": true,
+		"protocol": "ctap2", "transport": transport, "hasResidentKey": true,
 		"hasUserVerification": true, "isUserVerified": true, "automaticPresenceSimulation": true,
 	}})
 	must(t, err)
@@ -340,16 +345,15 @@ func TestUISettingsPasswordAndPasskeys(t *testing.T) {
 	uiAcceptInvite(t, page, logs, "alice")
 
 	gotoPath(t, page, "/settings")
-	must(t, page.Locator("#passkey-name").Fill("e2e key"))
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Add passkey"}).Click())
-	must(t, expect.Locator(page.GetByText("Passkey added.")).ToBeVisible())
-	must(t, expect.Locator(page.GetByTestId("passkey")).ToContainText("e2e key"))
+	uiAddPasskey(t, page, "alice-password-1")
+	must(t, expect.Locator(page.GetByTestId("passkey")).ToContainText(passkeyLabel))
+	must(t, expect.Locator(page.GetByTestId("remaining-passkeys")).ToContainText(passkeyLabel))
 
 	must(t, page.Locator("#current").Fill("alice-password-1"))
 	must(t, page.Locator("#new-password").Fill("alice-password-2"))
 	must(t, page.Locator("#new-password2").Fill("alice-password-2"))
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Change password"}).Click())
-	must(t, expect.Locator(page.GetByText("Password changed.")).ToBeVisible())
+	must(t, expect.Locator(page.GetByText("Password changed.")).ToContainText("Your passkeys still log in"))
 
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: logoutButton}).Click())
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: passkeyButton}).Click())

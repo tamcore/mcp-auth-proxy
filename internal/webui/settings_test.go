@@ -107,7 +107,9 @@ func TestLoginRejectsOffsiteNext(t *testing.T) {
 func TestPasskeyCeremonyEndpoints(t *testing.T) {
 	_, ts := newLinkUI(t, "https://idp/token")
 	bob := login(t, ts, testBob, linkPw)
-	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/settings/passkeys/begin", nil)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/settings/passkeys/begin",
+		strings.NewReader(url.Values{currentField: {linkPw}}.Encode()))
+	req.Header.Set("Content-Type", formType)
 	req.AddCookie(bob)
 	resp, err := noRedirectClient().Do(req)
 	if err != nil {

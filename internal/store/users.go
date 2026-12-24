@@ -293,7 +293,7 @@ func (s *Store) InviteUser(ctx context.Context, token string, now time.Time) (*U
 }
 
 // ConsumeInvite atomically marks the token used, sets the user's password
-// hash, and returns the user, or ErrNotFound for unknown/expired/used tokens.
+// hash, removes the user's passkeys, and returns the user, or ErrNotFound for unknown/expired/used tokens.
 func (s *Store) ConsumeInvite(ctx context.Context, token, passwordHash string,
 	now, sessionsSince time.Time) (*User, error) {
 	hash := HashSecret(token)
@@ -332,6 +332,9 @@ func (s *Store) ConsumeInvite(ctx context.Context, token, passwordHash string,
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, sessions_since = ? WHERE id = ?`,
 		passwordHash, FormatTime(cutoff), userID); err != nil {
 		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM passkeys WHERE user_id = ?`, userID); err != nil {
+		return nil, fmt.Errorf("store: remove passkeys: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

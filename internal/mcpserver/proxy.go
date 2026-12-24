@@ -49,6 +49,7 @@ type Proxy struct {
 	forgets map[string]uint64
 
 	recordTimeout time.Duration
+	buildTimeout  time.Duration
 }
 
 // recordTimeout bounds the database writes after a call. The store has one
@@ -77,7 +78,7 @@ func New(o Options) *Proxy {
 		pool: o.Pool, store: o.Store, gate: o.Gate, metrics: o.Metrics, logger: o.Logger,
 		auditEnabled: o.AuditEnabled, logResponses: o.LogResponses, userClient: o.UserClient,
 		servers: map[string]cachedServer{}, userUps: map[string]map[string]*upstream.Upstream{},
-		forgets: map[string]uint64{}, recordTimeout: recordTimeout,
+		forgets: map[string]uint64{}, recordTimeout: recordTimeout, buildTimeout: buildTimeout,
 	}
 }
 

@@ -48,7 +48,8 @@ func (c countingConn) BeginTx(ctx context.Context, o driver.TxOptions) (driver.T
 }
 
 // populatedPortal has a user with the given number of keys, each with a
-// session, two OAuth servers of which one is linked, and many other accounts.
+// session, two OAuth servers of which one is linked, and many other accounts,
+// each with a key and a link.
 // It returns a function that renders the portal, and the statement counter.
 func populatedPortal(tb testing.TB, keys, otherUsers int) (render func() string, statements *atomic.Int64) {
 	tb.Helper()
@@ -73,11 +74,9 @@ func populatedPortal(tb testing.TB, keys, otherUsers int) (render func() string,
 	seedKeys(tb, st, testAlice, keys)
 	for i := range otherUsers {
 		seedKeys(tb, st, fmt.Sprintf("other%d", i), 1)
+		linkUpstream(tb, st, fmt.Sprintf("other%d", i), "oauth-b")
 	}
-	if err := st.SaveUpstreamToken(tb.Context(), &store.UpstreamToken{Upstream: "oauth-a", UserID: "u_" + testAlice,
-		AccessToken: "synthetic", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}); err != nil {
-		tb.Fatal(err)
-	}
+	linkUpstream(tb, st, testAlice, "oauth-a")
 	cookie := &http.Cookie{Name: SessionCookie, Value: ui.sessions.Issue(testAlice)}
 	return func() string {
 		rec := httptest.NewRecorder()
@@ -89,6 +88,15 @@ func populatedPortal(tb testing.TB, keys, otherUsers int) (render func() string,
 		}
 		return rec.Body.String()
 	}, statements
+}
+
+func linkUpstream(tb testing.TB, st *store.Store, user, name string) {
+	tb.Helper()
+	now := time.Now().UTC()
+	if err := st.SaveUpstreamToken(tb.Context(), &store.UpstreamToken{Upstream: name, UserID: "u_" + user,
+		AccessToken: "synthetic", CreatedAt: now, UpdatedAt: now}); err != nil {
+		tb.Fatal(err)
+	}
 }
 
 func seedKeys(tb testing.TB, st *store.Store, user string, keys int) {

@@ -1,8 +1,10 @@
 package store
 
 import (
+	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -51,5 +53,35 @@ func TestUserStateIsLimitedToTheUser(t *testing.T) {
 	linked, err := st.LinkedUpstreams(t.Context(), first)
 	if err != nil || !slices.Equal(slices.Collect(maps.Keys(linked)), []string{"for-" + first}) {
 		t.Errorf("linked: %v, %v", linked, err)
+	}
+}
+
+func TestUserStateUsesTheOwnerIndexes(t *testing.T) {
+	st := openTest(t)
+	for query, index := range map[string]string{
+		`SELECT upstream FROM upstream_tokens WHERE user_id = 'u'`:                             "idx_upstream_tokens_user",
+		`SELECT id FROM keys WHERE user_id = 'u' ORDER BY created_at DESC`:                     "idx_keys_user",
+		`SELECT s.key_id FROM sessions s JOIN keys k ON k.id = s.key_id WHERE k.user_id = 'u'`: "idx_keys_user",
+	} {
+		rows, err := st.DB().QueryContext(t.Context(), `EXPLAIN QUERY PLAN `+query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var step string
+			if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, step)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		all := strings.Join(plan, "; ")
+		if !strings.Contains(all, index+" (user_id=?)") || strings.Contains(all, "SCAN") {
+			t.Errorf("%s does not search by the owner: %s", query, all)
+		}
 	}
 }

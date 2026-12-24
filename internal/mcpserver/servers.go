@@ -41,8 +41,9 @@ type toolGen struct {
 // so a stalled upstream cannot hold up the key's other tools for long.
 const listTimeout = 15 * time.Second
 
-// A build asks this many upstreams at once and ends after buildTimeout, so one
-// slow upstream does not add to the wait for the others.
+// A build asks this many upstreams at once, so a slow one does not add to the
+// wait for the others. It ends after buildTimeout, also if the owner changes
+// their servers meanwhile and it starts again.
 const (
 	maxParallelLists = 8
 	buildTimeout     = 20 * time.Second
@@ -73,11 +74,13 @@ func (p *Proxy) ServerFor(ctx context.Context, key *store.Key) (*mcp.Server, err
 	if key.UserID != nil {
 		c.userID = *key.UserID
 	}
+	buildCtx, cancel := context.WithTimeout(ctx, p.buildTimeout) // for all attempts
+	defer cancel()
 	for {
 		p.mu.Lock()
 		gen := p.forgets[c.userID]
 		p.mu.Unlock()
-		srv, gens, complete := p.build(ctx, key)
+		srv, gens, complete := p.build(buildCtx, key)
 		c.srv, c.toolGens, c.retryAt = srv, gens, time.Time{}
 		if !complete {
 			c.retryAt = time.Now().Add(rebuildAfter)
@@ -93,6 +96,9 @@ func (p *Proxy) ServerFor(ctx context.Context, key *store.Key) (*mcp.Server, err
 		}
 		// ForgetUser ran during the build; its tools may be stale.
 		p.mu.Unlock()
+		if buildCtx.Err() != nil {
+			return p.newServer(key), nil // no time for another attempt; the next request asks again
+		}
 	}
 }
 
@@ -137,11 +143,17 @@ type discovered struct {
 	err   error
 }
 
+// newServer returns a server that has only the auth tool.
+func (p *Proxy) newServer(key *store.Key) *mcp.Server {
+	srv := mcp.NewServer(version.Implementation(), nil)
+	p.addAuthTool(srv, key)
+	return srv
+}
+
 // build assembles the key's server. A failing upstream only drops its own
 // tools; the result is then incomplete and rebuilt after rebuildAfter.
 func (p *Proxy) build(ctx context.Context, key *store.Key) (*mcp.Server, map[string]toolGen, bool) {
-	srv := mcp.NewServer(version.Implementation(), nil)
-	p.addAuthTool(srv, key)
+	srv := p.newServer(key)
 	gens := map[string]toolGen{}
 	complete := true
 	names := uniqueNames(key.Upstreams)
@@ -171,8 +183,6 @@ func uniqueNames(names []string) []string {
 // discover asks the upstreams at the same time and returns their answers in the
 // order of the names.
 func (p *Proxy) discover(ctx context.Context, key *store.Key, names []string) []discovered {
-	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
-	defer cancel()
 	found := make([]discovered, len(names))
 	owner, err := p.ownerOf(ctx, key)
 	slots := make(chan struct{}, maxParallelLists)
@@ -186,7 +196,7 @@ func (p *Proxy) discover(ctx context.Context, key *store.Key, names []string) []
 			select {
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
-				found[i] = p.listTools(ctx, owner, name)
+				found[i] = p.ask(ctx, owner, name)
 			case <-ctx.Done():
 				found[i].err = fmt.Errorf("mcpserver: upstream %s was not asked: %w", name, ctx.Err())
 			}
@@ -196,9 +206,23 @@ func (p *Proxy) discover(ctx context.Context, key *store.Key, names []string) []
 	return found
 }
 
-func (p *Proxy) listTools(ctx context.Context, owner *store.User, name string) (d discovered) {
+// ask returns the tools of one upstream, or an error when its time is over. The
+// SDK can take some seconds longer to tell a stalled server that a request was
+// cancelled; nobody waits for that.
+func (p *Proxy) ask(ctx context.Context, owner *store.User, name string) discovered {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
+	answer := make(chan discovered, 1)
+	go func() { answer <- p.listTools(ctx, owner, name) }()
+	select {
+	case d := <-answer:
+		return d
+	case <-ctx.Done():
+		return discovered{err: fmt.Errorf("mcpserver: upstream %s: %w", name, ctx.Err())}
+	}
+}
+
+func (p *Proxy) listTools(ctx context.Context, owner *store.User, name string) (d discovered) {
 	d.err = p.useFor(ctx, owner, name, func(u *upstream.Upstream) (err error) {
 		d.gen.up = u
 		d.tools, d.gen.gen, err = u.ToolSet(ctx)

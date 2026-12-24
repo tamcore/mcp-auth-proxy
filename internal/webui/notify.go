@@ -20,8 +20,57 @@ type Approvals interface {
 	Authorize(ctx context.Context, key *store.Key, until time.Time) (time.Time, error)
 }
 
-// handleNotifySave validates and stores the user's ntfy push target. Blank
-// topic/token keep the stored values, so they never have to be shown again.
+// Choices for the access token when a push target is saved.
+const (
+	tokenModeField = "token_mode"
+	tokenKeep      = "keep"
+	tokenReplace   = "replace"
+	tokenClear     = "clear"
+	urlField       = "url"
+)
+
+var (
+	errTokenOtherServer = errors.New("the saved access token belongs to another server; " +
+		"enter a token for this one or choose no token")
+	errTokenMissing    = errors.New("enter the new access token, or choose another option")
+	errTokenUnexpected = errors.New("an access token was entered, but the option to use it is not selected")
+	errTokenNoSaved    = errors.New("there is no saved push target to keep the access token of")
+	errTokenMode       = errors.New("unknown access token option")
+)
+
+// chooseNotifyToken returns the token to test and save. A saved token is only
+// ever used for the server it was saved for. prev is nil without a target.
+func chooseNotifyToken(mode, entered, server string, prev *store.UserNotify) (string, error) {
+	if mode == "" { // a script without the option: as entered, else what is saved
+		mode = tokenClear
+		if entered != "" {
+			mode = tokenReplace
+		} else if prev != nil && prev.Token != "" {
+			mode = tokenKeep
+		}
+	}
+	switch {
+	case mode == tokenReplace && entered == "":
+		return "", errTokenMissing
+	case mode == tokenReplace:
+		return entered, nil
+	case entered != "":
+		return "", errTokenUnexpected
+	case mode == tokenClear:
+		return "", nil
+	case mode != tokenKeep:
+		return "", errTokenMode
+	case prev == nil:
+		return "", errTokenNoSaved
+	case !ntfy.SameServer(server, prev.URL):
+		return "", errTokenOtherServer
+	}
+	return prev.Token, nil
+}
+
+// handleNotifySave tests a push target and then stores it; until the test
+// passes, the saved one stays in use. A blank topic keeps the saved one on the
+// same server.
 func (ui *WebUI) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 	user, ok := ui.sessions.Require(w, r, ui.store)
 	if !ok {
@@ -31,19 +80,24 @@ func (ui *WebUI) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unreadable form", http.StatusBadRequest)
 		return
 	}
-	topic := strings.TrimSpace(r.PostForm.Get("topic"))
-	token := strings.TrimSpace(r.PostForm.Get("token"))
-	if prev, err := ui.store.GetUserNotify(r.Context(), user.ID); err == nil {
-		if topic == "" {
-			topic = prev.Topic
-		}
-		if token == "" {
-			token = prev.Token
-		}
+	prev, err := ui.store.GetUserNotify(r.Context(), user.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		ui.logger.Error("load push target", "user", user.Username, "error", err)
+		http.Error(w, "could not load push target", http.StatusInternalServerError)
+		return
 	}
-	base, err := ntfy.Validate(r.Context(), ui.ntfy, r.PostForm.Get("url"), topic, token)
+	server, topic := r.PostForm.Get(urlField), strings.TrimSpace(r.PostForm.Get("topic"))
+	if topic == "" && prev != nil && ntfy.SameServer(server, prev.URL) {
+		topic = prev.Topic
+	}
+	entered := strings.TrimSpace(r.PostForm.Get("token"))
+	token, err := chooseNotifyToken(r.PostForm.Get(tokenModeField), entered, server, prev)
+	base := ""
+	if err == nil {
+		base, err = ntfy.Validate(r.Context(), ui.ntfy, server, topic, token)
+	}
 	if err != nil {
-		ui.renderSettings(w, r, user, http.StatusBadRequest, "Push target not saved: "+err.Error(), "")
+		ui.renderSettings(w, r, user, http.StatusBadRequest, notifyError(err, prev), "")
 		return
 	}
 	n := &store.UserNotify{UserID: user.ID, URL: base, Topic: topic, Token: token}
@@ -54,6 +108,26 @@ func (ui *WebUI) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 	}
 	ui.logger.Info("push target saved", "user", user.Username, "url", base)
 	http.Redirect(w, r, "/settings?done=notify", http.StatusSeeOther)
+}
+
+// tokenModeOr returns the option to preselect: mode if the form offers it, else
+// to keep a saved token or to use none.
+func tokenModeOr(mode string, hasToken bool) string {
+	switch {
+	case mode == tokenReplace, mode == tokenClear, mode == tokenKeep && hasToken:
+		return mode
+	case hasToken:
+		return tokenKeep
+	}
+	return tokenClear
+}
+
+func notifyError(err error, prev *store.UserNotify) string {
+	msg := "Push target not saved: " + err.Error() + "."
+	if prev != nil {
+		msg += " Your saved push target is still in use."
+	}
+	return msg
 }
 
 func (ui *WebUI) handleNotifyDelete(w http.ResponseWriter, r *http.Request) {

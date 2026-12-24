@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -41,10 +42,16 @@ func (ui *WebUI) renderSettings(w http.ResponseWriter, r *http.Request, user *st
 	n, err := ui.store.GetUserNotify(r.Context(), user.ID)
 	switch {
 	case err == nil:
-		d.NotifyURL, d.NotifyTopic = n.URL, n.Topic
+		d.NotifyURL, d.NotifyTopic, d.NotifyHasToken = n.URL, n.Topic, n.Token != ""
 	case !errors.Is(err, store.ErrNotFound):
 		ui.logger.Error("load push target", "user", user.Username, "error", err)
 	}
+	d.FormURL, d.FormTopic = cmp.Or(d.NotifyURL, "https://ntfy.sh"), d.NotifyTopic
+	if r.Method == http.MethodPost && r.PostForm.Has(urlField) { // a refused push target: keep the input
+		d.FormURL, d.FormTopic = r.PostForm.Get(urlField), r.PostForm.Get("topic")
+		d.FormTokenMode = r.PostForm.Get(tokenModeField)
+	}
+	d.FormTokenMode = tokenModeOr(d.FormTokenMode, d.NotifyHasToken)
 	pks, err := ui.store.ListPasskeys(r.Context(), user.ID)
 	if err != nil {
 		ui.logger.Error("list passkeys", "user", user.Username, "error", err)

@@ -41,7 +41,7 @@ func portalData(globals []config.UpstreamConfig, own []*store.UserUpstream,
 	d.DefaultTTL = formatTTL(cfg.SessionTTL)
 	for _, k := range keys {
 		v := view.Key{
-			ID: k.ID, Label: k.Label, Kind: k.Kind, Upstreams: k.Upstreams, Revoked: k.Revoked(),
+			ID: k.ID, Ref: k.Ref(), Label: k.Label, Kind: k.Kind, Upstreams: k.Upstreams, Revoked: k.Revoked(),
 			LastUsed: k.LastUsedAt, LastSuccess: k.LastSuccessAt, SessionTTL: formatTTL(cfg.SessionTTL),
 			AllowedNetworks: formatNetworks(k.AllowedCIDRs), TrustedNetworks: formatNetworks(k.TrustedCIDRs),
 		}

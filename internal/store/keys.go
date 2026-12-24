@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -41,6 +43,14 @@ const keyColumns = `id, kind, label, secret_hash, upstreams, ttl_seconds, create
 
 // Revoked reports whether the key has been revoked.
 func (k *Key) Revoked() bool { return k.RevokedAt != nil }
+
+// Ref is a short name for the key on portal pages, to tell equal labels
+// apart. It comes from the creation time, not from the ID: the ID of an older
+// CLI key repeats the first bytes of its token.
+func (k *Key) Ref() string {
+	sum := sha256.Sum256([]byte("key-ref\x00" + FormatTime(k.CreatedAt)))
+	return hex.EncodeToString(sum[:4])
+}
 
 // CreateKey inserts a key. upstreams is stored as JSON.
 func (s *Store) CreateKey(ctx context.Context, k *Key) error {

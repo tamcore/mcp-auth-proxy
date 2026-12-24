@@ -25,7 +25,7 @@ const cardProblems = `() => {
   const width = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > width) problems.push("page scrolls sideways");
   for (const card of document.querySelectorAll("[data-pending-id]")) {
-    const parts = ["pending-key", "pending-key-id", "pending-tool", "pending-expiry", "pending-code"]
+    const parts = ["pending-key", "pending-key-ref", "pending-tool", "pending-expiry", "pending-code"]
       .map((id) => [id, card.querySelector("[data-testid=" + id + "]")]);
     for (const b of card.querySelectorAll("button")) parts.push([b.textContent, b]);
     const boxes = parts.map(([name, el]) => [name, el.getBoundingClientRect(), el]);
@@ -54,7 +54,7 @@ func TestUIApprovalCardIsReadable(t *testing.T) {
 	for label, tool := range map[string]string{"Notebook": forecastTool, longLabel: longTool} {
 		gotoPath(t, page, "/")
 		must(t, page.Locator("#label").Fill(label))
-		must(t, page.Locator("#ttl").Fill("4h"))
+		must(t, page.Locator("#ttl").Fill("90s"))
 		must(t, page.Locator("form[action='/portal/key'] button[type=submit]").Click())
 		token, err := page.GetByTestId("token").TextContent()
 		must(t, err)
@@ -68,9 +68,9 @@ func TestUIApprovalCardIsReadable(t *testing.T) {
 	for _, want := range []string{"Notebook", longLabel, "weather__" + forecastTool, "weather__" + longTool} {
 		must(t, expect.Locator(page.GetByTestId("pending")).ToContainText(want))
 	}
-	id, err := cards.First().GetByTestId("pending-key-id").TextContent()
+	ref, err := cards.First().GetByTestId("pending-key-ref").TextContent()
 	must(t, err)
-	must(t, expect.Locator(page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: id})).ToHaveCount(1))
+	must(t, expect.Locator(page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: ref})).ToHaveCount(1))
 
 	for _, width := range []int{320, 375, 390, 430, 768, 1280} {
 		for _, textSize := range []string{"100%", "150%"} {
@@ -92,7 +92,7 @@ func assertDecisionFocusOrder(t *testing.T, page playwright.Page, cards playwrig
 	t.Helper()
 	buttons := cards.GetByRole("button")
 	must(t, buttons.First().Focus())
-	for i, want := range []string{"Approve for 4h", "Deny", "Approve for 4h", "Deny"} {
+	for i, want := range []string{"Approve for 1m30s", "Deny", "Approve for 1m30s", "Deny"} {
 		must(t, expect.Locator(buttons.Nth(i)).ToHaveText(want))
 		must(t, expect.Locator(buttons.Nth(i)).ToBeFocused())
 		must(t, page.Keyboard().Press("Tab"))

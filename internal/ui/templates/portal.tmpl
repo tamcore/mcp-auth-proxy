@@ -18,7 +18,7 @@
     <li class="grid gap-3 py-4 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" data-pending-id="{{.ID}}">
       <div class="min-w-0 space-y-1">
         <p class="wrap-anywhere"><strong data-testid="pending-key">{{.Key}}</strong></p>
-        <p class="muted wrap-anywhere font-mono text-xs" data-testid="pending-key-id">{{.KeyID}}</p>
+        <p class="muted wrap-anywhere font-mono text-xs" data-testid="pending-key-ref">#{{.KeyRef}}</p>
         <p><span class="badge-accent wrap-anywhere rounded-lg" data-testid="pending-tool">{{.Tool}}</span></p>
         <p class="muted text-xs" data-testid="pending-expiry">expires {{when .Expires}}</p>
       </div>
@@ -67,7 +67,7 @@
             {{if .Revoked}}<span class="badge">revoked</span>{{else}}<span class="badge-accent">active</span>{{end}}
           </div>
           <div class="mt-1 flex flex-wrap gap-1">
-            <code class="muted font-mono text-xs">{{.ID}} · {{.Kind}}</code>
+            <code class="muted font-mono text-xs" data-testid="key-ref">#{{.Ref}} · {{.Kind}}</code>
             {{range .Upstreams}}<span class="badge">{{.}}</span>{{end}}
           </div>
           <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}} · last success {{when .LastSuccess}}{{if not .Revoked}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}not authorized{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>

@@ -9,7 +9,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
 // createKey posts the create form and returns where the browser goes next.
@@ -109,26 +112,73 @@ func TestOneFormCreatesOneKey(t *testing.T) {
 	}
 }
 
+func TestUsedFormStaysUsedAfterItsKeyIsGone(t *testing.T) {
+	dir := t.TempDir()
+	form := url.Values{labelField: {testClaude}, upstreamField: {testEcho}, submissionField: {"one-form"}}
+	for _, restarted := range []bool{false, true} {
+		st, ts, _, _ := newTestWebUIIn(t, dir)
+		if !restarted {
+			seedUser(t, st, testAlice, linkPw)
+		}
+		cookie := login(t, ts, testAlice, linkPw)
+		if !restarted {
+			getBody(t, ts, cookie, createKey(t, ts, cookie, form))
+			removeOnlyKey(t, st)
+		}
+		body := getBody(t, ts, cookie, createKey(t, ts, cookie, form))
+		if tokenRE.MatchString(body) || !strings.Contains(body, "This form was already used") {
+			t.Errorf("restarted=%t: the used form returned a token or no explanation", restarted)
+		}
+		if keys, err := st.ListKeys(t.Context()); err != nil || len(keys) != 0 {
+			t.Errorf("restarted=%t: the used form created %d keys, %v", restarted, len(keys), err)
+		}
+		ts.Close()
+		_ = st.Close()
+	}
+}
+
+func removeOnlyKey(t *testing.T, st *store.Store) {
+	t.Helper()
+	keys, err := st.ListKeys(t.Context())
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("keys: %d, %v", len(keys), err)
+	}
+	if err := st.RevokeKey(t.Context(), keys[0].ID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteRevokedKey(t.Context(), keys[0].ID, *keys[0].UserID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestNewTokenOnlyForItsOwnerAndOnlyBriefly(t *testing.T) {
-	now := time.Now()
-	n := &newTokens{m: map[string]newToken{}}
-	n.put("k_1", newToken{token: "a", userID: testAlice, deadline: now.Add(newTokenTTL)}, now)
-	if got := n.take("k_1", testBob, now); got != "" {
-		t.Fatal("another user got the token")
-	}
-	if got := n.take("k_1", testAlice, now); got != "a" {
-		t.Fatalf("owner got %q", got)
-	}
-	if got := n.take("k_1", testAlice, now); got != "" {
-		t.Fatal("the token was handed out twice")
-	}
-	n.put("k_2", newToken{token: "b", userID: testAlice, deadline: now.Add(newTokenTTL)}, now)
-	if got := n.take("k_2", testAlice, now.Add(newTokenTTL)); got != "" {
-		t.Fatal("an old token was still handed out")
-	}
-	n.put("k_3", newToken{token: "c", userID: testAlice, deadline: now.Add(newTokenTTL)}, now)
-	n.put("k_4", newToken{token: "d", userID: testAlice, deadline: now.Add(2 * newTokenTTL)}, now.Add(newTokenTTL))
-	if len(n.m) != 1 {
-		t.Fatalf("expired tokens stay in memory: %d entries", len(n.m))
-	}
+	synctest.Test(t, func(t *testing.T) {
+		tokens := &newTokens{m: map[string]newToken{}}
+		waiting := func() int {
+			tokens.mu.Lock()
+			defer tokens.mu.Unlock()
+			return len(tokens.m)
+		}
+		tokens.put("k_1", newToken{token: "a", userID: testAlice})
+		if tokens.take("k_1", testBob) != "" || tokens.take("k_unknown", testAlice) != "" {
+			t.Fatal("a token went to another user or key")
+		}
+		if got := tokens.take("k_1", testAlice); got != "a" {
+			t.Fatalf("owner got %q", got)
+		}
+		if tokens.take("k_1", testAlice) != "" {
+			t.Fatal("the token was handed out twice")
+		}
+		tokens.put("k_2", newToken{token: "b", userID: testAlice})
+		time.Sleep(newTokenTTL - time.Second)
+		synctest.Wait()
+		if waiting() != 1 {
+			t.Fatal("the token went away early")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if waiting() != 0 {
+			t.Fatal("an unclaimed token stays in memory without a request")
+		}
+	})
 }

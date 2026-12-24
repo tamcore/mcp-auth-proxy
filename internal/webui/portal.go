@@ -57,7 +57,7 @@ func (ui *WebUI) handlePortal(w http.ResponseWriter, r *http.Request) {
 	}
 	created, token := r.URL.Query().Get(createdParam), ""
 	if created != "" {
-		token = ui.newTokens.take(created, user.ID, time.Now())
+		token = ui.newTokens.take(created, user.ID)
 	}
 	ui.renderPortalStatus(w, r, user, http.StatusOK, token, "")
 }
@@ -77,8 +77,8 @@ func (ui *WebUI) renderPortalStatus(w http.ResponseWriter, r *http.Request, user
 	data := portalData(globals, ui.ownUpstreams(r, user.ID), ui.ownKeys(r, user.ID), ui.cfg, newToken, linked)
 	data.Error = errMsg
 	data.Submission = newSubmission()
-	if newToken == "" {
-		data.CreatedKey = createdLabel(data.Keys, r.URL.Query().Get(createdParam))
+	if created := r.URL.Query().Get(createdParam); created != "" && newToken == "" {
+		data.Notice = spentForm(data.Keys, created)
 	}
 	ui.notifyAndPending(r, user, &data)
 	now := time.Now().UTC()

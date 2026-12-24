@@ -60,8 +60,8 @@ type PortalData struct {
 	NoPushTarget bool
 	Pending      []Pending
 	NewToken     string
-	// CreatedKey is the label of a key whose token was already shown.
-	CreatedKey string
+	// Notice explains a create result that has no token.
+	Notice string
 	// Submission makes the create form single-use.
 	Submission   string
 	MCPEndpoint  string

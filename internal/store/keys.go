@@ -56,6 +56,33 @@ func (k *Key) Ref() string {
 
 // CreateKey inserts a key. upstreams is stored as JSON.
 func (s *Store) CreateKey(ctx context.Context, k *Key) error {
+	return createKey(ctx, s.db, k)
+}
+
+// CreateKeyOnce inserts a key unless this method already created one with the
+// same ID, even if that key was deleted since. It reports whether it did.
+func (s *Store) CreateKeyOnce(ctx context.Context, k *Key) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("store: begin create key: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO key_submissions (key_id, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING`,
+		k.ID, FormatTime(k.CreatedAt))
+	if err != nil {
+		return false, fmt.Errorf("store: record key submission: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	if err := createKey(ctx, tx, k); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+func createKey(ctx context.Context, e execer, k *Key) error {
 	ups, err := json.Marshal(k.Upstreams)
 	if err != nil {
 		return fmt.Errorf("store: marshal upstreams: %w", err)
@@ -75,7 +102,7 @@ func (s *Store) CreateKey(ctx context.Context, k *Key) error {
 	if err != nil {
 		return fmt.Errorf("store: marshal trusted_cidrs: %w", err)
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = e.ExecContext(ctx, `
 INSERT INTO keys (id, kind, label, secret_hash, upstreams, ttl_seconds, created_at, revoked_at, user_id,
     allowed_cidrs, trusted_cidrs)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -33,7 +33,7 @@
 </section>
 {{end}}
 </div>
-{{with .CreatedKey}}<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="status" data-testid="token-gone">Key <strong>{{.}}</strong> exists. Its token was shown once and cannot be shown again. If you did not copy it, revoke the key and create a new one.</p>{{end}}
+{{with .Notice}}<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="status" data-testid="token-gone">{{.}}</p>{{end}}
 {{if .NewToken}}
 <section class="card border-teal-300 ring-4 ring-teal-500/10 dark:border-teal-400/40" aria-labelledby="newkey" data-testid="new-key" data-new-key>
   <h2 id="newkey" class="card-title">New key, copy it now</h2>

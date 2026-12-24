@@ -22,43 +22,33 @@ const (
 	newTokenTTL     = 2 * time.Minute
 )
 
-type newToken struct {
-	token    string
-	userID   string
-	deadline time.Time
-}
+type newToken struct{ token, userID string }
 
 // newTokens hands a fresh key's token from the create POST to the page it
-// redirects to. A token is read once and never written to disk.
+// redirects to. A token is read once, dropped after newTokenTTL, and never
+// written to disk.
 type newTokens struct {
 	mu sync.Mutex
 	m  map[string]newToken
 }
 
-func (n *newTokens) put(keyID string, t newToken, now time.Time) {
+func (n *newTokens) put(keyID string, t newToken) {
 	n.mu.Lock()
-	defer n.mu.Unlock()
-	for k, v := range n.m {
-		if !now.Before(v.deadline) {
-			delete(n.m, k)
-		}
-	}
 	n.m[keyID] = t
+	n.mu.Unlock()
+	time.AfterFunc(newTokenTTL, func() { n.take(keyID, t.userID) })
 }
 
 // take removes and returns the token of the user's new key; "" if it was
 // already shown or is too old. Another user's attempt leaves it in place.
-func (n *newTokens) take(keyID, userID string, now time.Time) string {
+func (n *newTokens) take(keyID, userID string) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	t, ok := n.m[keyID]
-	if !ok || t.userID != userID {
+	t := n.m[keyID]
+	if t.userID != userID {
 		return ""
 	}
 	delete(n.m, keyID)
-	if !now.Before(t.deadline) {
-		return ""
-	}
 	return t.token
 }
 
@@ -66,7 +56,7 @@ func (n *newTokens) take(keyID, userID string, now time.Time) string {
 func newSubmission() string { return rand.Text() }
 
 // submissionKeyID derives the key ID from the form's submission ID, so the
-// primary key lets one rendered form create one key, also after a restart.
+// store recognizes a repeated submission by the ID.
 func submissionKeyID(userID, submission string) string {
 	sum := sha256.Sum256([]byte("key-submission\x00" + userID + "\x00" + submission))
 	return "k_" + hex.EncodeToString(sum[:8])
@@ -104,7 +94,7 @@ func (ui *WebUI) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "rng failure", http.StatusInternalServerError)
 		return
 	}
-	token, now := identity.StaticPrefix+hex.EncodeToString(raw), time.Now().UTC()
+	token := identity.StaticPrefix + hex.EncodeToString(raw)
 	key := &store.Key{
 		ID:         submissionKeyID(user.ID, submission),
 		Kind:       store.KeyKindStatic,
@@ -112,25 +102,29 @@ func (ui *WebUI) handleCreateKey(w http.ResponseWriter, r *http.Request) {
 		SecretHash: store.HashSecret(token),
 		Upstreams:  names,
 		TTLSeconds: ttl,
-		CreatedAt:  now,
+		CreatedAt:  time.Now().UTC(),
 		UserID:     &user.ID,
 	}
-	if err := ui.store.CreateKey(r.Context(), key); err == nil {
-		ui.newTokens.put(key.ID, newToken{token: token, userID: user.ID, deadline: now.Add(newTokenTTL)}, now)
-	} else if _, lookup := ui.store.KeyByID(r.Context(), key.ID); lookup != nil {
+	isNew, err := ui.store.CreateKeyOnce(r.Context(), key)
+	if err != nil {
 		ui.logger.Error("create key", "error", err)
 		http.Error(w, "could not create key", http.StatusInternalServerError)
 		return
 	}
+	if isNew {
+		ui.newTokens.put(key.ID, newToken{token: token, userID: user.ID})
+	}
 	http.Redirect(w, r, "/?"+url.Values{createdParam: {key.ID}}.Encode(), http.StatusSeeOther)
 }
 
-// createdLabel returns the label of the key id in keys, "" if it is not there.
-func createdLabel(keys []view.Key, id string) string {
+// spentForm explains a create result without a token: it was already shown, or
+// the form was sent again after its key was revoked or removed.
+func spentForm(keys []view.Key, id string) string {
 	for _, k := range keys {
 		if k.ID == id && !k.Revoked {
-			return k.Label
+			return "Key " + k.Label + " exists. Its token was shown once and cannot be shown again. " +
+				"If you did not copy it, revoke the key and create a new one."
 		}
 	}
-	return ""
+	return "This form was already used, and its key was revoked or removed. Use the form below to create a new key."
 }

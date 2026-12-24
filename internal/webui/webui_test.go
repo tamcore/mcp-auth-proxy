@@ -45,8 +45,14 @@ func newTestUIGate(t *testing.T, mutate ...func(*config.Config)) (*store.Store, 
 // newTestWebUI also returns the WebUI for setting optional dependencies.
 func newTestWebUI(t *testing.T, mutate ...func(*config.Config)) (*store.Store, *httptest.Server, *gate.Gate, *WebUI) {
 	t.Helper()
+	return newTestWebUIIn(t, t.TempDir(), mutate...)
+}
+
+// newTestWebUIIn uses the state in dir, so a second call acts as a restart.
+func newTestWebUIIn(t *testing.T, dir string,
+	mutate ...func(*config.Config)) (*store.Store, *httptest.Server, *gate.Gate, *WebUI) {
+	t.Helper()
 	ctx := context.Background()
-	dir := t.TempDir()
 	st, err := store.Open(ctx, filepath.Join(dir, "proxy.db"))
 	if err != nil {
 		t.Fatal(err)

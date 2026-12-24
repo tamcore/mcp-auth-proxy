@@ -39,6 +39,12 @@
       say("This browser does not offer push notifications. On iPhone and iPad, add this site to the Home Screen first: Share, then Add to Home Screen.");
       return;
     }
+    // Without the lock, a failed attempt in one tab could remove the
+    // subscription that another tab just registered.
+    if (!navigator.locks) {
+      say("This browser is too old to enable notifications safely. Nothing was changed. Update it, or set an ntfy target.");
+      return;
+    }
     if ((await Notification.requestPermission()) !== "granted") {
       say("Notifications are blocked for this site. Allow them in the browser settings.");
       return;

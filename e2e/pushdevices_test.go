@@ -296,3 +296,40 @@ func TestUIDeviceRegistrationNeedsAClearAnswer(t *testing.T) {
 		}
 	}
 }
+
+// TestUINoActivationWithoutLocks presses Enable in two tabs of a browser that
+// cannot coordinate them.
+func TestUINoActivationWithoutLocks(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	login := loginCopier(t, e, logs)
+	for _, subscription := range []string{"", "sub1"} {
+		first := login()
+		requests := make(chan playwright.Route, 4)
+		must(t, first.Context().Route(subscribeRoute, func(r playwright.Route) { requests <- r }))
+		must(t, first.Context().AddInitScript(playwright.Script{Content: playwright.String(sharedPush +
+			`; Object.defineProperty(navigator, "locks", { value: undefined })`)}))
+		second, err := first.Context().NewPage()
+		must(t, err)
+		for _, page := range []playwright.Page{first, second} {
+			gotoPath(t, page, "/settings")
+		}
+		_, err = first.Evaluate("(name) => name && localStorage.setItem('test-subscription', name)", subscription)
+		must(t, err)
+		for range 2 { // the second round is a retry
+			for _, page := range []playwright.Page{first, second} {
+				must(t, page.Locator("[data-push-enable]").Click())
+				must(t, expect.Locator(page.Locator("[data-push-status]")).ToContainText("Nothing was changed."))
+				must(t, expect.Locator(page.Locator("[data-push-enable]")).ToHaveAttribute("aria-busy", "false"))
+			}
+		}
+		kept, err := browserSubscription(first)
+		must(t, err)
+		want := ""
+		if subscription != "" {
+			want = "https://push.example/" + subscription
+		}
+		if kept != want || len(requests) != 0 {
+			t.Errorf("subscription %v after %d requests, want %q after none", kept, len(requests), want)
+		}
+	}
+}

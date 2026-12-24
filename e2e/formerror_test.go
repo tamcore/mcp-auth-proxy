@@ -39,6 +39,7 @@ func TestUIKeyFormErrorsKeepTheInput(t *testing.T) {
 	must(t, page.Keyboard().Press("Enter"))
 	must(t, expect.Locator(page.GetByTestId("new-key")).ToBeVisible())
 
+	openManage(t, page.GetByTestId("key"))
 	must(t, page.GetByText("Edit session TTL").Click())
 	const editTTL = "input[id^=ttl-]"
 	must(t, page.Locator(editTTL).Fill("30s"))

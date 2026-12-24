@@ -71,6 +71,7 @@ func TestUIOwnServerOverridesAndFallsBack(t *testing.T) {
 	}
 	key := page.GetByTestId("key")
 	must(t, expect.Locator(key).ToContainText("extra (unavailable)"))
+	openManage(t, key)
 	must(t, key.GetByText("Edit servers").Click())
 	must(t, expect.Locator(key.GetByTestId("missing-servers")).ToContainText("Unavailable: extra."))
 	must(t, key.GetByText("Save servers").Click())
@@ -98,6 +99,8 @@ func TestUIServerChoiceByKeyboardOnPhoneAndDesktop(t *testing.T) {
 		must(t, page.SetViewportSize(width, 800))
 		gotoPath(t, page, "/")
 		for _, want := range []int{0, 1} { // off, then on again
+			must(t, key.GetByTestId("manage").Locator("> summary").Focus())
+			must(t, page.Keyboard().Press("Enter"))
 			must(t, key.GetByText("Edit servers").Focus())
 			must(t, page.Keyboard().Press("Enter"))
 			box := key.Locator("input[name=upstream][value=" + gone + "]")

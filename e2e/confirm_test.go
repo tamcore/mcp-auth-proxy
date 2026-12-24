@@ -87,12 +87,14 @@ func TestUICancelledConfirmationSendsNothing(t *testing.T) {
 	ref, err := key.GetByTestId("key-ref").TextContent()
 	must(t, err)
 	ref, _, _ = strings.Cut(ref, " ")
+	openManage(t, key)
 	cancelAction(t, page, key, revokeButton, "Revoke key phone "+ref+"?", "Clients that use this key lose access at once.")
 	cancelAction(t, page, server, deleteButton, "Delete your server mine?", "No key uses it.")
 	if n := posts.Load(); n != 0 {
 		t.Fatalf("%d requests after cancelled actions", n)
 	}
 	gotoPath(t, page, "/")
+	openManage(t, key)
 	must(t, expect.Locator(button(key, revokeButton)).ToBeVisible())
 	must(t, expect.Locator(server).ToBeVisible())
 }
@@ -102,6 +104,7 @@ func TestUIConfirmedActionIsSentOnce(t *testing.T) {
 	posts := countPosts(page)
 	sent := make(chan playwright.Route, 2)
 	must(t, page.Route("**/portal/key/revoke", func(r playwright.Route) { sent <- r }))
+	openManage(t, key)
 	must(t, button(key, revokeButton).Tap())
 	_, err := button(key.GetByRole(confirmRole), revokeButton).Evaluate(
 		"(b) => { b.click(); setTimeout(() => b.click()); }", nil)

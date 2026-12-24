@@ -17,6 +17,7 @@ func TestUIAuditPagesByKeyboardOnPhoneAndDesktop(t *testing.T) {
 	uiAcceptInvite(t, page, logs, "alice")
 	token := uiNewToken(t, page, "notebook")
 	gotoPath(t, page, "/")
+	openManage(t, page.GetByTestId("key"))
 	must(t, page.GetByTestId("key").GetByRole("button",
 		playwright.LocatorGetByRoleOptions{Name: "Authorize now"}).Click())
 	sess := e.mcpClient(t, token)

@@ -67,5 +67,5 @@ func (ui *WebUI) handleKeyTTL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.logger.Info("key session ttl updated", "key", key.ID, "user", user.Username, "ttl_seconds", ttl)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	toKey(w, r, key.ID)
 }

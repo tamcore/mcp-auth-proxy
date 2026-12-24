@@ -64,5 +64,5 @@ func (ui *WebUI) handleKeyNetworks(w http.ResponseWriter, r *http.Request) {
 	}
 	ui.logger.Info("key networks updated", "key", key.ID, "user", user.Username,
 		"allowed", formatNetworks(allowed), "trusted", formatNetworks(trusted))
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	toKey(w, r, key.ID)
 }

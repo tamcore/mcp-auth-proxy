@@ -121,11 +121,12 @@ func uiRenewUntil(t *testing.T, key playwright.Locator) {
 	must(t, err)
 	y, m, d := time.Now().In(zone).AddDate(0, 0, 1).Date()
 	end := time.Date(y, m, d, 10, 0, 0, 0, zone)
+	openManage(t, key)
 	oneOff := key.GetByTestId("one-off")
 	must(t, oneOff.Locator("summary").Click())
 	must(t, oneOff.GetByLabel("or until").Fill(end.Format("2006-01-02T15:04")))
 	must(t, oneOff.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Renew"}).Click())
-	until := key.GetByTestId("key-activity").Locator("time").Nth(2)
+	until := key.GetByTestId("key-activity").Locator("time").Nth(1)
 	must(t, expect.Locator(until).ToHaveAttribute("datetime", end.UTC().Format(time.RFC3339)))
 }
 
@@ -165,6 +166,7 @@ func TestUIPortalFlow(t *testing.T) {
 	}
 	assertBrowserTime(t, key.Locator("time").First())
 	uiRenewUntil(t, key)
+	openManage(t, key)
 	confirmAction(t, key, revokeButton)
 	must(t, expect.Locator(key.GetByText("revoked")).ToBeVisible())
 
@@ -233,11 +235,13 @@ func uiApproveFromPhone(t *testing.T, e *env, page playwright.Page, token string
 func uiEndSession(t *testing.T, page playwright.Page, sess *mcp.ClientSession) {
 	t.Helper()
 	key := page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: "laptop"})
+	openManage(t, key)
 	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "End session"}).Click())
 	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("the next call needs a code"))
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); !res.IsError {
 		t.Fatal("after End session the call must be gated again")
 	}
+	openManage(t, key)
 	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Authorize now"}).Click())
 	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("authorized until"))
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); res.IsError {

@@ -138,7 +138,7 @@ func TestPasskeyIsNotAddedWithoutAConfirmation(t *testing.T) {
 		try  func(*browser) int
 		want int
 	}{
-		"nothing": {func(b *browser) int {
+		"no proof": {func(b *browser) int {
 			code, _ := b.post(beginAdd, jsonType, "")
 			return code
 		}, http.StatusForbidden},

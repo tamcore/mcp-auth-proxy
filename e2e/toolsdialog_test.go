@@ -213,9 +213,9 @@ func TestUIToolsDialogShowsMetadataOnDemand(t *testing.T) {
 	page := newPage(t, e, playwright.BrowserNewContextOptions{})
 	uiAcceptInvite(t, page, logs, "alice")
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "weather", Version: "dev"}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "weather", Version: "test"}, nil)
 	for _, tool := range []*mcp.Tool{
-		{Name: "forecast", Title: "Hourly <b>forecast</b>", Annotations: readOnly, InputSchema: json.RawMessage(
+		{Name: "hourly", Title: "Hourly <b>forecast</b>", Annotations: readOnly, InputSchema: json.RawMessage(
 			`{"type":"object","properties":{"station":{"type":"integer"}}}`)},
 		{Name: "plain", InputSchema: json.RawMessage(`{"type":"object"}`)},
 	} {
@@ -228,7 +228,7 @@ func TestUIToolsDialogShowsMetadataOnDemand(t *testing.T) {
 	t.Cleanup(ts.Close)
 	must(t, page.Locator("#up-name").Fill("weather"))
 	must(t, page.Locator("#up-url").Fill(ts.URL))
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Add server"}).Click())
+	must(t, page.Locator("form[action='/portal/upstream'] button").Click())
 	must(t, page.Locator("[data-tools=weather]").Click())
 
 	rows := page.Locator("[data-tools-list] li")

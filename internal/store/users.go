@@ -239,6 +239,16 @@ type Invite struct {
 // CreateInvite mints an invite token for a user, revokes the user's older
 // unused invites, and returns the plaintext token (stored only as a hash).
 func (s *Store) CreateInvite(ctx context.Context, userID string, now time.Time) (string, error) {
+	return s.createInvite(ctx, "", userID, now)
+}
+
+// CreateInviteOnce is CreateInvite for one form submission. A repeated
+// submission changes nothing and returns an empty token.
+func (s *Store) CreateInviteOnce(ctx context.Context, submission, userID string, now time.Time) (string, error) {
+	return s.createInvite(ctx, submission, userID, now)
+}
+
+func (s *Store) createInvite(ctx context.Context, submission, userID string, now time.Time) (string, error) {
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -249,6 +259,11 @@ func (s *Store) CreateInvite(ctx context.Context, userID string, now time.Time) 
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if submission != "" {
+		if isNew, err := useSubmission(ctx, tx, submission, now); err != nil || !isNew {
+			return "", err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM invites WHERE user_id = ? AND used_at IS NULL`, userID); err != nil {
 		return "", fmt.Errorf("store: revoke old invites: %w", err)
 	}
@@ -262,6 +277,21 @@ INSERT INTO invites (token_hash, user_id, created_at, expires_at) VALUES (?, ?, 
 		return "", err
 	}
 	return token, nil
+}
+
+// InviteUser returns the user of an invite that can still be used, or
+// ErrNotFound. It does not consume the invite.
+func (s *Store) InviteUser(ctx context.Context, token string, now time.Time) (*User, error) {
+	var userID, expires string
+	err := scanOne(ctx, s, `SELECT user_id, expires_at FROM invites WHERE token_hash = ? AND used_at IS NULL`,
+		[]any{HashSecret(token)}, &userID, &expires)
+	if err != nil {
+		return nil, err
+	}
+	if exp, err := ParseTime(expires); err != nil || !now.Before(exp) {
+		return nil, ErrNotFound
+	}
+	return s.UserByID(ctx, userID)
 }
 
 // ConsumeInvite atomically marks the token used, sets the user's password

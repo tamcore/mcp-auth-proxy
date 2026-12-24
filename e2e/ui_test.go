@@ -57,9 +57,15 @@ func must(t *testing.T, err error) {
 	}
 }
 
+// openPage navigates; its error never has an invite link.
+func openPage(page playwright.Page, path string) error {
+	_, err := page.Goto(path)
+	return redactInvite(err)
+}
+
 func gotoPath(t *testing.T, page playwright.Page, path string) {
 	t.Helper()
-	if _, err := page.Goto(path); err != nil {
+	if err := openPage(page, path); err != nil {
 		t.Fatal(err)
 	}
 }

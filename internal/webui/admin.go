@@ -3,12 +3,16 @@ package webui
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
+
+// invitedParam names the invite whose link the admin page shows once.
+const invitedParam = "invited"
 
 // requireAdmin redirects non-admins to the portal.
 func (ui *WebUI) requireAdmin(w http.ResponseWriter, r *http.Request) (*store.User, bool) {
@@ -28,7 +32,25 @@ func (ui *WebUI) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ui.renderAdmin(w, r, admin, http.StatusOK, "", "")
+	data := view.AdminData{Submission: newSubmission()}
+	if result := r.URL.Query().Get(invitedParam); result != "" {
+		ui.inviteResult(r, admin, result, &data)
+	}
+	ui.renderAdmin(w, r, admin, data)
+}
+
+// inviteResult fills in a new link once. A link that was replaced, used or
+// already shown is not shown.
+func (ui *WebUI) inviteResult(r *http.Request, admin *store.User, result string, data *view.AdminData) {
+	token := ui.newInvites.take(result, admin.ID)
+	user, err := ui.store.InviteUser(r.Context(), token, time.Now().UTC())
+	if token == "" || err != nil {
+		data.Notice = "This link cannot be shown again. If you did not hand it over, create a new one; " +
+			"that makes the old link invalid."
+		return
+	}
+	data.Invite = strings.TrimRight(ui.cfg.BaseURL, "/") + "/invite/" + token
+	data.InviteFor, data.InviteResets = user.Username, user.PasswordHash != ""
 }
 
 func (ui *WebUI) handleAdminDisable(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +76,8 @@ func (ui *WebUI) handleAdminDisable(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin", http.StatusFound)
 }
 
-// handleAdminInvite mints a fresh invite link for a user and shows it once.
+// handleAdminInvite mints a fresh invite link for a user. The page it
+// redirects to shows the link once.
 func (ui *WebUI) handleAdminInvite(w http.ResponseWriter, r *http.Request) {
 	admin, ok := ui.requireAdmin(w, r)
 	if !ok {
@@ -66,19 +89,25 @@ func (ui *WebUI) handleAdminInvite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	token, err := ui.store.CreateInvite(r.Context(), user.ID, time.Now().UTC())
+	submission := r.PostForm.Get(submissionField)
+	if submission == "" {
+		submission = newSubmission() // a script, not the admin form
+	}
+	result := "i_" + submissionHash("invite-submission", admin.ID, user.ID, submission)
+	token, err := ui.store.CreateInviteOnce(r.Context(), result, user.ID, time.Now().UTC())
 	if err != nil {
+		ui.logger.Error("create invite", "user", user.Username, "error", err)
 		http.Error(w, "could not create invite", http.StatusInternalServerError)
 		return
 	}
-	link := strings.TrimRight(ui.cfg.BaseURL, "/") + "/invite/" + token
-	ui.renderAdmin(w, r, admin, http.StatusOK, link, "")
+	if token != "" {
+		ui.newInvites.put(result, newToken{token: token, userID: admin.ID})
+	}
+	http.Redirect(w, r, "/admin?"+url.Values{invitedParam: {result}}.Encode(), http.StatusSeeOther)
 }
 
-// renderAdmin shows users and OAuth upstreams. invite and errMsg are one-off
-// banners.
-func (ui *WebUI) renderAdmin(w http.ResponseWriter, r *http.Request, admin *store.User,
-	status int, invite, errMsg string) {
+// renderAdmin adds the users and their activity to data and shows the page.
+func (ui *WebUI) renderAdmin(w http.ResponseWriter, r *http.Request, admin *store.User, data view.AdminData) {
 	users, err := ui.store.ListUsers(r.Context())
 	if err != nil {
 		http.Error(w, "could not list users", http.StatusInternalServerError)
@@ -94,9 +123,10 @@ func (ui *WebUI) renderAdmin(w http.ResponseWriter, r *http.Request, admin *stor
 	for id, s := range stats.Users {
 		activity[id] = *s
 	}
-	data := view.AdminData{Users: users, Invite: invite, Error: errMsg, Activity: activity, Total: stats.Total}
+	data.Users, data.Activity, data.Total = users, activity, stats.Total
 	if ui.cfg.Audit.Enabled {
 		data.Retention = formatTTL(ui.cfg.Audit.Retention)
 	}
-	ui.pages.Render(w, status, "admin", page("Admin", admin, data))
+	w.Header().Set("Cache-Control", "no-store") // invite links
+	ui.pages.Render(w, http.StatusOK, "admin", page("Admin", admin, data))
 }

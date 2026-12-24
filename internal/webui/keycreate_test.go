@@ -1,6 +1,8 @@
 package webui
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -215,4 +217,13 @@ func TestNewTokenOnlyForItsOwnerAndOnlyBriefly(t *testing.T) {
 			t.Fatal("an unclaimed token stays in memory without a request")
 		}
 	})
+}
+
+// TestSubmissionKeyIDIsStable has an ID that an earlier build derived: a form
+// that was used before an upgrade must stay used.
+func TestSubmissionKeyIDIsStable(t *testing.T) {
+	sum := sha256.Sum256([]byte("key-submission\x00u_1\x00form"))
+	if got, want := submissionKeyID("u_1", "form"), "k_"+hex.EncodeToString(sum[:8]); got != want {
+		t.Fatalf("ID %s, want %s", got, want)
+	}
 }

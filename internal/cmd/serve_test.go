@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -80,7 +82,7 @@ func TestStateDirIsTightenedToOwnerOnly(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := restrictStateDir(dir, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+	if err := restrictStateDir(dir, os.Chmod, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(dir)
@@ -92,16 +94,39 @@ func TestStateDirIsTightenedToOwnerOnly(t *testing.T) {
 	}
 }
 
-func TestStateDirNotOwnedIsLoggedNotFatal(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root owns everything")
-	}
-	var log bytes.Buffer
-	if err := restrictStateDir("/usr", slog.New(slog.NewTextHandler(&log, nil))); err != nil {
-		t.Fatalf("a volume root owned by someone else (fsGroup) must not stop start-up: %v", err)
-	}
-	if !strings.Contains(log.String(), "state dir") {
-		t.Fatalf("the open state dir must be logged: %q", log.String())
+func TestStateDirChmodFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		errno syscall.Errno
+		fatal bool
+	}{
+		// A volume root owned by someone else (fsGroup) must not stop start-up.
+		"not the owner":         {syscall.EPERM, false},
+		"access denied":         {syscall.EACCES, false},
+		"read-only file system": {syscall.EROFS, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Chmod(dir, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			chmod := func(path string, _ os.FileMode) error {
+				return &os.PathError{Op: "chmod", Path: path, Err: tc.errno}
+			}
+			var log bytes.Buffer
+			err := restrictStateDir(dir, chmod, slog.New(slog.NewTextHandler(&log, nil)))
+			if tc.fatal {
+				if !errors.Is(err, tc.errno) || log.Len() != 0 {
+					t.Fatalf("want %v returned and nothing logged, got %v, log %q", tc.errno, err, log.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("start-up must continue: %v", err)
+			}
+			if !strings.Contains(log.String(), "state dir is open") || !strings.Contains(log.String(), "mode=0750") {
+				t.Fatalf("the open state dir must be logged with its mode: %q", log.String())
+			}
+		})
 	}
 }
 
@@ -129,7 +154,7 @@ func TestStateDirIsTightenedBeforeTheStoreOpens(t *testing.T) {
 
 func TestMissingStateDirIsCreatedOwnerOnly(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
-	if err := restrictStateDir(dir, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+	if err := restrictStateDir(dir, os.Chmod, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {

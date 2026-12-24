@@ -244,6 +244,9 @@ func TestUITwoTabsEnableTheDevice(t *testing.T) {
 			must(t, first.Context().Route("**/portal/push/subscribe", func(r playwright.Route) { waiting <- r }))
 			second, err := first.Context().NewPage()
 			must(t, err)
+			observer, err := first.Context().NewPage() // the other tabs reload after a success
+			must(t, err)
+			gotoPath(t, observer, "/settings")
 			stored := ""
 			answer := func(ok bool) {
 				t.Helper()
@@ -275,9 +278,10 @@ func TestUITwoTabsEnableTheDevice(t *testing.T) {
 				must(t, second.Locator("[data-push-enable]").Click())
 				answer(answers[2])
 			}
-			_, err = second.WaitForFunction("async () => (await navigator.locks.query()).held.length === 0", nil)
+			_, err = observer.WaitForFunction(
+				"async () => { const l = await navigator.locks.query(); return !l.held.length && !l.pending.length; }", nil)
 			must(t, err)
-			current, err := browserSubscription(first)
+			current, err := browserSubscription(observer)
 			must(t, err)
 			if stored == "" || current != stored {
 				t.Errorf("the browser has %q, the server stored %q", current, stored)

@@ -122,8 +122,9 @@ func TestNoChallengeWhileASessionIsLive(t *testing.T) {
 	}
 }
 
-func TestSupersededMigrationKeepsChallenges(t *testing.T) {
-	const name = "0014_superseded_challenges.sql"
+// openBefore opens a database that has only the migrations before name.
+func openBefore(t *testing.T, path, name string) *Store {
+	t.Helper()
 	all, old := migrations.FS(), fstest.MapFS{}
 	entries, err := fs.ReadDir(all, ".")
 	if err != nil {
@@ -139,37 +140,117 @@ func TestSupersededMigrationKeepsChallenges(t *testing.T) {
 		}
 		old[e.Name()] = &fstest.MapFile{Data: data}
 	}
-	path := filepath.Join(t.TempDir(), "proxy.db")
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(ON)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	st := &Store{db: db, path: path}
-	defer func() { _ = st.Close() }()
+	t.Cleanup(func() { _ = st.Close() })
 	if err := st.Migrate(t.Context(), old); err != nil {
 		t.Fatal(err)
 	}
-	now := nowUTC()
-	if err := st.CreateKey(t.Context(), newTestKey(testKeyID, "h", now)); err != nil {
+	return st
+}
+
+// upgradeCase is one key of a database from before migration 0014. Times are
+// offsets from the test's start; a zero grant means no session.
+type upgradeCase struct {
+	status                string
+	asked, deadline       time.Duration
+	granted, sessionUntil time.Duration
+	want                  string
+}
+
+func TestUpgradeReconcilesPendingRequestsWithSessions(t *testing.T) {
+	const minute, ns = time.Minute, time.Nanosecond
+	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) // whole seconds have no fraction in the text
+	cases := map[string]upgradeCase{
+		"live-session":         {ChallengePending, 1 * minute, 4 * minute, 2 * minute, 60 * minute, ChallengeSuperseded},
+		"one-off-ended":        {ChallengePending, 1 * minute, 4 * minute, 2 * minute, 3 * minute, ChallengeSuperseded},
+		"asked-during-session": {ChallengePending, 2 * minute, 5 * minute, 1 * minute, 60 * minute, ChallengeSuperseded},
+		"grant-last-instant":   {ChallengePending, 1 * minute, 4 * minute, 4*minute - ns, 60 * minute, ChallengeSuperseded},
+		"grant-at-deadline":    {ChallengePending, 1 * minute, 4 * minute, 4 * minute, 60 * minute, ChallengeExhausted},
+		"asked-last-instant":   {ChallengePending, 2*minute - ns, 5 * minute, 1 * minute, 2 * minute, ChallengeSuperseded},
+		"asked-after-session":  {ChallengePending, 2 * minute, 5 * minute, 1 * minute, 2 * minute, ChallengePending},
+		"no-session":           {ChallengePending, 1 * minute, 4 * minute, 0, 0, ChallengePending},
+		"approved":             {ChallengeApproved, 1 * minute, 4 * minute, 2 * minute, 60 * minute, ChallengeApproved},
+		"denied":               {ChallengeDenied, 1 * minute, 4 * minute, 2 * minute, 60 * minute, ChallengeDenied},
+		"expired":              {ChallengeExhausted, 1 * minute, 4 * minute, 2 * minute, 60 * minute, ChallengeExhausted},
+	}
+	path := filepath.Join(t.TempDir(), "proxy.db")
+	old := openBefore(t, path, "0014_superseded_challenges.sql")
+	seedUpgrade(t, old, start, cases)
+	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	statuses := []string{ChallengePending, ChallengeApproved, ChallengeDenied, ChallengeExhausted}
-	for _, s := range statuses {
-		insertChallenges(t, st, []seedChallenge{{"c_" + s, testKeyID, s, now}})
-	}
-	if err := st.Migrate(t.Context(), all); err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range statuses {
-		if got := statusOfChallenge(t, st, "c_"+s); got != s {
-			t.Errorf("%s became %q", s, got)
+	for range 2 { // the first open upgrades, the second is a plain restart
+		st, err := Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, tc := range cases {
+			if got := statusOfChallenge(t, st, "c_"+name); got != tc.want {
+				t.Errorf("%s: status %q, want %q", name, got, tc.want)
+			}
+		}
+		assertUpgradedView(t, st, start)
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if err := st.EndSession(t.Context(), testKeyID, now); err != nil {
+}
+
+func seedUpgrade(t *testing.T, st *Store, start time.Time, cases map[string]upgradeCase) {
+	t.Helper()
+	owner := statsOwner
+	if err := st.CreateUser(t.Context(), &User{ID: owner, Username: "up", CreatedAt: start}); err != nil {
 		t.Fatal(err)
 	}
-	if got := statusOfChallenge(t, st, "c_"+ChallengePending); got != ChallengeSuperseded {
-		t.Errorf("after the migration: %q", got)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := st.db.ExecContext(t.Context(), q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(d time.Duration) string { return FormatTime(start.Add(d)) }
+	for name, tc := range cases {
+		k := newTestKey("k_"+name, "h_"+name, start)
+		k.UserID = &owner
+		if err := st.CreateKey(t.Context(), k); err != nil {
+			t.Fatal(err)
+		}
+		exec(`INSERT INTO challenges (id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at)
+VALUES (?, ?, 'h', 't', ?, 0, ?, ?)`, "c_"+name, k.ID, tc.status, at(tc.asked), at(tc.deadline))
+		if tc.granted != 0 {
+			exec(`INSERT INTO sessions (key_id, created_at, expires_at, origin) VALUES (?, ?, ?, 'approve')`,
+				k.ID, at(tc.granted), at(tc.sessionUntil))
+		}
+	}
+}
+
+// assertUpgradedView checks what the portal and the admin page read, at a time
+// when the shorter one-off session is over.
+func assertUpgradedView(t *testing.T, st *Store, start time.Time) {
+	t.Helper()
+	now := start.Add(3*time.Minute + time.Second)
+	pending, err := st.PendingChallengesForUser(t.Context(), statsOwner, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, p := range pending {
+		got[p.ID] = true
+	}
+	if len(got) != 2 || !got["c_asked-after-session"] || !got["c_no-session"] {
+		t.Errorf("open requests on the portal: %v", got)
+	}
+	stats, err := st.ActivityStats(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := stats.Users[statsOwner]
+	if a.Pending != 2 || a.Superseded != 5 || a.Expired != 2 || a.Granted != 1 || a.Denied != 1 {
+		t.Errorf("activity counts: %+v", a)
 	}
 }
 

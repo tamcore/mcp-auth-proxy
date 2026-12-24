@@ -127,7 +127,7 @@ func TestUIPortalFlow(t *testing.T) {
 	uiSetPushTarget(t, e, page)
 
 	must(t, page.Locator("#label").Fill("laptop"))
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Create key"}).Click())
+	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: createKeyButton}).Click())
 	token, err := page.GetByTestId("token").TextContent()
 	must(t, err)
 	if !strings.HasPrefix(token, "mak_") {
@@ -284,7 +284,7 @@ func TestUIMobileNoHorizontalScroll(t *testing.T) {
 	})
 	uiAcceptInvite(t, page, logs, "alice")
 	must(t, page.Locator("#label").Fill("phone"))
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Create key"}).Click())
+	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: createKeyButton}).Click())
 	for _, path := range []string{"", "/portal/audit", "/admin"} {
 		if path != "" {
 			gotoPath(t, page, path)

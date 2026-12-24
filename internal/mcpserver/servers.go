@@ -76,11 +76,12 @@ func (p *Proxy) ServerFor(ctx context.Context, key *store.Key) (*mcp.Server, err
 	}
 	buildCtx, cancel := context.WithTimeout(ctx, p.buildTimeout) // for all attempts
 	defer cancel()
+	slots := make(chan struct{}, maxParallelLists) // also for all attempts
 	for {
 		p.mu.Lock()
 		gen := p.forgets[c.userID]
 		p.mu.Unlock()
-		srv, gens, complete := p.build(buildCtx, key)
+		srv, gens, complete := p.build(buildCtx, key, slots)
 		c.srv, c.toolGens, c.retryAt = srv, gens, time.Time{}
 		if !complete {
 			c.retryAt = time.Now().Add(rebuildAfter)
@@ -152,12 +153,13 @@ func (p *Proxy) newServer(key *store.Key) *mcp.Server {
 
 // build assembles the key's server. A failing upstream only drops its own
 // tools; the result is then incomplete and rebuilt after rebuildAfter.
-func (p *Proxy) build(ctx context.Context, key *store.Key) (*mcp.Server, map[string]toolGen, bool) {
+func (p *Proxy) build(ctx context.Context, key *store.Key,
+	slots chan struct{}) (*mcp.Server, map[string]toolGen, bool) {
 	srv := p.newServer(key)
 	gens := map[string]toolGen{}
 	complete := true
 	names := uniqueNames(key.Upstreams)
-	for i, d := range p.discover(ctx, key, names) {
+	for i, d := range p.discover(ctx, key, names, slots) {
 		if d.err != nil {
 			p.logger.Warn("upstream unavailable for key", "key", key.ID, "upstream", names[i],
 				"error", upstream.ScrubError(d.err))
@@ -181,25 +183,22 @@ func uniqueNames(names []string) []string {
 }
 
 // discover asks the upstreams at the same time and returns their answers in the
-// order of the names.
-func (p *Proxy) discover(ctx context.Context, key *store.Key, names []string) []discovered {
+// order of the names. It also starts them in this order, one for each free slot.
+func (p *Proxy) discover(ctx context.Context, key *store.Key, names []string, slots chan struct{}) []discovered {
 	found := make([]discovered, len(names))
 	owner, err := p.ownerOf(ctx, key)
-	slots := make(chan struct{}, maxParallelLists)
 	var wg sync.WaitGroup
 	for i, name := range names {
 		if err != nil {
 			found[i].err = err
 			continue
 		}
-		wg.Go(func() {
-			select {
-			case slots <- struct{}{}:
-				found[i] = p.ask(ctx, owner, name, func() { <-slots })
-			case <-ctx.Done():
-				found[i].err = fmt.Errorf("mcpserver: upstream %s was not asked: %w", name, ctx.Err())
-			}
-		})
+		select {
+		case slots <- struct{}{}:
+			wg.Go(func() { found[i] = p.ask(ctx, owner, name, func() { <-slots }) })
+		case <-ctx.Done():
+			found[i].err = fmt.Errorf("mcpserver: upstream %s was not asked: %w", name, ctx.Err())
+		}
 	}
 	wg.Wait()
 	return found

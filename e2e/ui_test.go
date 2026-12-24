@@ -226,7 +226,7 @@ func uiEndSession(t *testing.T, page playwright.Page, sess *mcp.ClientSession) {
 	t.Helper()
 	key := page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: "laptop"})
 	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "End session"}).Click())
-	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("not authorized"))
+	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("asks for a code"))
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); !res.IsError {
 		t.Fatal("after End session the call must be gated again")
 	}
@@ -247,7 +247,8 @@ func TestUINonAdminAndConsent(t *testing.T) {
 		"&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&state=s")
 	heading := page.GetByRole("heading", playwright.PageGetByRoleOptions{Name: "Authorize identity"})
 	must(t, expect.Locator(heading).ToBeVisible())
-	must(t, expect.Locator(page.GetByRole("note")).ToContainText("Every proxied tool call still requires a one-time code"))
+	must(t, expect.Locator(page.GetByRole("note")).ToContainText("It does not authorize tool calls."))
+	must(t, expect.Locator(page.GetByTestId("consent-account")).ToHaveText("bob"))
 }
 
 func TestUIThemeAutoLightDark(t *testing.T) {

@@ -7,6 +7,13 @@
       </svg>
     </div>
     <h1 class="mb-2 text-xl font-semibold text-slate-900 dark:text-white">{{.Heading}}</h1>
+    {{with .Request}}
+    <dl class="mb-4 space-y-2 text-left text-sm" data-testid="request">
+      <div><dt class="muted text-xs">Key</dt><dd class="wrap-anywhere"><strong>{{.Key}}</strong> <span class="muted font-mono text-xs">#{{.KeyRef}}</span></dd></div>
+      <div><dt class="muted text-xs">Tool that asked</dt><dd class="wrap-anywhere">{{.Tool}}</dd></div>
+      <div><dt class="muted text-xs">Request expires</dt><dd>{{when .Expires}}</dd></div>
+    </dl>
+    {{end}}
     <p class="muted">{{.Message}}</p>
     {{with .Confirm}}<form method="post" class="mt-5"><button class="btn w-full">{{.}}</button></form>{{end}}
     {{with .Back}}<p class="mt-5"><a href="{{.}}">Back to portal</a></p>{{end}}

@@ -188,6 +188,9 @@ type ConsentData struct {
 	RedirectURI   string
 	CodeChallenge string
 	State         string
+	Account       string // empty if there are no user accounts
+	Servers       []string
+	SessionTTL    string
 }
 
 // Result tones.
@@ -207,4 +210,12 @@ type ResultData struct {
 	Back string
 	// Confirm, if set, labels a button that POSTs back to the current URL.
 	Confirm string
+	// Request, if set, says what the decision is about.
+	Request *RequestDetails
+}
+
+// RequestDetails is what a signed link may show of an authorization request.
+type RequestDetails struct {
+	Key, KeyRef, Tool string
+	Expires           time.Time
 }

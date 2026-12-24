@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -35,12 +36,10 @@ func clickButton(page playwright.Page, name string) error {
 	return page.GetByRole("button", playwright.PageGetByRoleOptions{Name: name, Exact: playwright.Bool(true)}).Click()
 }
 
-// grantAndExchange submits the consent form and exchanges the code that the
-// browser carries to the client's callback.
-func grantAndExchange(t *testing.T, e *env, page playwright.Page) {
+// clientCallback clicks a button of the consent form and returns the address at
+// which the browser reaches the client.
+func clientCallback(t *testing.T, page playwright.Page, button string) *url.URL {
 	t.Helper()
-	must(t, expect.Locator(page.Locator("form[action='/oauth/consent']")).ToBeVisible())
-	must(t, expect.Locator(page.Locator("input[name=state]")).ToHaveValue(oauthState))
 	callback := make(chan string, 1)
 	page.OnRequest(func(r playwright.Request) {
 		if strings.HasPrefix(r.URL(), oauthCallback) {
@@ -51,16 +50,25 @@ func grantAndExchange(t *testing.T, e *env, page playwright.Page) {
 		}
 	})
 	// Nothing listens on the callback, so the click may report a failed navigation.
-	_ = clickButton(page, "Grant identity")
-	var got *url.URL
+	_ = clickButton(page, button)
 	select {
 	case raw := <-callback:
-		var err error
-		got, err = url.Parse(raw)
+		got, err := url.Parse(raw)
 		must(t, err)
+		return got
 	case <-time.After(10 * time.Second):
 		t.Fatal("the browser never reached the client callback")
 	}
+	return nil
+}
+
+// grantAndExchange submits the consent form and exchanges the code that the
+// browser carries to the client's callback.
+func grantAndExchange(t *testing.T, e *env, page playwright.Page) {
+	t.Helper()
+	must(t, expect.Locator(page.Locator("form[action='/oauth/consent']")).ToBeVisible())
+	must(t, expect.Locator(page.Locator("input[name=state]")).ToHaveValue(oauthState))
+	got := clientCallback(t, page, "Grant identity")
 	if s := got.Query().Get("state"); s != oauthState {
 		t.Fatalf("state %q, want %q", s, oauthState)
 	}
@@ -122,4 +130,51 @@ func TestUIExpiredConsentRestarts(t *testing.T) {
 	must(t, page.Locator("#password").Fill("bob-password-1"))
 	must(t, clickButton(page, "Log in"))
 	grantAndExchange(t, e, page)
+}
+
+func TestUICancelledConsentGrantsNothing(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{Viewport: &playwright.Size{Width: 375, Height: 812}})
+	uiAcceptInvite(t, page, logs, "bob")
+	gotoPath(t, page, authorizePath(false))
+	got := clientCallback(t, page, "Cancel").Query()
+	if got.Get("error") != "access_denied" || got.Get("state") != oauthState || got.Has("code") {
+		t.Fatalf("the client got %v", got)
+	}
+	portal, err := page.Context().NewPage() // the first tab still fails to load the callback
+	must(t, err)
+	gotoPath(t, portal, "/")
+	must(t, expect.Locator(portal.GetByTestId("username")).ToHaveText("bob"))
+	must(t, expect.Locator(portal.GetByTestId("key")).ToHaveCount(0))
+}
+
+// TestUIApprovalLinkExplainsTheGrant opens the signed link of a user who has no
+// notification channel, taken from the portal.
+func TestUIApprovalLinkExplainsTheGrant(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{Viewport: &playwright.Size{Width: 375, Height: 812}})
+	uiAcceptInvite(t, page, logs, "alice")
+	token := uiNewToken(t, page, "tablet")
+	sess := e.mcpClient(t, token)
+	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); !res.IsError {
+		t.Fatal("the call must be blocked")
+	}
+	gotoPath(t, page, "/")
+	must(t, expect.Locator(page.GetByTestId("pending")).ToContainText("Both authorize the whole key"))
+	must(t, expect.Locator(page.GetByTestId("pending-code")).ToHaveText(regexp.MustCompile(`^\d{5}$`)))
+	must(t, expect.Locator(page.GetByTestId("key").GetByText("no session")).ToBeVisible())
+	ref, err := page.GetByTestId("pending-key-ref").TextContent()
+	must(t, err)
+	gotoPath(t, page, attr(t, page, "[data-pending-id] form[action*='/approve/']", "action"))
+	request := page.GetByTestId("request")
+	for _, want := range []string{"tablet", ref, echoTool} {
+		must(t, expect.Locator(request).ToContainText(want))
+	}
+	must(t, clickButton(page, "Approve for 8h"))
+	must(t, expect.Locator(page.GetByTestId("result")).ToContainText("tell it to try again"))
+	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); res.IsError {
+		t.Fatalf("after the approval: %q", textOf(res))
+	}
+	gotoPath(t, page, "/")
+	must(t, expect.Locator(page.GetByTestId("key").GetByText("session open")).ToBeVisible())
 }

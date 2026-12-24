@@ -263,11 +263,7 @@ func (g *Gate) grantSession(ctx context.Context, keyID, challengeID, origin stri
 		if err != nil {
 			return time.Time{}, err
 		}
-		ttl := time.Duration(key.TTLSeconds) * time.Second
-		if ttl <= 0 {
-			ttl = g.defaultTTL
-		}
-		expires = now.Add(ttl)
+		expires = now.Add(g.sessionTTL(key))
 	}
 	sess := &store.Session{KeyID: keyID, CreatedAt: now, ExpiresAt: expires, Origin: origin}
 	if err := g.store.GrantSession(ctx, sess, challengeID); err != nil {
@@ -306,23 +302,11 @@ func (g *Gate) Deny(ctx context.Context, id, sig string) error {
 // decidable returns the challenge if sig is valid and it still waits for the
 // owner's decision.
 func (g *Gate) decidable(ctx context.Context, id, sig string) (*store.Challenge, error) {
-	if !g.validSig(id, sig) {
-		return nil, ErrBadSignature
+	ch, err := g.openChallenge(ctx, id, sig)
+	if errors.Is(err, ErrExpired) {
+		_ = g.store.ResolveChallenge(ctx, id, store.ChallengeExhausted)
 	}
-	ch, err := g.store.ChallengeByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	switch {
-	case ch.Status == store.ChallengeSuperseded:
-		return nil, ErrSuperseded
-	case ch.Status != store.ChallengePending:
-		return nil, ErrNotPending
-	case !g.now().Before(ch.ExpiresAt):
-		_ = g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted)
-		return nil, ErrExpired
-	}
-	return ch, nil
+	return ch, err
 }
 
 // undecided explains a decision that lost the race for the challenge.

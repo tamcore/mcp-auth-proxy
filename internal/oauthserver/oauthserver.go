@@ -158,6 +158,10 @@ func (s *Server) HandleConsent(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	if r.PostForm.Get("decision") == "cancel" {
+		s.redirectToClient(w, r, p, "error", "access_denied")
+		return
+	}
 	label := r.PostForm.Get("label")
 	if label == "" {
 		label = "oauth client " + p.clientID
@@ -173,18 +177,7 @@ func (s *Server) HandleConsent(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "server_error", "could not mint code")
 		return
 	}
-	loc, err := url.Parse(p.redirectURI)
-	if err != nil {
-		s.writeError(w, http.StatusBadRequest, "invalid_request", "unparsable redirect_uri")
-		return
-	}
-	q := loc.Query()
-	q.Set("code", code)
-	if p.state != "" {
-		q.Set("state", p.state)
-	}
-	loc.RawQuery = q.Encode()
-	http.Redirect(w, r, loc.String(), http.StatusFound)
+	s.redirectToClient(w, r, p, "code", code)
 }
 
 func (s *Server) createKey(ctx context.Context, label string, r *http.Request) (*store.Key, error) {
@@ -192,20 +185,18 @@ func (s *Server) createKey(ctx context.Context, label string, r *http.Request) (
 	if _, err := io.ReadFull(s.rand, raw); err != nil {
 		return nil, err
 	}
+	user, servers := s.owner(r)
 	key := &store.Key{
 		ID:         "k_" + hex.EncodeToString(raw[:8]),
 		Kind:       store.KeyKindOAuth,
 		Label:      label,
 		SecretHash: store.HashSecret("oauth-identity-" + hex.EncodeToString(raw)),
-		Upstreams:  s.cfg.UpstreamNames(),
+		Upstreams:  servers,
 		TTLSeconds: int64(s.cfg.SessionTTL / time.Second),
 		CreatedAt:  s.now(),
 	}
-	if s.CurrentUser != nil {
-		if u := s.CurrentUser(r); u != nil {
-			key.UserID = &u.ID
-			key.Upstreams = allowedUpstreamNames(s.cfg, u.Username)
-		}
+	if user != nil {
+		key.UserID = &user.ID
 	}
 	if err := s.store.CreateKey(ctx, key); err != nil {
 		return nil, err

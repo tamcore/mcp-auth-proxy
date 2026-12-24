@@ -73,8 +73,8 @@ func TestRemoveRevokedKeyAndAuthzExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	bob := login(t, ts, testBob, linkPw)
-	if !strings.Contains(portalBody(t, ts, bob), "not authorized") {
-		t.Fatal("key without session must show not authorized")
+	if !strings.Contains(portalBody(t, ts, bob), "asks for a code") {
+		t.Fatal("key without session must say that the next call asks for a code")
 	}
 	until := now.Add(2 * time.Hour)
 	sess := &store.Session{KeyID: key.ID, CreatedAt: now, ExpiresAt: until, Origin: "otp"}

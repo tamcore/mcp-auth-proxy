@@ -12,7 +12,7 @@
 {{if .Pending}}
 <section class="card border-amber-300 ring-4 ring-amber-500/10 dark:border-amber-400/40" aria-labelledby="pending" data-testid="pending">
   <h2 id="pending" class="card-title">Pending authorization requests</h2>
-  <p class="muted mb-4">An AI client is waiting. Approve here, or give it the code. Approving grants the key a session.</p>
+  <p class="muted mb-4">An AI client is waiting. Approve here, or give it the code. Both authorize the whole key for the time on the button, not only this tool call: until then, the client can use every tool of the key without another code. After you approve, tell the client to try again.</p>
   <ul class="divide-y divide-slate-200 dark:divide-slate-700">
     {{range .Pending}}
     <li class="grid gap-3 py-4 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" data-pending-id="{{.ID}}">
@@ -60,19 +60,27 @@
   <section class="card" aria-labelledby="keys">
     <h2 id="keys" class="card-title">Your keys</h2>
     {{if not .Keys}}<p class="muted">None yet.</p>{{end}}
+    <details class="mb-3 text-sm">
+      <summary class="cursor-pointer">When does a call need a code?</summary>
+      <dl class="muted mt-2 space-y-2">
+        <div><dt class="font-medium">Key or sign-in</dt><dd>Says who the client is. It can list tools and ask for a code, but not call tools.</dd></div>
+        <div><dt class="font-medium">Session</dt><dd>Starts when you approve a request or give the client the code. Until it ends, the calls of this key need no code.</dd></div>
+        <div><dt class="font-medium">Pre-authorized network</dt><dd>You set it on a key. Calls of this key from there never need a code.</dd></div>
+      </dl>
+    </details>
     <ul class="divide-y divide-slate-200 dark:divide-slate-700">
       {{range .Keys}}
       <li class="flex flex-wrap items-center gap-2 py-3 first:pt-0 last:pb-0" data-testid="key">
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <strong class="wrap-anywhere">{{.Label}}</strong>
-            {{if .Revoked}}<span class="badge">revoked</span>{{else}}<span class="badge-accent">active</span>{{end}}
+            {{if .Revoked}}<span class="badge">revoked</span>{{else if .AuthorizedUntil}}<span class="badge-accent">session open</span>{{else}}<span class="badge">no session</span>{{end}}
           </div>
           <div class="mt-1 flex flex-wrap gap-1">
             <code class="muted font-mono text-xs" data-testid="key-ref">#{{.Ref}} · {{.Kind}}</code>
             {{range .Upstreams}}<span class="badge">{{.Name}}{{if .Missing}} (unavailable){{end}}</span>{{end}}
           </div>
-          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}} · last success {{when .LastSuccess}}{{if not .Revoked}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}not authorized{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
+          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}} · last success {{when .LastSuccess}}{{if not .Revoked}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}the next call asks for a code{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
           {{if or .AllowedNetworks .TrustedNetworks}}<p class="muted mt-1 text-xs" data-testid="key-networks">{{with .AllowedNetworks}}only from {{.}}{{end}}{{if and .AllowedNetworks .TrustedNetworks}} · {{end}}{{with .TrustedNetworks}}pre-authorized from {{.}}{{end}}</p>{{end}}
           {{if not .Revoked}}
           <div class="mt-1 flex flex-wrap gap-2">

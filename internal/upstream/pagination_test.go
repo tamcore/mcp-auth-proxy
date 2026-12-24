@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,12 +132,12 @@ func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 		}, "more than"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			healthy := false
+			var healthy atomic.Bool
 			p := &pager{page: func(ctx context.Context, cursor string) (*mcp.ListToolsResult, error) {
 				if cursor == "" {
 					return first, nil
 				}
-				if healthy {
+				if healthy.Load() {
 					return &mcp.ListToolsResult{Tools: []*mcp.Tool{tool("b")}}, nil
 				}
 				return tc.later(ctx, cursor)
@@ -155,7 +156,7 @@ func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 			if gen := u.Generation(); gen != 0 {
 				t.Fatalf("a failed discovery published generation %d", gen)
 			}
-			healthy = true
+			healthy.Store(true)
 			tools, gen, err := u.ToolSet(t.Context())
 			if err != nil || gen != 1 || fmt.Sprint(names(tools)) != "[a b]" {
 				t.Fatalf("after recovery: %v, generation %d, %v", names(tools), gen, err)

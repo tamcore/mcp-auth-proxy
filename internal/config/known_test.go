@@ -124,7 +124,9 @@ func TestDocumentationHasEverySetting(t *testing.T) {
 func entryKeys(entry reflect.Type) []string {
 	var out []string
 	for field := range entry.Fields() {
-		out = append(out, field.Tag.Get("mapstructure"))
+		if name := field.Tag.Get("mapstructure"); name != "-" { // not read from the file
+			out = append(out, name)
+		}
 		if field.Type.Kind() == reflect.Pointer {
 			out = append(out, entryKeys(field.Type.Elem())...)
 		}

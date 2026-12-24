@@ -4,6 +4,8 @@
 
 A duration needs a unit, for example `90s`, `30m` or `720h`. There is no unit for days. The proxy does not start with a plain number, also not with `0`, or with a value below the minimum: one minute for `audit.retention`, one second for `session_ttl`, `otp.expiry`, `oauth.token_ttl` and `oauth.authorize_code_ttl`, and `0s` for `otp.renotify_floor`. Check these six settings before you upgrade from a version that accepted other values: `0` for `otp.renotify_floor` becomes `0s`.
 
+A boolean is `true` or `false` (`1` and `0` also work). The proxy does not start with any other value, for example `yes` or `on`. The `starting` log entry of `serve` shows the values of `egress_restrict`, `audit.enabled` and `audit.log_responses` that are in use.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `base_url` | `http://127.0.0.1:8080` | canonical public URL (button URLs, MCP URL, passkey RP ID) |

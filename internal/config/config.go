@@ -129,56 +129,21 @@ type ClientConfig struct {
 // Load reads the config file at path (may be empty) plus the environment and
 // returns the validated configuration.
 func Load(path string) (*Config, error) {
-	v := viper.New()
-	v.SetEnvPrefix("MCP_PROXY")
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.AutomaticEnv()
-	setDefaults(v)
-	if path != "" {
-		v.SetConfigFile(path)
-		if err := v.ReadInConfig(); err != nil {
-			return nil, fmt.Errorf("config: read %s: %w", path, err)
-		}
-	} else if env := v.GetString("config"); env != "" {
-		v.SetConfigFile(env)
-		if err := v.ReadInConfig(); err != nil {
-			return nil, fmt.Errorf("config: read %s: %w", env, err)
-		}
-	}
-	durations, err := readDurations(v)
+	v, err := readSources(path)
 	if err != nil {
 		return nil, err
 	}
-	cfg := &Config{
-		BaseURL:       normalizeBaseURL(v.GetString("base_url")),
-		ListenAddr:    v.GetString("listen_addr"),
-		OpsListenAddr: v.GetString("ops_listen_addr"),
-		StateDir:      v.GetString("state_dir"),
-		SessionTTL:    durations["session_ttl"],
-		OTP: OTPConfig{
-			Digits:        v.GetInt("otp.digits"),
-			Expiry:        durations["otp.expiry"],
-			Attempts:      v.GetInt("otp.attempts"),
-			RenotifyFloor: durations["otp.renotify_floor"],
-		},
-		LegacyNtfy: v.IsSet("ntfy.url") || v.IsSet("ntfy.topic") || v.IsSet("ntfy.enabled"),
-		Audit: AuditConfig{
-			Enabled:      v.GetBool("audit.enabled"),
-			LogResponses: v.GetBool("audit.log_responses"),
-			Retention:    durations["audit.retention"],
-		},
-		Users:  v.GetStringSlice("users"),
-		Admins: v.GetStringSlice("admins"),
-		OAuth: OAuthConfig{
-			TokenTTL:         durations["oauth.token_ttl"],
-			AuthorizeCodeTTL: durations["oauth.authorize_code_ttl"],
-		},
+	durations, err := readDurations(v)
+	booleans, boolErr := readBooleans(v)
+	if err := errors.Join(err, boolErr); err != nil {
+		return nil, err
 	}
+	cfg := scalarSettings(v, durations, booleans)
 	allow, err := egress.Parse(v.GetStringSlice("egress_allow"))
 	if err != nil {
 		return nil, fmt.Errorf("config: egress_allow: %w", err)
 	}
-	allow.Any = !v.GetBool("egress_restrict")
+	allow.Any = !booleans[keyEgressRestrict]
 	cfg.EgressAllow = allow
 	if cfg.TrustedProxies, err = clientip.ParsePrefixes(v.GetStringSlice("trusted_proxies")); err != nil {
 		return nil, fmt.Errorf("config: trusted_proxies: %w", err)
@@ -195,28 +160,32 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
-func setDefaults(v *viper.Viper) {
-	v.SetDefault("base_url", DefaultBaseURL)
-	v.SetDefault("listen_addr", DefaultListenAddr)
-	v.SetDefault("ops_listen_addr", DefaultOpsListenAddr)
-	v.SetDefault("state_dir", DefaultStateDir)
-	v.SetDefault("session_ttl", DefaultSessionTTL)
-	v.SetDefault("otp.digits", DefaultOTPDigits)
-	v.SetDefault("otp.expiry", DefaultOTPExpiry)
-	v.SetDefault("otp.attempts", DefaultOTPAttempts)
-	v.SetDefault("otp.renotify_floor", DefaultOTPRenotifyFloor)
-	v.SetDefault("audit.enabled", true)
-	v.SetDefault("audit.log_responses", false)
-	v.SetDefault("audit.retention", DefaultAuditRetention)
-	v.SetDefault("oauth.token_ttl", DefaultOAuthTokenTTL)
-	v.SetDefault("oauth.authorize_code_ttl", DefaultAuthorizeCodeTTL)
-}
-
-func unmarshalSlice[T any](v *viper.Viper, key string, out *[]T) error {
-	if err := v.UnmarshalKey(key, out); err != nil {
-		return fmt.Errorf("config: decode %s: %w", key, err)
+func scalarSettings(v *viper.Viper, durations map[string]time.Duration, booleans map[string]bool) *Config {
+	return &Config{
+		BaseURL:       normalizeBaseURL(v.GetString("base_url")),
+		ListenAddr:    v.GetString("listen_addr"),
+		OpsListenAddr: v.GetString("ops_listen_addr"),
+		StateDir:      v.GetString("state_dir"),
+		SessionTTL:    durations["session_ttl"],
+		OTP: OTPConfig{
+			Digits:        v.GetInt("otp.digits"),
+			Expiry:        durations["otp.expiry"],
+			Attempts:      v.GetInt("otp.attempts"),
+			RenotifyFloor: durations["otp.renotify_floor"],
+		},
+		LegacyNtfy: v.IsSet("ntfy.url") || v.IsSet("ntfy.topic") || v.IsSet("ntfy.enabled"),
+		Audit: AuditConfig{
+			Enabled:      booleans[keyAuditEnabled],
+			LogResponses: booleans[keyAuditLogResponses],
+			Retention:    durations["audit.retention"],
+		},
+		Users:  v.GetStringSlice("users"),
+		Admins: v.GetStringSlice("admins"),
+		OAuth: OAuthConfig{
+			TokenTTL:         durations["oauth.token_ttl"],
+			AuthorizeCodeTTL: durations["oauth.authorize_code_ttl"],
+		},
 	}
-	return nil
 }
 
 // Validate enforces the invariants the rest of the code relies on.

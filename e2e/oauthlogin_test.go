@@ -111,7 +111,7 @@ func TestUIOAuthRequestSurvivesPasskeyLogin(t *testing.T) {
 	must(t, page.Locator("#passkey-name").Fill("e2e key"))
 	must(t, clickButton(page, "Add passkey"))
 	must(t, expect.Locator(page.GetByText("Passkey added.")).ToBeVisible())
-	must(t, clickButton(page, "Log out"))
+	must(t, clickButton(page, logoutButton))
 
 	gotoPath(t, page, authorizePath(true))
 	must(t, clickButton(page, passkeyButton))

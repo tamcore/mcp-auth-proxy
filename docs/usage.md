@@ -33,7 +33,7 @@ At `{base_url}/login` a user logs in with username and password, or with a passk
 
 Config upstreams may be global or restricted via `users: [alice]`; a user's own upstreams always win over same-named global ones.
 
-Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload. Approving in the portal is equivalent to the Approve button in the push.
+Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload, also while you fill in a form or have a dialog open. If the proxy does not answer, the page says that the list may be out of date. After a logout in another tab, the page goes to the login. Approving in the portal is equivalent to the Approve button in the push.
 
 ## Push notifications
 

@@ -143,10 +143,19 @@ func (ui *WebUI) handleNotifyDelete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
-// handlePendingIDs lets the portal poll for new or resolved requests.
+// handlePendingIDs lets the portal poll for new or resolved requests. It
+// answers a signed-out browser with 401, because the script that asks could not
+// tell a redirect to the login page from another failure.
 func (ui *WebUI) handlePendingIDs(w http.ResponseWriter, r *http.Request) {
-	user, ok := ui.sessions.Require(w, r, ui.store)
-	if !ok {
+	w.Header().Set("Cache-Control", "no-store")
+	user, err := ui.sessions.lookup(r, ui.store)
+	if errors.Is(err, errSignedOut) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{errorField: "signed out"})
+		return
+	}
+	if err != nil {
+		ui.logger.Error("check login for the pending list", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{errorField: "could not check the login"})
 		return
 	}
 	pending, err := ui.store.PendingChallengesForUser(r.Context(), user.ID, time.Now().UTC())
@@ -158,7 +167,7 @@ func (ui *WebUI) handlePendingIDs(w http.ResponseWriter, r *http.Request) {
 	for _, p := range pending {
 		ids = append(ids, p.ID)
 	}
-	writeJSON(w, http.StatusOK, map[string][]string{"ids": ids})
+	writeJSON(w, http.StatusOK, map[string]any{"ids": ids, "view": ui.sessions.View(r)})
 }
 
 // notifyAndPending fills the push target status and the pending requests.

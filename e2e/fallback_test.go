@@ -25,7 +25,7 @@ func TestUILoginOnAnIPExplainsMissingPasskeys(t *testing.T) {
 	uiAcceptInvite(t, page, logs, "alice")
 	gotoPath(t, page, "/settings")
 	must(t, expect.Locator(page.GetByText("Passkeys need a base_url with a host name.")).ToBeVisible())
-	must(t, clickButton(page, "Log out"))
+	must(t, clickButton(page, logoutButton))
 	must(t, expect.Locator(page.GetByTestId("passkeys-off")).ToContainText("Log in with your password"))
 	must(t, expect.Locator(page.Locator("[data-passkey-login]")).ToHaveCount(0))
 	must(t, page.Locator("#username").Fill("alice"))
@@ -49,7 +49,7 @@ func TestUICancelledPasskeyLoginCanBeRepeated(t *testing.T) {
 	must(t, page.Locator("#passkey-name").Fill("e2e key"))
 	must(t, clickButton(page, "Add passkey"))
 	must(t, expect.Locator(page.GetByText("Passkey added.")).ToBeVisible())
-	must(t, clickButton(page, "Log out"))
+	must(t, clickButton(page, logoutButton))
 
 	_, err := page.Evaluate(`() => {
   const real = navigator.credentials.get.bind(navigator.credentials);

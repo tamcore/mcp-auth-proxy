@@ -88,6 +88,8 @@ func (k Key) Missing() string {
 
 // PortalData feeds portal.tmpl. NewToken is set once, right after creation.
 type PortalData struct {
+	// View identifies the login that the page belongs to.
+	View         string
 	Error        string
 	Form         FormState
 	NoPushTarget bool

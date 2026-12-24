@@ -99,7 +99,7 @@ func TestStatic(t *testing.T) {
 	defer srv.Close()
 	const script = "javascript"
 	for path, ctype := range map[string]string{"/static/app.css": "text/css", "/static/app.js": script,
-		"/static/push.js":       script,
+		"/static/pending.js": script, "/static/push.js": script,
 		"/static/manifest.json": "application/json", "/static/icon-192.png": "image/png"} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {

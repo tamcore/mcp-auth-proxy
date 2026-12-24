@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -93,24 +94,48 @@ func (s *Sessions) verify(value string) (string, int64, bool) {
 	return string(name), expiry - int64(sessionTTL/time.Second), true
 }
 
-// User resolves the request's session cookie to a store user.
-func (s *Sessions) User(r *http.Request, st *store.Store) (*store.User, bool) {
+// errSignedOut means that the request has no valid login. Any other error of
+// lookup says nothing about the login.
+var errSignedOut = errors.New("signed out")
+
+// lookup resolves the request's session cookie to a store user.
+func (s *Sessions) lookup(r *http.Request, st *store.Store) (*store.User, error) {
 	c, err := r.Cookie(SessionCookie)
 	if err != nil {
-		return nil, false
+		return nil, errSignedOut
 	}
 	name, issued, ok := s.verify(c.Value)
 	if !ok {
-		return nil, false
+		return nil, errSignedOut
 	}
 	u, err := st.UserByName(r.Context(), name)
-	if err != nil || u.Disabled {
-		return nil, false
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, errSignedOut
 	}
-	if u.SessionsSince != nil && issued < u.SessionsSince.Unix() {
-		return nil, false
+	if err != nil {
+		return nil, err
 	}
-	return u, true
+	if u.Disabled || u.SessionsSince != nil && issued < u.SessionsSince.Unix() {
+		return nil, errSignedOut
+	}
+	return u, nil
+}
+
+// User resolves the request's session cookie to a store user.
+func (s *Sessions) User(r *http.Request, st *store.Store) (*store.User, bool) {
+	u, err := s.lookup(r, st)
+	return u, err == nil
+}
+
+// View identifies the login behind the request, so that a page can tell whether
+// a later answer still belongs to it. It is not a credential and does not
+// reveal the cookie.
+func (s *Sessions) View(r *http.Request) string {
+	c, err := r.Cookie(SessionCookie)
+	if err != nil {
+		return ""
+	}
+	return s.sign("view\x00" + c.Value)[:32]
 }
 
 // Set writes the login cookie.
@@ -132,10 +157,15 @@ func (s *Sessions) Clear(w http.ResponseWriter) {
 		Secure: s.secure})
 }
 
-// Require redirects unauthenticated browser requests to /login.
+// Require redirects unauthenticated browser requests to /login. If the login
+// cannot be checked, it asks to try again and keeps the login.
 func (s *Sessions) Require(w http.ResponseWriter, r *http.Request, st *store.Store) (*store.User, bool) {
-	u, ok := s.User(r, st)
-	if !ok {
+	u, err := s.lookup(r, st)
+	if err != nil && !errors.Is(err, errSignedOut) {
+		http.Error(w, "could not check your login, try again", http.StatusServiceUnavailable)
+		return nil, false
+	}
+	if err != nil {
 		target := LoginURL(r.URL.RequestURI(), false)
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			target = LoginURL("/", true) // form actions have no GET page

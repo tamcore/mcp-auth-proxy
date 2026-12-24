@@ -114,8 +114,6 @@
     dec: (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer,
   };
 
-  window.proxyUI = { b64 }; // for the other scripts
-
   const postJSON = async (url, body) => {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
     const data = await res.json().catch(() => ({}));
@@ -241,37 +239,6 @@
         : err.message,
     );
 
-  // Swap in the server's current pending region; the rest of the page, with a
-  // new token or a half-filled form, stays as it is.
-  const updatePending = async (region) => {
-    const res = await fetch("/");
-    if (!res.ok) return;
-    const page = new DOMParser().parseFromString(await res.text(), "text/html");
-    const next = page.querySelector("[data-pending-region]");
-    if (!next) return;
-    const focused = region.contains(document.activeElement) && document.activeElement.closest("form")?.action;
-    region.replaceChildren(...next.childNodes);
-    region.hidden = next.hidden;
-    localTimes();
-    if (focused) [...region.querySelectorAll("form")].find((f) => f.action === focused)?.querySelector("button").focus();
-  };
-
-  const watchPending = () => {
-    const region = document.querySelector("[data-pending-region]");
-    if (!region) return;
-    const shown = () =>
-      [...region.querySelectorAll("[data-pending-id]")].map((e) => e.dataset.pendingId).sort().join();
-    setInterval(async () => {
-      if (document.hidden) return;
-      try {
-        const res = await fetch("/portal/pending");
-        if (!res.ok) return;
-        const { ids } = await res.json();
-        if (ids.sort().join() !== shown()) await updatePending(region);
-      } catch {}
-    }, 5000);
-  };
-
   // Passkeys need a secure context and the WebAuthn API; say why when absent.
   const checkPasskeys = () => {
     const buttons = document.querySelectorAll("[data-passkey-login], [data-passkey-add]");
@@ -296,12 +263,13 @@
     }
   };
 
+  window.proxyUI = { b64, localTimes }; // for the other scripts
+
   apply();
   system.addEventListener("change", apply);
   document.addEventListener("DOMContentLoaded", checkPasskeys);
   window.addEventListener("pageshow", () => document.querySelectorAll("[data-sent]").forEach((f) => delete f.dataset.sent));
   document.addEventListener("DOMContentLoaded", copyStatus);
-  document.addEventListener("DOMContentLoaded", watchPending);
   document.addEventListener("DOMContentLoaded", apply);
   document.addEventListener("DOMContentLoaded", iosHint);
   document.addEventListener("DOMContentLoaded", localTimes);

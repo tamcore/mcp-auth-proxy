@@ -31,6 +31,7 @@
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <script src="{{asset "app.js"}}"></script>
 <script defer src="{{asset "push.js"}}"></script>
+<script defer src="{{asset "pending.js"}}"></script>
 </head>
 <body>
 <header class="border-b border-slate-200/80 bg-white/70 backdrop-blur dark:border-slate-700/60 dark:bg-slate-900/60">
@@ -62,7 +63,7 @@
         <span class="grid size-7 place-items-center rounded-full bg-teal-100 text-xs font-semibold text-teal-800 uppercase dark:bg-teal-400/15 dark:text-teal-200" aria-hidden="true">{{initial .Name}}</span>
         <strong class="hidden text-slate-800 sm:inline dark:text-slate-100" data-testid="username">{{.Name}}</strong>
       </span>
-      <form method="post" action="/logout"><button class="btn-ghost">Log out</button></form>
+      <form method="post" action="/logout"><button class="btn-ghost" title="Ends all your sessions, on every device">Log out everywhere</button></form>
       {{end}}
     </div>
   </div>

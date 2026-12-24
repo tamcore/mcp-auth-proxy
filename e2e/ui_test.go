@@ -90,6 +90,8 @@ func attr(t *testing.T, page playwright.Page, selector, name string) string {
 	return v
 }
 
+const logoutButton = "Log out everywhere"
+
 const passkeyButton = "Sign in with a passkey"
 
 const browserZone = "Asia/Kathmandu" // +05:45: every local minute differs from UTC
@@ -180,7 +182,7 @@ func TestUIPortalFlow(t *testing.T) {
 	must(t, expect.Locator(page.GetByTestId("audit-row").First()).ToContainText("echo__echo"))
 
 	gotoPath(t, page, "/admin")
-	bob := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: "bob"})
+	bob := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: bobName})
 	must(t, bob.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "New invite link"}).Click())
 	must(t, expect.Locator(page.GetByTestId("new-invite")).ToContainText("/invite/"))
 }
@@ -337,7 +339,7 @@ func TestUISettingsPasswordAndPasskeys(t *testing.T) {
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Change password"}).Click())
 	must(t, expect.Locator(page.GetByText("Password changed.")).ToBeVisible())
 
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Log out"}).Click())
+	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: logoutButton}).Click())
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: passkeyButton}).Click())
 	must(t, expect.Locator(page.GetByTestId("username")).ToHaveText("alice"))
 

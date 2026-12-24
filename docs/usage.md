@@ -32,7 +32,7 @@ At `{base_url}/login` a user logs in with username and password, or with a passk
 
 Config upstreams may be global or restricted via `users: [alice]`; a user's own upstreams always win over same-named global ones.
 
-Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the page reloads itself when requests appear or resolve. Approving in the portal is equivalent to the Approve button in the push.
+Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload. Approving in the portal is equivalent to the Approve button in the push.
 
 ## Push notifications
 

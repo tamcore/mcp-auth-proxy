@@ -26,6 +26,7 @@ type WebUI struct {
 	pages      *view.Renderer
 	approvals  Approvals
 	links      *pendingLinks
+	newTokens  *newTokens
 	webauthn   *webauthn.WebAuthn
 	ceremonies *ceremonies
 	logins     *loginLimiter
@@ -69,6 +70,7 @@ func New(st *store.Store, cfg *config.Config, signSecret []byte, pages *view.Ren
 		pages:          pages,
 		approvals:      approvals,
 		links:          &pendingLinks{m: map[string]pendingLink{}},
+		newTokens:      &newTokens{m: map[string]newToken{}},
 		logger:         logger,
 		egress:         guard.Client(0),
 		ntfy: &http.Client{Transport: guard.Transport(), Timeout: ntfyTimeout,

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
-	"github.com/tamcore/mcp-auth-proxy/internal/identity"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
@@ -56,11 +55,11 @@ func (ui *WebUI) handlePortal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ui.renderPortal(w, r, user, "")
-}
-
-func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *store.User, newToken string) {
-	ui.renderPortalStatus(w, r, user, http.StatusOK, newToken, "")
+	created, token := r.URL.Query().Get(createdParam), ""
+	if created != "" {
+		token = ui.newTokens.take(created, user.ID, time.Now())
+	}
+	ui.renderPortalStatus(w, r, user, http.StatusOK, token, "")
 }
 
 // renderPortalStatus renders the portal with an HTTP status and an optional
@@ -77,6 +76,10 @@ func (ui *WebUI) renderPortalStatus(w http.ResponseWriter, r *http.Request, user
 	}
 	data := portalData(globals, ui.ownUpstreams(r, user.ID), ui.ownKeys(r, user.ID), ui.cfg, newToken, linked)
 	data.Error = errMsg
+	data.Submission = newSubmission()
+	if newToken == "" {
+		data.CreatedKey = createdLabel(data.Keys, r.URL.Query().Get(createdParam))
+	}
 	ui.notifyAndPending(r, user, &data)
 	now := time.Now().UTC()
 	for i := range data.Keys {
@@ -84,56 +87,8 @@ func (ui *WebUI) renderPortalStatus(w http.ResponseWriter, r *http.Request, user
 			data.Keys[i].AuthorizedUntil = &sess.ExpiresAt
 		}
 	}
+	w.Header().Set("Cache-Control", "no-store") // tokens and one-time codes
 	ui.pages.Render(w, status, "portal", page("mcp-auth-proxy", user, data))
-}
-
-func (ui *WebUI) handleCreateKey(w http.ResponseWriter, r *http.Request) {
-	user, ok := ui.sessions.Require(w, r, ui.store)
-	if !ok {
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "unreadable form", http.StatusBadRequest)
-		return
-	}
-	label := strings.TrimSpace(r.PostForm.Get(labelField))
-	if label == "" {
-		label = user.Username + " client"
-	}
-	names, err := ui.validateChosenUpstreams(r.Context(), user, r.PostForm[upstreamField])
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	ttl, err := parseKeyTTL(r.PostForm.Get("ttl"))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		http.Error(w, "rng failure", http.StatusInternalServerError)
-		return
-	}
-	token := identity.StaticPrefix + hex.EncodeToString(raw)
-	id := make([]byte, 8)
-	_, _ = rand.Read(id)
-	key := &store.Key{
-		ID:         "k_" + hex.EncodeToString(id),
-		Kind:       store.KeyKindStatic,
-		Label:      label,
-		SecretHash: store.HashSecret(token),
-		Upstreams:  names,
-		TTLSeconds: ttl,
-		CreatedAt:  time.Now().UTC(),
-		UserID:     &user.ID,
-	}
-	if err := ui.store.CreateKey(r.Context(), key); err != nil {
-		ui.logger.Error("create key", "error", err)
-		http.Error(w, "could not create key", http.StatusInternalServerError)
-		return
-	}
-	ui.renderPortal(w, r, user, token)
 }
 
 // validateChosenUpstreams checks every chosen name is allowed for the user.

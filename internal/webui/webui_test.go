@@ -188,20 +188,12 @@ func TestPortalKeyCreateVisibilityAndAudit(t *testing.T) {
 	}
 
 	// valid creation shows the token once
-	form = url.Values{labelField: {testClaude}, upstreamField: {testEcho}}
-	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/portal/key", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(cookie)
-	resp, err = noRedirectClient().Do(req)
-	if err != nil {
-		t.Fatal(err)
+	loc := createKey(t, ts, cookie, url.Values{labelField: {testClaude}, upstreamField: {testEcho}})
+	body := getBody(t, ts, cookie, loc)
+	if !strings.Contains(body, "mak_") {
+		t.Fatal("token not shown after the redirect")
 	}
-	body, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if !strings.Contains(string(body), "mak_") {
-		t.Fatalf("token not shown once: %d", resp.StatusCode)
-	}
-	assertNewKeyBanner(t, string(body))
+	assertNewKeyBanner(t, body)
 	keys, err := st.ListKeys(context.Background())
 	if err != nil || len(keys) != 1 || keys[0].UserID == nil || *keys[0].UserID != alice.ID {
 		t.Fatalf("key not bound to alice: %v %v", keys, err)
@@ -222,10 +214,10 @@ func TestPortalKeyCreateVisibilityAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ = io.ReadAll(resp.Body)
+	page, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if !strings.Contains(string(body), "echo__echo") || !strings.Contains(string(body), "text") {
-		t.Fatalf("audit page missing entry: %s", body)
+	if !strings.Contains(string(page), "echo__echo") || !strings.Contains(string(page), "text") {
+		t.Fatalf("audit page missing entry: %s", page)
 	}
 
 	// bob cannot see alice's audit
@@ -236,9 +228,9 @@ func TestPortalKeyCreateVisibilityAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ = io.ReadAll(resp.Body)
+	page, _ = io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if strings.Contains(string(body), "echo__echo") {
+	if strings.Contains(string(page), "echo__echo") {
 		t.Fatal("bob must not see alice's audit entries")
 	}
 }

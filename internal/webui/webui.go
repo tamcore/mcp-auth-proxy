@@ -13,6 +13,7 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // ntfyTimeout bounds validating a user's ntfy target.
@@ -44,6 +45,9 @@ type WebUI struct {
 	// OnUpstreamsChanged runs after a user added or deleted an own upstream, or
 	// linked or unlinked an OAuth one.
 	OnUpstreamsChanged func(userID string)
+	// Processes tracks the stdio servers that a page starts, so that they end
+	// with the proxy.
+	Processes *upstream.Processes
 }
 
 // New builds the web UI.

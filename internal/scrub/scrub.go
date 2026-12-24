@@ -38,11 +38,16 @@ func Error(err error) string {
 	for _, u := range urls {
 		s = strings.ReplaceAll(s, u, URL(u))
 	}
+	return truncate(Text(s), maxLoggedError)
+}
+
+// Text cuts URLs to scheme and host, and removes MCP session IDs and bearer
+// tokens.
+func Text(s string) string {
 	s = urlPattern.ReplaceAllStringFunc(s, URL)
 	s = sessionIDPattern.ReplaceAllString(s, "${1}[redacted]")
 	s = sessionIDsQuoted.ReplaceAllString(s, "${1}[redacted]")
-	s = bearerPattern.ReplaceAllString(s, "${1}[redacted]")
-	return truncate(s, maxLoggedError)
+	return bearerPattern.ReplaceAllString(s, "${1}[redacted]")
 }
 
 func rpcErrors(err error, acc []*jsonrpc.Error) []*jsonrpc.Error {

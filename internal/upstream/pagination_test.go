@@ -58,8 +58,10 @@ func (p *pager) upstream(t *testing.T) *Upstream {
 	return u
 }
 
+func anyObject() map[string]any { return map[string]any{"type": "object"} }
+
 func tool(name string) *mcp.Tool {
-	return &mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}}
+	return &mcp.Tool{Name: name, InputSchema: anyObject()}
 }
 
 func names(tools []mcp.Tool) []string {

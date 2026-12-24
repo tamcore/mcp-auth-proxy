@@ -45,19 +45,19 @@ func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools 
 	if sess, tools, err := u.startDial(cancel); sess != nil || err != nil {
 		return sess, tools, false, err
 	}
-	client, sess, tools, err := u.dial(dctx)
+	client, sess, tools, proc, err := u.dial(dctx)
 	u.mu.Lock()
 	u.cancelDial = nil
 	closed := u.closed
 	if err == nil && !closed {
-		u.client, u.session, u.tools = client, sess, tools
+		u.client, u.session, u.tools, u.child = client, sess, tools, proc
 		u.gen++
 	}
 	u.mu.Unlock()
 	switch {
 	case closed:
 		if sess != nil {
-			_ = sess.Close()
+			_ = proc.close(sess)
 		}
 		return nil, nil, false, fmt.Errorf("upstream %s: %w", u.cfg.Name, ErrClosed)
 	case err != nil:
@@ -113,19 +113,24 @@ func (u *Upstream) slotsLocked() (dialing, done chan struct{}) {
 	return u.dialing, u.done
 }
 
-func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, []mcp.Tool, error) {
+func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, []mcp.Tool, *child, error) {
 	ctx, status := statusOf(ctx)
 	client := mcp.NewClient(version.Implementation(), nil)
-	sess, err := client.Connect(ctx, u.transport(), nil)
+	transport, proc, err := u.transport()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, status.describe(err))
+		return nil, nil, nil, nil, err
+	}
+	sess, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		proc.end(true)
+		return nil, nil, nil, nil, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, status.describe(err))
 	}
 	tools, err := listTools(ctx, sess, cmp.Or(u.toolListBudget, maxToolListBytes))
 	if err != nil {
-		_ = sess.Close()
-		return nil, nil, nil, fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, status.describe(err))
+		_ = proc.close(sess)
+		return nil, nil, nil, nil, fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, status.describe(err))
 	}
-	return client, sess, tools, nil
+	return client, sess, tools, proc, nil
 }
 
 const (
@@ -180,8 +185,8 @@ func (u *Upstream) Close() error {
 		_, done := u.slotsLocked()
 		close(done)
 	}
-	cancel, sess := u.cancelDial, u.session
-	u.session, u.client, u.tools = nil, nil, nil
+	cancel, sess, proc := u.cancelDial, u.session, u.child
+	u.session, u.client, u.tools, u.child = nil, nil, nil, nil
 	u.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -189,7 +194,7 @@ func (u *Upstream) Close() error {
 	if sess == nil {
 		return nil
 	}
-	return sess.Close()
+	return proc.close(sess)
 }
 
 // Tools returns the upstream's tool list, connecting if needed.
@@ -243,6 +248,9 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 	if err != nil {
 		return nil, lstatus.wrap(ctx, err)
 	}
+	if u.cfg.URL == "" {
+		defer context.AfterFunc(ctx, func() { u.watchChild(sess) })()
+	}
 	cctx, status := withCallStatus(ctx)
 	res, err := sess.CallTool(cctx, params)
 	if err != nil {
@@ -263,8 +271,8 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 // the reused one did not, and the status of the requests that connected it.
 // An upstream without ping support counts as alive, and one without sessions is
 // not pinged, because it has none to lose. Stdio upstreams are not
-// pinged: a dead child closes the connection, and a ping could queue behind a
-// blocked stdin write.
+// pinged here: a dead child closes the connection, and watchChild finds one that
+// hangs.
 func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callStatus, error) {
 	cctx, status := withCallStatus(ctx)
 	sess, _, fresh, err := u.connect(cctx)
@@ -314,10 +322,11 @@ func (u *Upstream) drop(sess *mcp.ClientSession) {
 		u.mu.Unlock()
 		return
 	}
-	u.session, u.client, u.tools = nil, nil, nil
+	proc := u.child
+	u.session, u.client, u.tools, u.child = nil, nil, nil, nil
 	u.gen++
 	u.mu.Unlock()
-	go func() { _ = sess.Close() }()
+	go func() { _ = proc.close(sess) }()
 }
 
 func (u *Upstream) pingWait() time.Duration {

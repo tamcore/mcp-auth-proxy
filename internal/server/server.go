@@ -57,7 +57,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, g *gate.Gate,
 	}
 	web := webui.New(st, cfg, signSecret, pages, g, logger)
 	if proxy != nil {
-		web.OnUpstreamsChanged = proxy.ForgetUser
+		web.OnUpstreamsChanged, web.Processes = proxy.ForgetUser, proxy.Processes()
 	}
 	as.CurrentUser = func(r *http.Request) *store.User {
 		u, _ := web.Sessions().User(r, st)

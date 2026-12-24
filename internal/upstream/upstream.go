@@ -9,8 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
-	"os/exec"
+	"slices"
 	"sync"
 	"time"
 
@@ -28,20 +29,23 @@ var ErrClosed = errors.New("upstream: closed")
 
 // Upstream is one connected (or lazily connectable) MCP server.
 type Upstream struct {
-	cfg     config.UpstreamConfig
-	store   *store.Store
-	httpc   *http.Client
-	logger  *slog.Logger
-	owner   string
-	mu      sync.Mutex
-	client  *mcp.Client
-	session *mcp.ClientSession
-	tools   []mcp.Tool
-	closed  bool
+	cfg       config.UpstreamConfig
+	store     *store.Store
+	httpc     *http.Client
+	logger    *slog.Logger
+	owner     string
+	processes *Processes
+	mu        sync.Mutex
+	client    *mcp.Client
+	session   *mcp.ClientSession
+	child     *child             // the process of a stdio session
+	watched   *mcp.ClientSession // the session that watchChild checks
+	tools     []mcp.Tool
+	closed    bool
 	// gen changes with every new or dropped session (see Generation).
 	gen uint64
-	// pingTimeout and refreshTimeout override the package defaults when set (tests).
-	pingTimeout, refreshTimeout time.Duration
+	// These override the package defaults when set (tests).
+	pingTimeout, refreshTimeout, closeTime time.Duration
 	// toolListBudget overrides maxToolListBytes when set (tests).
 	toolListBudget int
 	// dialing admits one connect at a time; waiters give up with their
@@ -53,15 +57,16 @@ type Upstream struct {
 
 // Pool is the set of configured upstreams by name.
 type Pool struct {
-	ups   map[string]*Upstream
-	order []string
+	ups       map[string]*Upstream
+	order     []string
+	processes *Processes
 }
 
 // NewPool builds the pool from config. No connections are opened yet.
 func NewPool(cfgs []config.UpstreamConfig, st *store.Store, httpc *http.Client, logger *slog.Logger) *Pool {
-	p := &Pool{ups: map[string]*Upstream{}}
+	p := &Pool{ups: map[string]*Upstream{}, processes: NewProcesses()}
 	for _, c := range cfgs {
-		p.ups[c.Name] = NewFromConfig(c, st, httpc, logger)
+		p.ups[c.Name] = NewFromConfig(c, st, httpc, logger).Track(p.processes)
 		p.order = append(p.order, c.Name)
 	}
 	return p
@@ -84,6 +89,12 @@ func NewFromConfig(c config.UpstreamConfig, st *store.Store, httpc *http.Client,
 	}
 	return &Upstream{cfg: c, store: st, httpc: httpc, logger: logger}
 }
+
+// Processes has the stdio servers of the pool and of upstreams that Track it.
+func (p *Pool) Processes() *Processes { return p.processes }
+
+// All returns every configured upstream.
+func (p *Pool) All() []*Upstream { return slices.Collect(maps.Values(p.ups)) }
 
 // Names returns the upstream names in config order.
 func (p *Pool) Names() []string { return p.order }
@@ -125,13 +136,16 @@ func (u *Upstream) Connect(ctx context.Context) error {
 	return err
 }
 
-func (u *Upstream) transport() mcp.Transport {
+func (u *Upstream) transport() (mcp.Transport, *child, error) {
 	if u.cfg.URL != "" {
 		hc := u.httpClientWithAuth()
-		return &mcp.StreamableClientTransport{Endpoint: u.cfg.URL, HTTPClient: hc}
+		return &mcp.StreamableClientTransport{Endpoint: u.cfg.URL, HTTPClient: hc}, nil, nil
 	}
-	cmd := exec.Command(u.cfg.Command[0], u.cfg.Command[1:]...)
-	return &mcp.CommandTransport{Command: cmd}
+	c, err := u.newChild()
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, c, nil
 }
 
 // maxResponseBytes caps one upstream JSON-RPC response (a tools/list or a

@@ -18,7 +18,7 @@ func recordingUpstream(t *testing.T) (*Upstream, <-chan string) {
 	t.Helper()
 	got := make(chan string, 1)
 	srv := mcp.NewServer(&mcp.Implementation{Name: "up", Version: "1"}, nil)
-	srv.AddTool(&mcp.Tool{Name: "record", InputSchema: map[string]any{"type": "object"}},
+	srv.AddTool(&mcp.Tool{Name: "record", InputSchema: anyObject()},
 		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			got <- string(req.Params.Arguments)
 			return &mcp.CallToolResult{}, nil

@@ -85,12 +85,16 @@ type PasskeyView struct {
 
 // SettingsData feeds settings.tmpl.
 type SettingsData struct {
-	Error           string
-	Flash           string
-	NotifyURL       string
-	NotifyTopic     string
-	PasskeysEnabled bool
-	Passkeys        []PasskeyView
+	Error          string
+	Flash          string
+	NotifyURL      string
+	NotifyTopic    string
+	NotifyHasToken bool
+	// FormURL and FormTopic prefill the push target form: the saved target, or
+	// the input that was refused.
+	FormURL, FormTopic string
+	PasskeysEnabled    bool
+	Passkeys           []PasskeyView
 	// PushKey is the VAPID public key; empty when Web Push is off.
 	PushKey     string
 	PushDevices []PushDevice

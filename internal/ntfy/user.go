@@ -148,11 +148,23 @@ func baseURL(raw string) (string, error) {
 	if u.Scheme != "https" && (u.Scheme != actionHTTP || !isLoopback(u.Hostname())) {
 		return "", errors.New("the ntfy URL must use https")
 	}
-	return u.Scheme + "://" + u.Host + strings.TrimRight(u.Path, "/"), nil
+	host := strings.ToLower(u.Host)
+	if u.Port() == map[string]string{"https": "443", actionHTTP: "80"}[u.Scheme] {
+		host = strings.TrimSuffix(host, ":"+u.Port())
+	}
+	return u.Scheme + "://" + host + strings.TrimRight(u.Path, "/"), nil
+}
+
+// SameServer reports whether two ntfy base URLs name the same server and
+// path, apart from case, a default port and a trailing slash.
+func SameServer(a, b string) bool {
+	na, errA := baseURL(a)
+	nb, errB := baseURL(b)
+	return errA == nil && errB == nil && na == nb
 }
 
 func isLoopback(host string) bool {
-	if host == "localhost" {
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)

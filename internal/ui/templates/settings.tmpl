@@ -61,23 +61,29 @@
 <section class="card" aria-labelledby="notify">
   <h2 id="notify" class="card-title">Push notifications</h2>
   {{if .NotifyURL}}
-  <p class="mb-4 text-sm">Codes for your keys go to <code class="mono">{{.NotifyURL}}/{{.NotifyTopic}}</code>. Leave the token empty to keep it.</p>
+  <p class="mb-4 text-sm">Codes for your keys go to <code class="mono">{{.NotifyURL}}/{{.NotifyTopic}}</code>, {{if .NotifyHasToken}}with a saved access token{{else}}without an access token{{end}}.</p>
   {{else}}
   <p class="alert-error mb-4">No push target set. Codes for your keys only appear on this page.</p>
   {{end}}
   <form method="post" action="/portal/notify" class="grid gap-4 sm:grid-cols-3">
     <div>
       <label class="field-label" for="ntfy-url">ntfy server</label>
-      <input class="field" id="ntfy-url" type="url" name="url" required value="{{or .NotifyURL "https://ntfy.sh"}}">
+      <input class="field" id="ntfy-url" type="url" name="url" required value="{{.FormURL}}">
     </div>
     <div>
       <label class="field-label" for="ntfy-topic">Topic</label>
-      <input class="field" id="ntfy-topic" type="text" name="topic" autocomplete="off" required value="{{.NotifyTopic}}" placeholder="your-private-topic">
+      <input class="field" id="ntfy-topic" type="text" name="topic" autocomplete="off" required value="{{.FormTopic}}" placeholder="your-private-topic">
     </div>
-    <div>
-      <label class="field-label" for="ntfy-token">Access token <span class="muted">(optional)</span></label>
-      <input class="field" id="ntfy-token" type="password" name="token" autocomplete="off" placeholder="{{if .NotifyURL}}unchanged{{else}}tk_…{{end}}">
-    </div>
+    <fieldset class="sm:col-span-3">
+      <legend class="field-label">Access token</legend>
+      <div class="space-y-2 text-sm">
+        {{if .NotifyHasToken}}<label class="flex items-center gap-2"><input type="radio" name="token_mode" value="keep" checked class="accent-teal-700 dark:accent-teal-400"> Keep the saved token <span class="muted">(only for {{.NotifyURL}})</span></label>{{end}}
+        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="clear"{{if not .NotifyHasToken}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> No token</label>
+        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="replace" class="accent-teal-700 dark:accent-teal-400"> Use this token:</label>
+        <input class="field" id="ntfy-token" type="password" name="token" autocomplete="off" aria-label="New access token" placeholder="tk_…">
+      </div>
+    </fieldset>
+    <p class="muted sm:col-span-3">Saving first checks the server and sends a test push to this topic with the token you chose. Only if that works is the target saved{{if .NotifyURL}}; until then the current one stays in use{{end}}.</p>
     <div class="flex flex-wrap gap-2 sm:col-span-3">
       <button type="submit" class="btn">Save and send test push</button>
     </div>

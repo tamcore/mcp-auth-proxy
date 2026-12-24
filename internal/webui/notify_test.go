@@ -43,7 +43,6 @@ func postForm(t *testing.T, ts *httptest.Server, cookie *http.Cookie, path strin
 }
 
 const (
-	urlField    = "url"
 	secretTopic = "secret_topic"
 	secretToken = "tk_secret"
 )

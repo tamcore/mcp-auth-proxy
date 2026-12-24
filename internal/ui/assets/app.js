@@ -244,6 +244,12 @@
     const end = new Date(form.elements.until.value);
     if (!Number.isNaN(end.getTime())) form.elements.until_at.value = end.toISOString();
   });
+  // Typing a token means using it.
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "ntfy-token" && e.target.value) {
+      e.target.form.querySelector('[name="token_mode"][value="replace"]').checked = true;
+    }
+  });
   document.addEventListener("click", (e) => {
     const set = e.target.closest("[data-theme-set]");
     if (set) {

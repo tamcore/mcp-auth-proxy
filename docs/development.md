@@ -35,4 +35,4 @@ The e2e suite drives the web UI in headless Chromium via playwright-go. The firs
 
 ## Releases
 
-Push a `v*` tag. `.github/workflows/release.yaml` re-runs CI as a gate, then GoReleaser builds the archives and the GHCR image, cosign signs the checksums and the images keylessly, and the chart is pushed to `oci://ghcr.io/tamcore/charts`.
+Push a `v*` tag. `.github/workflows/release.yaml` re-runs CI and the chart checks as gates, then GoReleaser builds the archives and the GHCR image, cosign signs the checksums and the images keylessly, and the chart is pushed to `oci://ghcr.io/tamcore/charts`. Nothing is published if a gate fails or does not run. The image tags `latest` and `<major>.<minor>` move only with a stable version, not with a pre-release such as `v1.2.3-rc.1`.

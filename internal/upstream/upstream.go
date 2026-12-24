@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -39,6 +40,8 @@ type Upstream struct {
 	closed  bool
 	// gen changes with every new or dropped session (see Generation).
 	gen uint64
+	// pingTimeout overrides the package default when set (tests).
+	pingTimeout time.Duration
 	// dialing admits one connect at a time; waiters give up with their
 	// context or when done closes (Close), which also cancels the dial.
 	dialing    chan struct{}

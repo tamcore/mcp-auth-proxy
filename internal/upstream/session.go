@@ -217,8 +217,11 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callSt
 	if err != nil || fresh || u.cfg.URL == "" {
 		return sess, status, err
 	}
-	pctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	pctx, cancel := context.WithTimeout(ctx, u.pingWait())
+	pctx, pstatus := withCallStatus(pctx)
 	perr := sess.Ping(pctx, nil)
+	deadline := pctx.Err() // before cancel: a late status of this ping must not mask its timeout
+	code := pstatus.code.Load()
 	cancel()
 	if perr == nil || methodNotFound(perr) {
 		return sess, status, nil
@@ -226,7 +229,16 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callSt
 	if ctx.Err() != nil {
 		return nil, status, fmt.Errorf("upstream %s: ping: %w", u.cfg.Name, ctx.Err())
 	}
-	u.logger.Info("upstream session lost, reconnecting", "upstream", u.cfg.Name, "reason", FailureReason(perr))
+	switch {
+	case deadline != nil:
+		perr = fmt.Errorf("%w: %w", deadline, perr)
+	case pstatus.lost(perr):
+		perr = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, perr)
+	default:
+		perr = pstatus.wrap(ctx, perr)
+	}
+	u.logger.Info("upstream session lost, reconnecting", "upstream", u.cfg.Name,
+		"reason", FailureReason(perr), "status", code, "error", ScrubError(perr))
 	u.drop(sess)
 	rctx, status := withCallStatus(ctx)
 	sess, _, _, err = u.connect(rctx)
@@ -251,4 +263,11 @@ func (u *Upstream) drop(sess *mcp.ClientSession) {
 	u.gen++
 	u.mu.Unlock()
 	go func() { _ = sess.Close() }()
+}
+
+func (u *Upstream) pingWait() time.Duration {
+	if u.pingTimeout > 0 {
+		return u.pingTimeout
+	}
+	return pingTimeout
 }

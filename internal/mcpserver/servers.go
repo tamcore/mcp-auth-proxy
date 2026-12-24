@@ -100,7 +100,7 @@ func (p *Proxy) build(ctx context.Context, key *store.Key) (*mcp.Server, map[str
 	for _, name := range key.Upstreams {
 		gen, err := p.addUpstreamTools(ctx, srv, key, name)
 		if err != nil {
-			p.logger.Warn("upstream unavailable for key", "key", key.ID, "upstream", name, "error", err)
+			p.logger.Warn("upstream unavailable for key", "key", key.ID, "upstream", name, "error", upstream.ScrubError(err))
 			complete = false
 			continue
 		}

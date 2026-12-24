@@ -13,6 +13,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/identity"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // allowedUpstreams returns the global config upstreams the user may use.
@@ -289,7 +290,8 @@ func (ui *WebUI) handleAddUpstream(w http.ResponseWriter, r *http.Request) {
 	}
 	if url != "" {
 		if err := ui.probeMCP(r.Context(), up); err != nil {
-			ui.logger.Warn("own upstream is not an MCP server", "user", user.Username, "upstream", name, "error", err)
+			ui.logger.Warn("own upstream is not an MCP server", "user", user.Username, "upstream", name,
+				"error", upstream.ScrubError(err))
 			http.Error(w, url+" did not answer as an MCP server", http.StatusBadRequest)
 			return
 		}

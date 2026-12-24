@@ -80,7 +80,8 @@ func (ui *WebUI) handleUpstreamTools(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	tools, err := up.Tools(ctx)
 	if err != nil {
-		ui.logger.Warn("list upstream tools", "upstream", name, "user", user.Username, "error", err)
+		ui.logger.Warn("list upstream tools", "upstream", name, "user", user.Username,
+			"error", upstream.ScrubError(err))
 		writeJSON(w, http.StatusBadGateway, map[string]string{errorField: "Could not reach " + name + "."})
 		return
 	}

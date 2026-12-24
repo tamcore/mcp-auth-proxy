@@ -13,6 +13,7 @@ type ActivityStat struct {
 	ActiveKeys, RevokedKeys           int
 	ToolCalls                         int // audit rows, bounded by audit retention
 	Granted, Denied, Expired, Pending int
+	Superseded                        int // replaced before anyone decided
 	LastActive, LastToolCall          *time.Time
 	LastGranted, LastDenied           *time.Time
 }
@@ -112,6 +113,8 @@ FROM challenges c JOIN keys k ON k.id = c.key_id`,
 				case status == ChallengeDenied:
 					st.Denied++
 					latest(&st.LastDenied, &at)
+				case status == ChallengeSuperseded:
+					st.Superseded++
 				case status == ChallengePending && now.Before(exp):
 					st.Pending++
 				default:

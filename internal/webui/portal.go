@@ -196,7 +196,7 @@ func (ui *WebUI) handleEndKeySession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if err := ui.store.DeleteSession(r.Context(), key.ID); err != nil {
+	if err := ui.store.EndSession(r.Context(), key.ID); err != nil {
 		ui.logger.Error("end key session", "key", key.ID, "error", err)
 		http.Error(w, "could not end session", http.StatusInternalServerError)
 		return

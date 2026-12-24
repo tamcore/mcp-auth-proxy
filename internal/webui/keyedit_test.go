@@ -78,7 +78,7 @@ func TestRemoveRevokedKeyAndAuthzExpiry(t *testing.T) {
 	}
 	until := now.Add(2 * time.Hour)
 	sess := &store.Session{KeyID: key.ID, CreatedAt: now, ExpiresAt: until, Origin: "otp"}
-	if err := st.UpsertSession(ctx, sess); err != nil {
+	if err := st.GrantSession(ctx, sess, ""); err != nil {
 		t.Fatal(err)
 	}
 	want := `authorized until <time datetime="` + until.UTC().Format(time.RFC3339) + `">` +
@@ -129,7 +129,7 @@ func TestEndKeySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := &store.Session{KeyID: key.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: "otp"}
-	if err := st.UpsertSession(ctx, sess); err != nil {
+	if err := st.GrantSession(ctx, sess, ""); err != nil {
 		t.Fatal(err)
 	}
 	bob := login(t, ts, testBob, linkPw)
@@ -188,7 +188,7 @@ func TestAuthorizeKeyFromPortal(t *testing.T) {
 	if err := st.RevokeKey(ctx, key.ID, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteSession(ctx, key.ID); err != nil {
+	if err := st.EndSession(ctx, key.ID); err != nil {
 		t.Fatal(err)
 	}
 	if code := authorize(bob); code != http.StatusNotFound {

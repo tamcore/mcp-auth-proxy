@@ -28,6 +28,11 @@ var (
 	ErrExhausted    = errors.New("gate: challenge exhausted")
 	ErrBadSignature = errors.New("gate: missing or invalid signature")
 	ErrNotPending   = errors.New("gate: challenge is not pending")
+	// ErrSuperseded: a newer request or a change of the key's authorization
+	// replaced the challenge before anyone decided it.
+	ErrSuperseded = errors.New("gate: challenge superseded")
+	// ErrAuthorized: Block found that the key got a session in the meantime.
+	ErrAuthorized = errors.New("gate: key is already authorized")
 )
 
 // Notifier pushes a challenge to the owner's phone.
@@ -123,7 +128,8 @@ func (g *Gate) Check(ctx context.Context, keyID string) bool {
 
 // Block gates a tool call: it creates (or reuses, respecting the re-notify
 // floor) a challenge, pushes the notification, and returns the LLM-readable
-// contract message.
+// contract message. It returns ErrAuthorized if the key was authorized after
+// the caller checked; the call can then proceed.
 func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (string, error) {
 	now := g.now()
 	if ch, err := g.store.PendingChallenge(ctx, key.ID, now); err == nil {
@@ -132,6 +138,9 @@ func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (stri
 		}
 	}
 	ch, err := g.newChallenge(ctx, key, toolName, now)
+	if errors.Is(err, store.ErrSessionLive) {
+		return "", ErrAuthorized
+	}
 	if err != nil {
 		return "", err
 	}
@@ -221,10 +230,8 @@ func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Tim
 	if !hmac.Equal([]byte(store.HashSecret(otp)), []byte(ch.OTPHash)) {
 		return time.Time{}, g.recordWrongAttempt(ctx, ch.ID, attempts)
 	}
-	if err := g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeApproved); err != nil {
-		return time.Time{}, notPending(err, ErrNotPending)
-	}
-	return g.grantSession(ctx, key.ID, store.OriginOTP, now, time.Time{})
+	expires, err := g.grantSession(ctx, key.ID, ch.ID, store.OriginOTP, now, time.Time{})
+	return expires, notPending(err, ErrNotPending)
 }
 
 func (g *Gate) recordWrongAttempt(ctx context.Context, id string, attempts int) error {
@@ -247,8 +254,9 @@ func notPending(err, as error) error {
 
 // grantSession stores a session for the key until expires; a zero expires
 // follows the key's stored TTL, then the default. The TTL is read here because
-// callers may hold a key loaded before its last edit.
-func (g *Gate) grantSession(ctx context.Context, keyID, origin string,
+// callers may hold a key loaded before its last edit. challengeID is the
+// challenge that this grant approves, empty for none.
+func (g *Gate) grantSession(ctx context.Context, keyID, challengeID, origin string,
 	now, expires time.Time) (time.Time, error) {
 	if expires.IsZero() {
 		key, err := g.store.KeyByID(ctx, keyID)
@@ -262,7 +270,7 @@ func (g *Gate) grantSession(ctx context.Context, keyID, origin string,
 		expires = now.Add(ttl)
 	}
 	sess := &store.Session{KeyID: keyID, CreatedAt: now, ExpiresAt: expires, Origin: origin}
-	if err := g.store.UpsertSession(ctx, sess); err != nil {
+	if err := g.store.GrantSession(ctx, sess, challengeID); err != nil {
 		return time.Time{}, err
 	}
 	return expires, nil
@@ -272,44 +280,60 @@ func (g *Gate) grantSession(ctx context.Context, keyID, origin string,
 // from the portal (origin approve). A non-zero until is a one-off end that
 // overrides the key's TTL for this session only; the caller bounds it.
 func (g *Gate) Authorize(ctx context.Context, key *store.Key, until time.Time) (time.Time, error) {
-	return g.grantSession(ctx, key.ID, store.OriginApprove, g.now(), until)
+	return g.grantSession(ctx, key.ID, "", store.OriginApprove, g.now(), until)
 }
 
 // Approve handles the Approve button: sig must be the lowercase hex
 // HMAC-SHA256 of the challenge id under the sign secret. On success the
 // challenge is approved and a session is granted (origin approve).
 func (g *Gate) Approve(ctx context.Context, id, sig string) error {
-	return g.resolve(ctx, id, sig, store.ChallengeApproved, true)
+	ch, err := g.decidable(ctx, id, sig)
+	if err != nil {
+		return err
+	}
+	_, err = g.grantSession(ctx, ch.KeyID, id, store.OriginApprove, g.now(), time.Time{})
+	return g.undecided(ctx, id, err)
 }
 
 // Deny handles the Deny button with the same signature rule.
 func (g *Gate) Deny(ctx context.Context, id, sig string) error {
-	return g.resolve(ctx, id, sig, store.ChallengeDenied, false)
+	if _, err := g.decidable(ctx, id, sig); err != nil {
+		return err
+	}
+	return g.undecided(ctx, id, g.store.ResolveChallenge(ctx, id, store.ChallengeDenied))
 }
 
-func (g *Gate) resolve(ctx context.Context, id, sig, status string, grant bool) error {
+// decidable returns the challenge if sig is valid and it still waits for the
+// owner's decision.
+func (g *Gate) decidable(ctx context.Context, id, sig string) (*store.Challenge, error) {
 	if !g.validSig(id, sig) {
-		return ErrBadSignature
+		return nil, ErrBadSignature
 	}
 	ch, err := g.store.ChallengeByID(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	switch {
+	case ch.Status == store.ChallengeSuperseded:
+		return nil, ErrSuperseded
+	case ch.Status != store.ChallengePending:
+		return nil, ErrNotPending
+	case !g.now().Before(ch.ExpiresAt):
+		_ = g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted)
+		return nil, ErrExpired
+	}
+	return ch, nil
+}
+
+// undecided explains a decision that lost the race for the challenge.
+func (g *Gate) undecided(ctx context.Context, id string, err error) error {
+	if !errors.Is(err, store.ErrNotPending) {
 		return err
 	}
-	if ch.Status != store.ChallengePending {
-		return ErrNotPending
+	if ch, lerr := g.store.ChallengeByID(ctx, id); lerr == nil && ch.Status == store.ChallengeSuperseded {
+		return ErrSuperseded
 	}
-	if !g.now().Before(ch.ExpiresAt) {
-		_ = g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted)
-		return ErrExpired
-	}
-	if err := g.store.ResolveChallenge(ctx, ch.ID, status); err != nil {
-		return notPending(err, ErrNotPending)
-	}
-	if !grant {
-		return nil
-	}
-	_, err = g.grantSession(ctx, ch.KeyID, store.OriginApprove, g.now(), time.Time{})
-	return err
+	return ErrNotPending
 }
 
 // ApproveURL / DenyURL build the signed button URLs carried in the ntfy push.

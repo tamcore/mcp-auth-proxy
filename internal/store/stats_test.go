@@ -59,6 +59,7 @@ func seedActivity(t *testing.T, st *Store, now, used time.Time) {
 		{"c2", k1.ID, ChallengeApproved, now.Add(-2 * time.Hour).Add(100 * time.Millisecond)},
 		{"c3", k1.ID, ChallengeDenied, now.Add(-30 * time.Minute)},
 		{"c4", k1.ID, ChallengeExhausted, now.Add(-20 * time.Minute)},
+		{"c7", k1.ID, ChallengeSuperseded, now.Add(-15 * time.Minute)},
 		{"c5", k1.ID, ChallengePending, now.Add(-10 * time.Minute)},
 		{"c6", cli.ID, ChallengePending, now},
 	})
@@ -85,7 +86,7 @@ func TestActivityStatsPerUserAndTotal(t *testing.T) {
 	if a.ActiveKeys != 1 || a.RevokedKeys != 1 || a.ToolCalls != 3 {
 		t.Fatalf("user counts: %+v", a)
 	}
-	if a.Granted != 2 || a.Denied != 1 || a.Expired != 2 || a.Pending != 0 {
+	if a.Granted != 2 || a.Denied != 1 || a.Expired != 2 || a.Pending != 0 || a.Superseded != 1 {
 		t.Fatalf("user auth counts (an expired pending challenge counts as expired): %+v", a)
 	}
 	assertLatest(t, a, used, now)

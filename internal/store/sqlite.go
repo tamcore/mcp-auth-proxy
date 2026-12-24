@@ -34,6 +34,8 @@ var (
 	ErrLastAdmin = errors.New("store: the last enabled admin cannot be disabled")
 	// ErrNotPending: the challenge was resolved or used up by another request.
 	ErrNotPending = errors.New("store: challenge is not pending")
+	// ErrSessionLive: the key is already authorized, so it needs no challenge.
+	ErrSessionLive = errors.New("store: key has a live session")
 )
 
 // Store wraps the SQLite handle. All methods take a context.

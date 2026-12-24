@@ -14,6 +14,9 @@ const (
 	ChallengeApproved  = "approved"
 	ChallengeDenied    = "denied"
 	ChallengeExhausted = "exhausted"
+	// ChallengeSuperseded: replaced by a newer request or by a change of the
+	// key's authorization, so nobody decided it.
+	ChallengeSuperseded = "superseded"
 )
 
 // Session origins.
@@ -33,10 +36,22 @@ type Session struct {
 // GetSession returns the live session for a key, or ErrNotFound when there is
 // none or it has expired (expired sessions read as not-found).
 func (s *Store) GetSession(ctx context.Context, keyID string, now time.Time) (*Session, error) {
+	return getSession(ctx, s.db, keyID, now)
+}
+
+// rowQuerier is the database or a transaction on it.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func getSession(ctx context.Context, q rowQuerier, keyID string, now time.Time) (*Session, error) {
 	var sess Session
 	var created, expires string
-	err := scanOne(ctx, s, `SELECT key_id, created_at, expires_at, origin FROM sessions WHERE key_id = ?`,
-		[]any{keyID}, &sess.KeyID, &created, &expires, &sess.Origin)
+	err := q.QueryRowContext(ctx, `SELECT key_id, created_at, expires_at, origin FROM sessions WHERE key_id = ?`,
+		keyID).Scan(&sess.KeyID, &created, &expires, &sess.Origin)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -53,33 +68,70 @@ func (s *Store) GetSession(ctx context.Context, keyID string, now time.Time) (*S
 	return &sess, nil
 }
 
-// UpsertSession creates or replaces the session for a key. A revoked or
-// unknown key returns ErrNotFound; check and write are one statement, so a
-// concurrent RevokeKey cannot be undone.
-func (s *Store) UpsertSession(ctx context.Context, sess *Session) error {
-	res, err := s.db.ExecContext(ctx, `
+// GrantSession creates or replaces the session for a key and supersedes the
+// key's pending challenge, in one transaction. A non-empty challengeID is the
+// challenge that earned the session: it becomes approved, or the call returns
+// ErrNotPending and grants nothing. A revoked or unknown key returns ErrNotFound.
+func (s *Store) GrantSession(ctx context.Context, sess *Session, challengeID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin grant session: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if challengeID != "" {
+		if err := resolveChallenge(ctx, tx, challengeID, ChallengeApproved); err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `
 INSERT INTO sessions (key_id, created_at, expires_at, origin)
 SELECT id, ?, ?, ? FROM keys WHERE id = ? AND revoked_at IS NULL
 ON CONFLICT (key_id) DO UPDATE SET created_at = excluded.created_at,
     expires_at = excluded.expires_at, origin = excluded.origin`,
 		FormatTime(sess.CreatedAt), FormatTime(sess.ExpiresAt), sess.Origin, sess.KeyID)
 	if err != nil {
-		return fmt.Errorf("store: upsert session: %w", err)
+		return fmt.Errorf("store: grant session: %w", err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: upsert session: %w", err)
+		return fmt.Errorf("store: grant session: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if err := supersedePending(ctx, tx, sess.KeyID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// DeleteSession removes the session for a key, if any.
-func (s *Store) DeleteSession(ctx context.Context, keyID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE key_id = ?`, keyID)
-	return err
+// EndSession removes the key's session, if any, and supersedes its pending
+// challenge in the same transaction.
+func (s *Store) EndSession(ctx context.Context, keyID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin end session: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := endSession(ctx, tx, keyID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func endSession(ctx context.Context, tx *sql.Tx, keyID string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE key_id = ?`, keyID); err != nil {
+		return fmt.Errorf("store: end session: %w", err)
+	}
+	return supersedePending(ctx, tx, keyID)
+}
+
+func supersedePending(ctx context.Context, tx *sql.Tx, keyID string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE challenges SET status = ? WHERE key_id = ? AND status = ?`,
+		ChallengeSuperseded, keyID, ChallengePending); err != nil {
+		return fmt.Errorf("store: supersede pending challenge: %w", err)
+	}
+	return nil
 }
 
 // Challenge is a pending one-time-code gate for one key. PendingOTP carries the
@@ -139,17 +191,22 @@ FROM challenges WHERE `+where, args,
 }
 
 // CreateChallenge inserts a challenge and supersedes the key's older pending
-// one, so at most one challenge per key is pending.
+// one, so at most one challenge per key is pending. A key with a live session
+// needs none: the call returns ErrSessionLive.
 func (s *Store) CreateChallenge(ctx context.Context, ch *Challenge) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin create challenge: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE challenges SET status = ? WHERE key_id = ? AND status = ? AND id != ?`,
-		ChallengeExhausted, ch.KeyID, ChallengePending, ch.ID); err != nil {
-		return fmt.Errorf("store: supersede pending challenge: %w", err)
+	switch _, err := getSession(ctx, tx, ch.KeyID, ch.CreatedAt); {
+	case err == nil:
+		return ErrSessionLive
+	case !errors.Is(err, ErrNotFound):
+		return err
+	}
+	if err := supersedePending(ctx, tx, ch.KeyID); err != nil {
+		return err
 	}
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO challenges (id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at)
@@ -181,7 +238,16 @@ func (s *Store) ReserveAttempt(ctx context.Context, id string, maxAttempts int) 
 // ResolveChallenge moves a pending challenge to status, or returns
 // ErrNotPending if another request resolved it first.
 func (s *Store) ResolveChallenge(ctx context.Context, id, status string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE challenges SET status = ? WHERE id = ? AND status = ?`,
+	return resolveChallenge(ctx, s.db, id, status)
+}
+
+// execer is the database or a transaction on it.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func resolveChallenge(ctx context.Context, e execer, id, status string) error {
+	res, err := e.ExecContext(ctx, `UPDATE challenges SET status = ? WHERE id = ? AND status = ?`,
 		status, id, ChallengePending)
 	if err != nil {
 		return fmt.Errorf("store: resolve challenge: %w", err)

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/egress"
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
@@ -192,9 +193,9 @@ func Validate(ctx context.Context, client *http.Client, rawURL, topic, token str
 		return "", errors.New("topic must be 1-64 letters, digits, - or _")
 	}
 	if client == nil {
-		client = &http.Client{Timeout: validateTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		client = &http.Client{Timeout: validateTimeout}
 	}
+	client = egress.WithoutRedirects(client)
 	if err := checkHealth(ctx, client, base); err != nil {
 		return "", err
 	}

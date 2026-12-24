@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/egress"
 	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 )
 
@@ -55,7 +56,7 @@ func NewHTTPPublisher(url, token string, client *http.Client, logger *slog.Logge
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &HTTPPublisher{url: url, token: token, client: client, logger: logger}
+	return &HTTPPublisher{url: url, token: token, client: egress.WithoutRedirects(client), logger: logger}
 }
 
 // Publish POSTs the message as JSON to the ntfy server.

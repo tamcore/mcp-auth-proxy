@@ -19,6 +19,7 @@ import (
 
 	wp "github.com/SherClockHolmes/webpush-go"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/egress"
 	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
@@ -92,7 +93,7 @@ func New(st *store.Store, client *http.Client, keys Keys, subscriber string, log
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Sender{store: st, client: client, keys: keys, subscriber: subscriber, logger: logger}
+	return &Sender{store: st, client: egress.WithoutRedirects(client), keys: keys, subscriber: subscriber, logger: logger}
 }
 
 // PublicKey is the applicationServerKey for PushManager.subscribe.

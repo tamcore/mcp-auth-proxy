@@ -121,3 +121,11 @@ func (g *Guard) Transport() *http.Transport {
 func (g *Guard) Client(timeout time.Duration) *http.Client {
 	return &http.Client{Transport: g.Transport(), Timeout: timeout}
 }
+
+// WithoutRedirects copies client so that it returns a redirect as the answer. A
+// notification counts only where the user sent it.
+func WithoutRedirects(client *http.Client) *http.Client {
+	c := *client
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &c
+}

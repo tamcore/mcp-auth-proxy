@@ -34,6 +34,7 @@ func settingsFlash(done string) string {
 		"passkey":        "Passkey added.",
 		"passkey-delete": "Passkey removed.",
 		"notify":         "Push target saved. A test push was sent.",
+		"device":         "This device now gets notifications. A test push was sent.",
 	}[done]
 }
 

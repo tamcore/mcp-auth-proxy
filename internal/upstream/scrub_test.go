@@ -30,7 +30,7 @@ func TestScrubErrorDropsSecrets(t *testing.T) {
 	}
 	schemeless := fmt.Errorf("upstream up: %w",
 		&url.Error{Op: http.MethodPost, URL: "up.example/mcp?apikey=s3cr3t", Err: errors.New("unsupported protocol scheme")})
-	if got := ScrubError(schemeless); strings.Contains(got, "s3cr3t") || !strings.Contains(got, "Post") {
+	if got := ScrubError(schemeless); strings.Contains(got, "s3cr3t") || !strings.Contains(got, http.MethodPost) {
 		t.Fatalf("schemeless URL not scrubbed: %q", got)
 	}
 	nested := fmt.Errorf("call: %w", &url.Error{Op: http.MethodPost, URL: "https://up.example/mcp",

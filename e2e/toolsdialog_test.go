@@ -214,7 +214,7 @@ func TestUIToolsDialogShowsMetadataOnDemand(t *testing.T) {
 	page := newPage(t, e, playwright.BrowserNewContextOptions{})
 	uiAcceptInvite(t, page, logs, "alice")
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "weather", Version: "test"}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "metadata", Version: "test"}, nil)
 	for _, tool := range []*mcp.Tool{
 		{Name: "hourly", Title: "Hourly <b>forecast</b>", Annotations: readOnly, InputSchema: json.RawMessage(
 			`{"type":"object","properties":{"station":{"type":"integer"}}}`)},

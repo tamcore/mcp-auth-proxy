@@ -381,11 +381,13 @@
     }
     const push = e.target.closest("[data-push-enable]");
     if (push) {
-      // One attempt at a time: a second one could share the subscription that
-      // the first removes when it fails.
+      // One attempt at a time, in this page and by the lock in all tabs: a
+      // second one could share the subscription that the first removes when it
+      // fails.
       if (push.ariaBusy === "true") return;
       push.ariaBusy = "true";
-      enablePush(push.dataset.pushEnable)
+      const attempt = () => enablePush(push.dataset.pushEnable);
+      Promise.resolve(navigator.locks ? navigator.locks.request("enable-push", attempt) : attempt())
         .catch((err) => {
           const status = document.querySelector("[data-push-status]");
           if (status) status.textContent = `Push not enabled: ${err.message}`;

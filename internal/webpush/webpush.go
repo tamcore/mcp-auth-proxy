@@ -79,6 +79,7 @@ type Sender struct {
 	keys       Keys
 	subscriber string
 	logger     *slog.Logger
+	cleanups   sync.WaitGroup
 }
 
 // New builds a sender. subscriber identifies the proxy to push services
@@ -150,7 +151,8 @@ func deliver(count int, send func(i int) error) []error {
 
 // Push sends to the user's subscriptions in parallel, so a slow push service
 // does not hold up the other devices, and returns how many were delivered. ctx
-// bounds all of it. Subscriptions the push service reports gone are deleted.
+// bounds all of it. Subscriptions the push service reports gone are deleted in
+// the background, because the blocked tool call waits for Push.
 func (s *Sender) Push(ctx context.Context, userID string, p Payload) (int, error) {
 	subs, err := s.store.ListPushSubscriptions(ctx, userID)
 	if err != nil {
@@ -159,34 +161,40 @@ func (s *Sender) Push(ctx context.Context, userID string, p Payload) (int, error
 	results := deliver(len(subs), func(i int) error { return s.Send(ctx, subs[i], p) })
 	sent := 0
 	var errs []error
+	var gone []*store.PushSubscription
 	for i, sub := range subs {
 		switch err := results[i]; {
 		case err == nil:
 			sent++
 			s.logger.Info("push sent", "user_id", userID, "subscription", sub.ID, "label", sub.Label)
 		case errors.Is(err, errGone):
-			s.logger.Info("push subscription gone; removed", "user_id", userID, "subscription", sub.ID)
-			if err := s.forget(ctx, sub); err != nil {
-				errs = append(errs, err)
-			}
+			s.logger.Info("push subscription gone; removing it", "user_id", userID, "subscription", sub.ID)
+			gone = append(gone, sub)
 		default:
 			errs = append(errs, fmt.Errorf("subscription %s: %w", sub.ID, err))
 		}
 	}
+	if len(gone) > 0 {
+		s.cleanups.Go(func() { s.forget(context.WithoutCancel(ctx), userID, gone) })
+	}
 	return sent, errors.Join(errs...)
 }
 
-// forgetTimeout bounds the removal of one subscription.
-const forgetTimeout = 2 * time.Second
+// forgetTimeout bounds the removal of all gone subscriptions of one Push.
+const forgetTimeout = 5 * time.Second
 
-// forget removes a gone subscription, also when the sends used up ctx. If the
-// device registered again meanwhile, that registration stays.
-func (s *Sender) forget(ctx context.Context, sub *store.PushSubscription) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgetTimeout)
+// forget removes gone subscriptions by ID. If a device registered again
+// meanwhile, that registration has another ID and stays.
+func (s *Sender) forget(ctx context.Context, userID string, gone []*store.PushSubscription) {
+	ctx, cancel := context.WithTimeout(ctx, forgetTimeout)
 	defer cancel()
-	err := s.store.DeletePushSubscription(ctx, sub.ID, sub.UserID)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
+	for _, sub := range gone {
+		err := s.store.DeletePushSubscription(ctx, sub.ID, sub.UserID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.logger.Error("remove gone push subscription", "user_id", userID, "subscription", sub.ID, "error", err)
+		}
 	}
-	return err
 }
+
+// Wait returns when no removal of gone subscriptions is running any more.
+func (s *Sender) Wait() { s.cleanups.Wait() }

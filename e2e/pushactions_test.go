@@ -183,3 +183,100 @@ func TestUIRepeatedDeviceActivationRunsOnce(t *testing.T) {
 		}
 	}
 }
+
+// sharedPush is a push API whose subscription all tabs of a browser share.
+const sharedPush = `(() => {
+  const NAME = "test-subscription";
+  const made = () => Number(localStorage.getItem("test-made") || 0);
+  const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
+  const wrap = (name) => name && {
+    options: { applicationServerKey: bytes(document.querySelector("[data-push-enable]").dataset.pushEnable) },
+    unsubscribe: async () => { if (localStorage.getItem(NAME) === name) localStorage.removeItem(NAME); return true; },
+    toJSON: () => ({ endpoint: "https://push.example/" + name, keys: { p256dh: "x", auth: "y" } }),
+  };
+  const reg = { pushManager: {
+    getSubscription: async () => wrap(localStorage.getItem(NAME)),
+    subscribe: async () => {
+      localStorage.setItem("test-made", made() + 1);
+      localStorage.setItem(NAME, "sub" + made());
+      return wrap(localStorage.getItem(NAME));
+    },
+  } };
+  const serviceWorker = { register: async () => reg, ready: Promise.resolve(reg) };
+  Object.defineProperty(navigator, "serviceWorker", { value: serviceWorker });
+  window.PushManager = function () {};
+  window.Notification = { requestPermission: async () => "granted" };
+})()`
+
+// TestUITwoTabsEnableTheDevice starts a registration in a second tab while the
+// first one waits for its answer. Whatever fails, the browser ends with the
+// subscription that the server stored.
+func TestUITwoTabsEnableTheDevice(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	setup := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, setup, logs, "alice")
+	cookies, err := setup.Context().Cookies()
+	must(t, err)
+	for name, answers := range map[string][]bool{ // for the first, the second and the retried registration
+		"first fails":      {false, true},
+		"second fails":     {true, false},
+		"both fail, retry": {false, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first := newPage(t, e, playwright.BrowserNewContextOptions{})
+			for _, c := range cookies {
+				must(t, first.Context().AddCookies([]playwright.OptionalCookie{c.ToOptionalCookie()}))
+			}
+			must(t, first.Context().AddInitScript(playwright.Script{Content: playwright.String(sharedPush)}))
+			waiting := make(chan playwright.Route, 4)
+			must(t, first.Context().Route("**/portal/push/subscribe", func(r playwright.Route) { waiting <- r }))
+			second, err := first.Context().NewPage()
+			must(t, err)
+			stored := ""
+			answer := func(ok bool) {
+				t.Helper()
+				r := <-waiting
+				var body struct{ Endpoint string }
+				must(t, r.Request().PostDataJSON(&body))
+				if !ok {
+					must(t, fulfill(r, 400, `{"error":"test push failed"}`))
+					return
+				}
+				stored = body.Endpoint
+				must(t, fulfill(r, 200, `{"id":"ps_1"}`))
+			}
+			for _, page := range []playwright.Page{first, second} {
+				gotoPath(t, page, "/settings")
+				must(t, page.Locator("[data-push-enable]").Click())
+			}
+			_, err = second.WaitForFunction(
+				"async () => (await navigator.locks.query()).pending.some((l) => l.name === 'enable-push')", nil)
+			must(t, err)
+			if len(waiting) > 1 {
+				t.Fatal("both tabs registered at the same time")
+			}
+			for _, ok := range answers[:2] {
+				answer(ok)
+			}
+			if len(answers) == 3 {
+				must(t, expect.Locator(second.Locator("[data-push-status]")).ToContainText("gets no notifications"))
+				must(t, second.Locator("[data-push-enable]").Click())
+				answer(answers[2])
+			}
+			_, err = second.WaitForFunction("async () => (await navigator.locks.query()).held.length === 0", nil)
+			must(t, err)
+			current, err := browserSubscription(first)
+			must(t, err)
+			if stored == "" || current != stored {
+				t.Errorf("the browser has %q, the server stored %q", current, stored)
+			}
+		})
+	}
+}
+
+func browserSubscription(page playwright.Page) (any, error) {
+	return page.Evaluate(`() => {
+  const name = localStorage.getItem("test-subscription");
+  return name ? "https://push.example/" + name : "";
+}`)
+}

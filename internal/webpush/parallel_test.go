@@ -68,6 +68,7 @@ func TestSlowDeviceDoesNotHoldUpTheOthers(t *testing.T) {
 	if strings.Contains(err.Error(), "push.example") || strings.Contains(err.Error(), "secret-path") {
 		t.Fatalf("the error names the device's endpoint: %v", err)
 	}
+	s.Wait()
 	subs, err := st.ListPushSubscriptions(t.Context(), firstUser)
 	if err != nil || len(subs) != 2 {
 		t.Fatalf("a gone device must be removed after the deadline too: %d left, %v", len(subs), err)
@@ -148,6 +149,7 @@ func TestLateCleanupKeepsANewRegistration(t *testing.T) {
 			if sent := <-done; sent != 1 {
 				t.Fatalf("delivered %d, want 1", sent)
 			}
+			s.Wait()
 			left := 0
 			for _, user := range []string{firstUser, secondUser} {
 				subs, err := st.ListPushSubscriptions(t.Context(), user)
@@ -167,5 +169,59 @@ func TestLateCleanupKeepsANewRegistration(t *testing.T) {
 				t.Errorf("%d registrations of the gone endpoint are left, want %d", left, tc.left)
 			}
 		})
+	}
+}
+
+// TestBlockedStoreDoesNotDelayPush holds the only database connection while
+// several devices turn out to be gone.
+func TestBlockedStoreDoesNotDelayPush(t *testing.T) {
+	const devices = 6
+	var st *store.Store // set before the first request
+	var once sync.Once
+	release := func() {}
+	var s *Sender
+	s, st = senderWith(t, devices, func(r *http.Request) (*http.Response, error) {
+		once.Do(func() {
+			conn, err := st.DB().Conn(context.Background())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			release = func() { _ = conn.Close() }
+		})
+		if strings.HasSuffix(r.URL.Path, "00") {
+			return answer(http.StatusCreated)
+		}
+		return answer(http.StatusGone)
+	})
+	start := time.Now()
+	sent, err := s.Push(t.Context(), firstUser, Payload{})
+	if took := time.Since(start); sent != 1 || err != nil || took > forgetTimeout/2 {
+		t.Errorf("delivered %d after %v, %v; Push must not wait for the store", sent, took, err)
+	}
+	release()
+	s.Wait()
+	subs, err := st.ListPushSubscriptions(t.Context(), firstUser)
+	if err != nil || len(subs) != 1 {
+		t.Errorf("%d subscriptions are left, want 1, %v", len(subs), err)
+	}
+}
+
+func TestCleanupIsBoundedForAllDevicesTogether(t *testing.T) {
+	const devices = 5
+	s, st := senderWith(t, devices, func(*http.Request) (*http.Response, error) { return answer(http.StatusGone) })
+	subs, err := st.ListPushSubscriptions(t.Context(), firstUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := st.DB().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	start := time.Now()
+	s.forget(t.Context(), firstUser, subs)
+	if took := time.Since(start); took > forgetTimeout+time.Second {
+		t.Errorf("the cleanup of %d devices took %v, want at most %v", devices, took, forgetTimeout)
 	}
 }

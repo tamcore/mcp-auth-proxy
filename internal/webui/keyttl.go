@@ -2,6 +2,7 @@ package webui
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -12,29 +13,39 @@ const (
 	maxKeyTTL = 7 * 24 * time.Hour
 )
 
-var errKeyTTL = errors.New("session TTL must be a duration between 1m and 168h, e.g. 4h or 90m")
+var errKeyTTL = errors.New("session TTL must be a duration in whole seconds between 1m and 168h, e.g. 4h or 90m")
 
-// parseKeyTTL turns the optional form value into ttl_seconds; 0 follows session_ttl.
+// parseKeyTTL turns the optional form value into ttl_seconds; 0 follows
+// session_ttl. Fractions of a second are refused, because they are not stored.
 func parseKeyTTL(s string) (int64, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0, nil
 	}
 	d, err := time.ParseDuration(s)
-	if err != nil || d < minKeyTTL || d > maxKeyTTL {
+	if err != nil || d < minKeyTTL || d > maxKeyTTL || d%time.Second != 0 {
 		return 0, errKeyTTL
 	}
 	return int64(d / time.Second), nil
 }
 
-// formatTTL renders a duration without zero minute/second tails (8h, 1h30m).
+// formatTTL renders a duration without zero parts (8h, 1h30m, 1h5s), in a form
+// that time.ParseDuration reads back exactly.
 func formatTTL(d time.Duration) string {
-	s := d.String()
-	s = strings.TrimSuffix(s, "0s")
-	if strings.HasSuffix(s, "h0m") {
-		s = strings.TrimSuffix(s, "0m")
+	var b strings.Builder
+	for _, u := range []struct {
+		size time.Duration
+		name string
+	}{{time.Hour, "h"}, {time.Minute, "m"}} {
+		if n := d / u.size; n > 0 {
+			fmt.Fprintf(&b, "%d%s", n, u.name)
+		}
+		d %= u.size
 	}
-	return s
+	if d > 0 || b.Len() == 0 {
+		b.WriteString(d.String()) // seconds, with their fraction if any
+	}
+	return b.String()
 }
 
 // handleKeyTTL sets or clears the session TTL of one of the user's keys.

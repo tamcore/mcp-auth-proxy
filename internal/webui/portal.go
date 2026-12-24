@@ -330,7 +330,7 @@ func (ui *WebUI) handleAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.pages.Render(w, http.StatusOK, "audit", page("audit log", user, view.AuditData{
-		Retention: ui.cfg.Audit.Retention.String(),
+		Retention: formatTTL(ui.cfg.Audit.Retention),
 		Responses: responsesLabel(ui.cfg.Audit),
 		Entries:   entries,
 	}))

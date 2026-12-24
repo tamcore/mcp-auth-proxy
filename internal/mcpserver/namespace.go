@@ -2,9 +2,41 @@ package mcpserver
 
 import (
 	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
+
+// addUpstreamTools adds the tools of one upstream. A tool that the SDK refuses
+// is left out, so it does not take the others away.
+func (p *Proxy) addUpstreamTools(srv *mcp.Server, key *store.Key, name string, tools []mcp.Tool) {
+	for _, tool := range tools {
+		call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return p.callProxied(ctx, key, name, tool.Name, req.Params.Arguments)
+		}
+		if err := addTool(srv, namespaced(name, &tool), call); err != nil {
+			p.logger.Warn("upstream tool left out", "key", key.ID, "upstream", name, "tool", tool.Name, "error", err)
+		}
+	}
+}
+
+var errToolRefused = errors.New("mcpserver: the definition of the tool is not valid")
+
+// addTool turns the panic of the SDK about a bad definition into an error. The
+// panic value can contain parts of the schema, so it is not used.
+func addTool(srv *mcp.Server, tool *mcp.Tool, call mcp.ToolHandler) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errToolRefused
+		}
+	}()
+	srv.AddTool(tool, call)
+	return nil
+}
 
 // namespaced returns the definition that a key's client sees for an upstream
 // tool: name, title, description, both schemas and the behavior hints. The
@@ -18,6 +50,9 @@ func namespaced(upstreamName string, t *mcp.Tool) *mcp.Tool {
 		Title:       t.Title,
 		Description: t.Description,
 		InputSchema: t.InputSchema,
+	}
+	if schema, ok := t.InputSchema.(map[string]any); t.InputSchema == nil || (ok && len(schema) == 0) {
+		out.InputSchema = json.RawMessage(`{"type":"object"}`) // a tool without a schema takes no arguments
 	}
 	if schema, ok := t.OutputSchema.(map[string]any); ok {
 		out.OutputSchema = schema

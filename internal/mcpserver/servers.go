@@ -244,13 +244,3 @@ func (p *Proxy) listTools(ctx context.Context, owner *store.User, name string) (
 	}
 	return d
 }
-
-func (p *Proxy) addUpstreamTools(srv *mcp.Server, key *store.Key, name string, tools []mcp.Tool) {
-	for _, t := range tools {
-		tool := t
-		call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return p.callProxied(ctx, key, name, tool.Name, req.Params.Arguments)
-		}
-		srv.AddTool(namespaced(name, &tool), call)
-	}
-}

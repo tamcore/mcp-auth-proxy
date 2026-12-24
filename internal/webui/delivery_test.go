@@ -3,10 +3,12 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -102,6 +104,129 @@ func pendingAnswer(t *testing.T, ts *httptest.Server, cookie *http.Cookie) (ids 
 	return answer.IDs, answer.Rev
 }
 
+const testWait = 10 * time.Second
+
+// await waits until the notifier is called, and fails at once if the call ended
+// without it.
+func await(t *testing.T, started <-chan struct{}, done <-chan error) {
+	t.Helper()
+	if err := startedOrEnded(started, done, testWait); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func startedOrEnded(started <-chan struct{}, done <-chan error, wait time.Duration) error {
+	select {
+	case <-started:
+		return nil
+	case err := <-done:
+		if err != nil {
+			return errors.New("the call failed before its notification")
+		}
+		return errors.New("the call ended without a notification")
+	case <-time.After(wait):
+		return errors.New("the notification does not start")
+	}
+}
+
+func TestWaitForTheNotifierGivesUp(t *testing.T) {
+	ended := make(chan error, 1)
+	ended <- errors.New("SENTINEL")
+	start := time.Now()
+	early := startedOrEnded(nil, ended, testWait)
+	late := startedOrEnded(nil, nil, time.Millisecond)
+	if early == nil || late == nil || strings.Contains(early.Error(), "SENTINEL") || time.Since(start) > testWait/2 {
+		t.Errorf("early %v, late %v after %v", early, late, time.Since(start))
+	}
+}
+
+const restartKey = "k_restart"
+
+// openRequestBeforeRestart leaves an open request of alice in dir and returns
+// its ID and code.
+func openRequestBeforeRestart(t *testing.T, dir string, hasTarget bool, d gate.Delivery) (id, code string) {
+	t.Helper()
+	st, ts, g, _ := newTestWebUIIn(t, dir)
+	user := seedUser(t, st, testAlice, linkPw)
+	if hasTarget {
+		target := &store.UserNotify{UserID: user.ID, URL: "https://n", Topic: "t"}
+		if err := st.SaveUserNotify(t.Context(), target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := &store.Key{ID: restartKey, Kind: store.KeyKindStatic, Label: "l", SecretHash: "h",
+		Upstreams: []string{testEcho}, CreatedAt: time.Now().UTC(), UserID: &user.ID}
+	if err := st.CreateKey(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
+	n := heldNotifier{make(chan struct{}), make(chan struct{}), d}
+	close(n.release)
+	g.SetNotifier(n)
+	if _, err := g.Block(t.Context(), key, "echo__echo"); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := pendingAnswer(t, ts, login(t, ts, testAlice, linkPw))
+	code, known := g.PendingCode(ids[0])
+	if !known {
+		t.Fatal("the open request has no code")
+	}
+	ts.Close()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return ids[0], code
+}
+
+// TestRestartLeavesTheDecisionButNoCode opens the stored request with a new
+// gate, with and without a push target.
+func TestRestartLeavesTheDecisionButNoCode(t *testing.T) {
+	failed := gate.Delivery{Failed: []string{"other"}}
+	for name, tc := range map[string]struct {
+		target   bool
+		delivery gate.Delivery
+		approve  bool
+	}{
+		"no target":   {false, gate.Delivery{}, true},
+		"failed send": {true, failed, false},
+	} {
+		dir := t.TempDir()
+		id, code := openRequestBeforeRestart(t, dir, tc.target, tc.delivery)
+		st, ts, g, _ := newTestWebUIIn(t, dir)
+		cookie := login(t, ts, testAlice, linkPw)
+		again, rev := pendingAnswer(t, ts, cookie)
+		if !slices.Equal(again, []string{id}) {
+			t.Fatalf("%s: open requests %v", name, again)
+		}
+		decide, link := g.Deny, g.DenyURL(id)
+		if tc.approve {
+			decide, link = g.Approve, g.ApproveURL(id)
+		}
+		_, sig, _ := strings.Cut(link, "sig=")
+		body := portalBody(t, ts, cookie)
+		for what, tc := range map[string]struct {
+			text string
+			want bool
+		}{
+			"the revision":        {`data-rev="` + rev + `"`, true},
+			"the note":            {`data-testid="code-unavailable"`, true},
+			"the decision button": {sig, true},
+			"a delivery":          {"pending-delivery", false},
+			"the code":            {code, false},
+			"the warning on top":  {"No notifications are set up", !tc.target},
+		} {
+			if strings.Contains(body, tc.text) != tc.want {
+				t.Errorf("%s: the page shows %s: %v", name, what, !tc.want)
+			}
+		}
+		if err := decide(t.Context(), id, sig); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := st.GetSession(t.Context(), restartKey, time.Now().UTC()); (err == nil) != tc.approve {
+			t.Errorf("%s: session after the decision: %v", name, err)
+		}
+	}
+}
+
 func TestPendingRevisionFollowsTheDelivery(t *testing.T) {
 	st, ts, g := newTestUIGate(t)
 	user := seedUser(t, st, testAlice, linkPw)
@@ -115,12 +240,14 @@ func TestPendingRevisionFollowsTheDelivery(t *testing.T) {
 	n := heldNotifier{make(chan struct{}), make(chan struct{}),
 		gate.Delivery{Sent: []string{"1 device"}, Failed: []string{"other"}}}
 	g.SetNotifier(n)
+	release := sync.OnceFunc(func() { close(n.release) })
+	t.Cleanup(release)
 	done := make(chan error, 1)
 	go func() {
 		_, err := g.Block(t.Context(), key, "echo__echo")
 		done <- err
 	}()
-	<-n.started
+	await(t, n.started, done)
 	wantOnPage := func(rev, text string) {
 		t.Helper()
 		if body := portalBody(t, ts, cookie); !strings.Contains(body, `data-rev="`+rev+`"`) || !strings.Contains(body, text) {
@@ -129,9 +256,14 @@ func TestPendingRevisionFollowsTheDelivery(t *testing.T) {
 	}
 	waiting, before := pendingAnswer(t, ts, cookie)
 	wantOnPage(before, "The notification is not confirmed yet.")
-	close(n.release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(testWait):
+		t.Fatal("the call does not end after its notification")
 	}
 	sent, after := pendingAnswer(t, ts, cookie)
 	wantOnPage(after, "Notification handed over to 1 device, but not to other.")

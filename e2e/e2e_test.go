@@ -88,7 +88,7 @@ func newFakeNtfy(t *testing.T) *fakeNtfy {
 func (f *fakeNtfy) hold() chan<- int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.status = make(chan int)
+	f.status = make(chan int, 1) // the sender never waits, even if the proxy gave up
 	return f.status
 }
 

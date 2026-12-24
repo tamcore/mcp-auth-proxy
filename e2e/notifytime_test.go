@@ -59,7 +59,7 @@ func TestUINotificationAndPortalAgree(t *testing.T) {
 	page := newPage(t, e, playwright.BrowserNewContextOptions{TimezoneId: playwright.String(farZone),
 		Locale: playwright.String("en-GB"), Viewport: &playwright.Size{Width: 375, Height: 812}})
 	uiAcceptInvite(t, page, logs, "alice")
-	must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: "Set them up in Settings"}).Click())
+	must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: settingsLink}).Click())
 	must(t, expect.Page(page).ToHaveURL(regexp.MustCompile("/settings#notify$")))
 	must(t, expect.Locator(page.Locator("#notify")).ToBeInViewport())
 	setNtfyTarget(t, e, page)
@@ -135,7 +135,12 @@ func TestUIDeliveryResultReachesTheOpenPage(t *testing.T) {
 		must(t, err)
 
 		answer <- status
-		must(t, <-answered)
+		select {
+		case err := <-answered:
+			must(t, err)
+		case <-time.After(15 * time.Second):
+			t.Fatal("the call does not end after its notification")
+		}
 		onePoll(t, page)
 		must(t, expect.Locator(delivery).ToHaveText(want))
 		must(t, expect.Locator(card).ToHaveAttribute("data-pending-id", id))

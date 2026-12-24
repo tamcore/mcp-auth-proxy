@@ -8,7 +8,7 @@
 {{define "content"}}{{with .Data}}
 <h1 class="text-xl font-semibold text-slate-900 dark:text-white">Your MCP access</h1>
 {{with .Error}}<p class="alert-error" role="alert">{{.}}</p>{{end}}
-{{if .NoChannel}}<p class="alert-error" role="note">No notifications are set up: codes for your keys only appear on this page. <a href="/settings#notify">Set them up in Settings</a>.</p>{{end}}
+{{if .NoChannel}}<p class="alert-error" role="note">No notifications are set up: new codes for your keys only appear on this page, until the proxy restarts. <a href="/settings#notify">Set them up in Settings</a>.</p>{{end}}
 <p class="sr-only" role="status" data-pending-news></p>
 <p class="alert-error" role="status" data-pending-offline hidden>The proxy does not answer. The list of requests may be out of date; it updates itself when the connection is back.</p>
 <div data-pending-region data-view="{{.View}}" data-rev="{{.PendingRev}}"{{if not .Pending}} hidden{{end}}>
@@ -27,7 +27,7 @@
         {{with .Delivery}}<p class="muted text-xs" data-testid="pending-delivery">{{.}}</p>{{end}}
       </div>
       <div class="flex flex-wrap items-center gap-3">
-        {{if .Code}}<code class="mono text-lg tracking-widest" data-testid="pending-code">{{.Code}}</code>{{else}}<span class="muted text-xs">code in the notification</span>{{end}}
+        {{if .Code}}<code class="mono text-lg tracking-widest" data-testid="pending-code">{{.Code}}</code>{{else}}<span class="muted max-w-xs text-xs" data-testid="code-unavailable">The proxy restarted: the code and the state of its notification are not available here. Approve or deny with the buttons.</span>{{end}}
         <form method="post" action="{{.ApproveURL}}"><button class="btn">Approve for {{.SessionTTL}}</button></form>
         <form method="post" action="{{.DenyURL}}"><button class="btn-danger">Deny</button></form>
       </div>

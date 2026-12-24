@@ -40,7 +40,7 @@ docker run -d -p 8080:8080 \
 
 ## Kubernetes
 
-The Helm chart in [charts/mcp-auth-proxy](../charts/mcp-auth-proxy) runs a single-replica `Recreate` deployment (one SQLite database, one signing secret) with a PVC for `/data` (an `emptyDir` with `persistence.enabled=false`, which loses all state on restart) and the config in a Secret, because upstream headers and OAuth client secrets in it are credentials.
+The Helm chart in [charts/mcp-auth-proxy](../charts/mcp-auth-proxy) runs a single-replica `Recreate` deployment (one SQLite database, one signing secret) with a PVC for `/data` (an `emptyDir` with `persistence.enabled=false`, which loses all state on restart) and the config in a Secret, because upstream headers in it are credentials. The Secret is mounted as a read-only file; the environment of the container has only its path (`MCP_PROXY_CONFIG`). A change of the config restarts the pod.
 
 ```sh
 helm install mcp-auth-proxy oci://ghcr.io/tamcore/charts/mcp-auth-proxy \

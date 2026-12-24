@@ -28,6 +28,7 @@ type restartable struct {
 	status        atomic.Int32
 	restartOnCall atomic.Bool
 	jsonNotFound  atomic.Bool
+	pingNotFound  atomic.Bool
 	noPing        atomic.Bool
 	stall         atomic.Bool
 	unstall       chan struct{}
@@ -62,6 +63,11 @@ func (r *restartable) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if r.noPing.Load() && rejectPing(w, req) {
+		return
+	}
+	if r.pingNotFound.Load() && isMethod(req, "ping") && r.pingNotFound.CompareAndSwap(true, false) {
+		r.restart()
+		writeRPCError(w, http.StatusNotFound, req, -32001)
 		return
 	}
 	if isMethod(req, "tools/call") {

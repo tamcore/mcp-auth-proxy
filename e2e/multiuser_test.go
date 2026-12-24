@@ -72,7 +72,7 @@ oauth:
       redirect_uris: [http://127.0.0.1:1/cb]
 `, base, port, state, binary, binary)
 	})
-	e.ntfy = newFakeNtfy(t)
+	e.state, e.ntfy = state, newFakeNtfy(t)
 	return e, logs
 }
 

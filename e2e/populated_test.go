@@ -20,7 +20,7 @@ func longName(prefix string) string { return prefix + strings.Repeat("x", 70-len
 
 func openStore(t *testing.T, e *env) *store.Store {
 	t.Helper()
-	st, err := store.Open(t.Context(), filepath.Join(filepath.Dir(e.cfg), "state", "proxy.db"))
+	st, err := store.Open(t.Context(), filepath.Join(e.state, "proxy.db"))
 	must(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	return st

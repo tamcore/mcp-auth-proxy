@@ -140,6 +140,7 @@ func (r *Renderer) Render(w http.ResponseWriter, status int, name string, p Page
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store") // pages have tokens, codes and history
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
 }

@@ -17,6 +17,9 @@ func render(t *testing.T, r *Renderer, name string, p Page) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	r.Render(rec, http.StatusOK, name, p)
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" && rec.Code == http.StatusOK {
+		t.Errorf("%s: Cache-Control %q, want no-store", name, got)
+	}
 	return rec.Code, rec.Body.String()
 }
 

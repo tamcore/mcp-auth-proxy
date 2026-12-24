@@ -10,7 +10,7 @@ Admins (`/admin`) can temporarily disable users (their keys stop working immedia
 
 At `{base_url}/login` a user logs in with username and password, or with a passkey, and reaches a self-contained portal (same-origin CSS and JS only, no external assets; light, dark, or auto theme, auto follows the system and is the default) to:
 
-- create API keys for the globally configured MCP servers available to them, and change a key's servers later; optionally set a per-key session TTL (1m to 168h, empty follows `session_ttl`; a change applies from the next authorization); each key shows when it was last seen and last succeeded;
+- create API keys for the globally configured MCP servers available to them, and change a key's servers later; optionally set a per-key session TTL (1m to 168h in whole seconds, e.g. `90s` or `1h30m`; empty follows `session_ttl`; a change applies from the next authorization); each key shows when it was last seen and last succeeded;
 - run the OAuth flow for registered clients;
 - add their **own** MCP servers (stored in the database, visible only to them); a URL server must answer MCP `initialize` and `tools/list` when it is added, so the proxy never talks to other URLs on a user's behalf;
 - link their own account at an OAuth upstream ("Link my account");

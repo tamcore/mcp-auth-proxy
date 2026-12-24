@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -155,5 +156,60 @@ func TestKeepWithoutASavedTargetIsRefused(t *testing.T) {
 	if code != http.StatusBadRequest || !strings.Contains(body, "no saved push target") ||
 		strings.Contains(body, "still in use") {
 		t.Fatalf("status %d", code)
+	}
+}
+
+// checkedMode returns the preselected token option of the settings page.
+func checkedMode(t *testing.T, body string) string {
+	t.Helper()
+	m := regexp.MustCompile(`name="token_mode" value="([a-z]+)" checked`).FindAllStringSubmatch(body, -1)
+	if len(m) != 1 {
+		t.Fatalf("%d options are preselected, want 1", len(m))
+	}
+	return m[0][1]
+}
+
+func TestRefusedFormKeepsTheTokenChoice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mode, token string // the first, refused request
+		retry       string // token entered again for the retry
+		saved       string
+		tested      string
+	}{
+		"clear":   {mode: tokenClear, saved: "", tested: noToken},
+		"replace": {mode: tokenReplace, token: newToken1, retry: newToken1, saved: newToken1, tested: newToken1},
+		"keep":    {mode: tokenKeep, saved: secretToken, tested: secretToken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, ts := newTestUI(t)
+			bob := seedUser(t, st, testBob, linkPw)
+			p := newPublisher(t)
+			before := &store.UserNotify{UserID: bob.ID, URL: p.url, Topic: secretTopic, Token: secretToken}
+			if err := st.SaveUserNotify(t.Context(), before); err != nil {
+				t.Fatal(err)
+			}
+			cookie := login(t, ts, testBob, linkPw)
+			form := url.Values{urlField: {p.url}, topicField: {"not a topic"}, tokenModeField: {tc.mode}, tokenField: {tc.token}}
+			code, body := postForm(t, ts, cookie, "/portal/notify", form)
+			if code != http.StatusBadRequest || strings.Contains(body, newToken1) || strings.Contains(body, secretToken) {
+				t.Fatalf("status %d, or a token is on the page", code)
+			}
+			if n, err := st.GetUserNotify(t.Context(), bob.ID); err != nil || n.Topic != secretTopic || n.Token != secretToken {
+				t.Fatalf("the refused form changed the saved target: %v", err)
+			}
+
+			form = url.Values{urlField: {p.url}, topicField: {nextTopic}, tokenField: {tc.retry},
+				tokenModeField: {checkedMode(t, body)}}
+			if code, _ := postForm(t, ts, cookie, "/portal/notify", form); code != http.StatusSeeOther {
+				t.Fatalf("retry: status %d", code)
+			}
+			n, err := st.GetUserNotify(t.Context(), bob.ID)
+			if err != nil || n.Token != tc.saved || n.Topic != nextTopic {
+				t.Errorf("after the retry the saved choice is wrong: %v", err)
+			}
+			if got := p.seen(); !slices.Equal(got, []string{tc.tested}) {
+				t.Errorf("tokens of the test push: %q, want %q", got, tc.tested)
+			}
+		})
 	}
 }

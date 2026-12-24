@@ -49,7 +49,9 @@ func (ui *WebUI) renderSettings(w http.ResponseWriter, r *http.Request, user *st
 	d.FormURL, d.FormTopic = cmp.Or(d.NotifyURL, "https://ntfy.sh"), d.NotifyTopic
 	if r.Method == http.MethodPost && r.PostForm.Has(urlField) { // a refused push target: keep the input
 		d.FormURL, d.FormTopic = r.PostForm.Get(urlField), r.PostForm.Get("topic")
+		d.FormTokenMode = r.PostForm.Get(tokenModeField)
 	}
+	d.FormTokenMode = tokenModeOr(d.FormTokenMode, d.NotifyHasToken)
 	pks, err := ui.store.ListPasskeys(r.Context(), user.ID)
 	if err != nil {
 		ui.logger.Error("list passkeys", "user", user.Username, "error", err)

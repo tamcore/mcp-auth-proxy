@@ -77,9 +77,9 @@
     <fieldset class="sm:col-span-3">
       <legend class="field-label">Access token</legend>
       <div class="space-y-2 text-sm">
-        {{if .NotifyHasToken}}<label class="flex items-center gap-2"><input type="radio" name="token_mode" value="keep" checked class="accent-teal-700 dark:accent-teal-400"> Keep the saved token <span class="muted">(only for {{.NotifyURL}})</span></label>{{end}}
-        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="clear"{{if not .NotifyHasToken}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> No token</label>
-        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="replace" class="accent-teal-700 dark:accent-teal-400"> Use this token:</label>
+        {{if .NotifyHasToken}}<label class="flex items-center gap-2"><input type="radio" name="token_mode" value="keep"{{if eq .FormTokenMode "keep"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> Keep the saved token <span class="muted">(only for {{.NotifyURL}})</span></label>{{end}}
+        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="clear"{{if eq .FormTokenMode "clear"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> No token</label>
+        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="replace"{{if eq .FormTokenMode "replace"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> Use this token:</label>
         <input class="field" id="ntfy-token" type="password" name="token" autocomplete="off" aria-label="New access token" placeholder="tk_…">
       </div>
     </fieldset>

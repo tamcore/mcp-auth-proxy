@@ -110,6 +110,18 @@ func (ui *WebUI) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings?done=notify", http.StatusSeeOther)
 }
 
+// tokenModeOr returns the option to preselect: mode if the form offers it, else
+// to keep a saved token or to use none.
+func tokenModeOr(mode string, hasToken bool) string {
+	switch {
+	case mode == tokenReplace, mode == tokenClear, mode == tokenKeep && hasToken:
+		return mode
+	case hasToken:
+		return tokenKeep
+	}
+	return tokenClear
+}
+
 func notifyError(err error, prev *store.UserNotify) string {
 	msg := "Push target not saved: " + err.Error() + "."
 	if prev != nil {

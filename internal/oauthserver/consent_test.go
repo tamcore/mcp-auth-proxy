@@ -154,7 +154,7 @@ func TestChangedConsentPageShowsTheNewAccount(t *testing.T) {
 func TestConsentPromisesTheSessionThatTheGateGrants(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	for ttl, promised := range map[time.Duration]string{
-		500 * time.Millisecond: "500ms", 1500 * time.Millisecond: "1s", 90 * time.Second: "1m30s",
+		500 * time.Millisecond: "500ms", 1500 * time.Millisecond: "1.5s", 90 * time.Second: "1m30s",
 		config.DefaultSessionTTL: "8h",
 	} {
 		s := newTestServer(t)
@@ -173,6 +173,21 @@ func TestConsentPromisesTheSessionThatTheGateGrants(t *testing.T) {
 		if err != nil || ui.FormatDuration(end.Sub(now)) != promised {
 			t.Errorf("%v: the session lasts %v, promised %s, %v", ttl, end.Sub(now), promised, err)
 		}
+	}
+}
+
+func TestConsentKeyFollowsALaterSessionTTL(t *testing.T) {
+	s := newTestServer(t)
+	s.cfg.SessionTTL = config.DefaultSessionTTL
+	if rec := submitConsent(s, openConsent(t, s, authorizeQuery("v"))); rec.Code != http.StatusFound {
+		t.Fatalf("status %d", rec.Code)
+	}
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	restarted := gate.New(gate.Options{Store: s.store, DefaultTTL: time.Hour, SignSecret: []byte("s"),
+		Now: func() time.Time { return now }})
+	end, err := restarted.Authorize(t.Context(), wantKeys(t, s, 1)[0], time.Time{})
+	if err != nil || end.Sub(now) != time.Hour {
+		t.Errorf("the session lasts %v after session_ttl changed to 1h, %v", end.Sub(now), err)
 	}
 }
 

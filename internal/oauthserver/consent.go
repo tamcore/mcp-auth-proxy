@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/ui"
@@ -46,7 +45,7 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 		State:         p.state,
 		Account:       account,
 		Servers:       g.servers,
-		SessionTTL:    ui.FormatDuration(s.firstSession()),
+		SessionTTL:    ui.FormatDuration(s.cfg.SessionTTL),
 		Grantee:       g.ref(),
 		Changed:       changed,
 		Label:         r.PostForm.Get("label"),
@@ -81,18 +80,6 @@ func (g *grantee) ref() string {
 		parts = append(parts, "", g.user.ID)
 	}
 	return store.HashSecret(strings.Join(parts, "\x00"))
-}
-
-// keyTTLSeconds is the session length that a new key stores, in whole seconds.
-func (s *Server) keyTTLSeconds() int64 { return int64(s.cfg.SessionTTL / time.Second) }
-
-// firstSession is how long a session of a new key lasts. A key without a stored
-// length follows session_ttl.
-func (s *Server) firstSession() time.Duration {
-	if secs := s.keyTTLSeconds(); secs > 0 {
-		return time.Duration(secs) * time.Second
-	}
-	return s.cfg.SessionTTL
 }
 
 // redirectToClient answers the client at its registered address.

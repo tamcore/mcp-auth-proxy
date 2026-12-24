@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/version"
 )
 
@@ -113,6 +115,43 @@ func TestKeyCreateFailsWhenTheTokenCannotBeShown(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), "mak_") {
 			t.Fatalf("the error must not carry the token: %v", err)
+		}
+	}
+}
+
+func TestKeyCreateStoresOnlyAChosenTTL(t *testing.T) {
+	testConfigFile(t)
+	for _, tc := range []struct {
+		args    []string
+		printed string
+		stored  int64
+	}{
+		{nil, "8h0m0s", 0},
+		{[]string{"--ttl", "90m"}, "1h30m0s", 5400},
+	} {
+		out := runKeyCmd(t, append(strings.Fields("create --json --label=l"), tc.args...)...)
+		var m map[string]string
+		if err := json.Unmarshal([]byte(out), &m); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := store.Open(t.Context(), filepath.Join(cfg.StateDir, "proxy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := st.KeyByID(t.Context(), m["id"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if m["session_ttl"] != tc.printed || key.TTLSeconds != tc.stored {
+			t.Errorf("%v: printed %s, stored %d s, want %s and %d", tc.args, m["session_ttl"], key.TTLSeconds,
+				tc.printed, tc.stored)
 		}
 	}
 }

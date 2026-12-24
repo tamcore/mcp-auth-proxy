@@ -195,8 +195,7 @@ func (p *Proxy) discover(ctx context.Context, key *store.Key, names []string) []
 		wg.Go(func() {
 			select {
 			case slots <- struct{}{}:
-				defer func() { <-slots }()
-				found[i] = p.ask(ctx, owner, name)
+				found[i] = p.ask(ctx, owner, name, func() { <-slots })
 			case <-ctx.Done():
 				found[i].err = fmt.Errorf("mcpserver: upstream %s was not asked: %w", name, ctx.Err())
 			}
@@ -208,12 +207,16 @@ func (p *Proxy) discover(ctx context.Context, key *store.Key, names []string) []
 
 // ask returns the tools of one upstream, or an error when its time is over. The
 // SDK can take some seconds longer to tell a stalled server that a request was
-// cancelled; nobody waits for that.
-func (p *Proxy) ask(ctx context.Context, owner *store.User, name string) discovered {
+// cancelled. Nobody waits for that, but it still counts for the limit: done runs
+// when it is over.
+func (p *Proxy) ask(ctx context.Context, owner *store.User, name string, done func()) discovered {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	answer := make(chan discovered, 1)
-	go func() { answer <- p.listTools(ctx, owner, name) }()
+	go func() {
+		defer done()
+		answer <- p.list(ctx, owner, name)
+	}()
 	select {
 	case d := <-answer:
 		return d

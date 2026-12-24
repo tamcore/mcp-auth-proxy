@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -11,7 +12,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -145,6 +148,48 @@ func TestDiscoveryIsBoundedAndKeepsTheOrder(t *testing.T) {
 	if most < 2 || most > 2*maxParallelLists {
 		t.Errorf("%d requests at once, want 2 to %d", most, 2*maxParallelLists)
 	}
+}
+
+// TestLimitIncludesCancelledRequests has servers that stall and whose
+// cancellation takes 5 more seconds, as in the SDK.
+func TestLimitIncludesCancelledRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const healthy, stalled, cleanup = 4, 2 * maxParallelLists, 5 * time.Second
+		p := New(Options{})
+		var active, most atomic.Int32
+		p.list = func(ctx context.Context, _ *store.User, name string) discovered {
+			most.Store(max(most.Load(), active.Add(1)))
+			defer active.Add(-1)
+			if strings.HasPrefix(name, "healthy") {
+				return discovered{tools: []mcp.Tool{{Name: name, InputSchema: json.RawMessage(`{"type":"object"}`)}}}
+			}
+			<-ctx.Done()
+			time.Sleep(cleanup)
+			return discovered{err: ctx.Err()}
+		}
+		key := &store.Key{ID: "k"}
+		for i := range healthy {
+			key.Upstreams = append(key.Upstreams, fmt.Sprintf("healthy%d", i))
+		}
+		for i := range stalled {
+			key.Upstreams = append(key.Upstreams, fmt.Sprintf("stalled%d", i))
+		}
+		start := time.Now()
+		srv, err := p.ServerFor(t.Context(), key)
+		if took := time.Since(start); err != nil || took > buildTimeout {
+			t.Errorf("the build took %v, %v", took, err)
+		}
+		if gens := p.servers[key.ID].toolGens; srv == nil || len(gens) != healthy {
+			t.Errorf("%d servers answered, want the %d healthy ones", len(gens), healthy)
+		}
+		if most.Load() != maxParallelLists {
+			t.Errorf("%d requests were active at once, want %d", most.Load(), maxParallelLists)
+		}
+		time.Sleep(buildTimeout) // the cancelled requests end
+		if active.Load() != 0 {
+			t.Errorf("%d requests are still active", active.Load())
+		}
+	})
 }
 
 func mustGet(t *testing.T, p *Proxy, name string) *upstream.Upstream {

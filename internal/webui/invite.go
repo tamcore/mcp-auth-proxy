@@ -59,7 +59,7 @@ func (ui *WebUI) handleInviteSet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invite link is invalid, expired, or already used", http.StatusNotFound)
 		return
 	}
-	ui.sessions.Set(w, ui.sessions.IssueFor(user))
+	ui.sessions.logIn(w, user, ui.sessions.IssueFor(user))
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 

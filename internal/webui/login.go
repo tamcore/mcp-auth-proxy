@@ -13,6 +13,9 @@ import (
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
+const tooManyLogins = "Too many failed logins. Try again in a minute, use a passkey, " +
+	"or use a browser in which you logged in before."
+
 func (ui *WebUI) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := ui.sessions.User(r, ui.store); ok {
 		http.Redirect(w, r, "/", http.StatusFound)
@@ -41,12 +44,18 @@ func (ui *WebUI) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	username := r.PostForm.Get("username")
 	password := r.PostForm.Get("password")
-	if !ui.logins.attempt(username) {
+	user, err := ui.store.UserByName(r.Context(), username)
+	from, known := ui.loginSource(r, user)
+	wait, ok := ui.logins.attempt(username, from, known)
+	if !ok {
 		ui.logger.Warn("login refused: too many failures", "user", limiterKey(username), "remote", r.RemoteAddr)
-		ui.loginFailed(w, r, http.StatusTooManyRequests, "Too many failed logins. Try again in a minute.")
+		ui.loginFailed(w, r, http.StatusTooManyRequests, tooManyLogins)
 		return
 	}
-	user, err := ui.store.UserByName(r.Context(), username)
+	if !waitForLogin(r.Context(), wait) {
+		http.Error(w, "request cancelled", http.StatusServiceUnavailable)
+		return
+	}
 	hash := ""
 	if err == nil {
 		hash = user.PasswordHash
@@ -69,9 +78,9 @@ func (ui *WebUI) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ui.logins.reset(username)
+	ui.logins.success(username, from, known)
 	ui.logger.Info("login ok", "user", user.Username, "remote", r.RemoteAddr)
-	ui.sessions.Set(w, session)
+	ui.sessions.logIn(w, user, session)
 	http.Redirect(w, r, safeNext(r.PostForm.Get("next")), http.StatusFound)
 }
 

@@ -22,8 +22,8 @@ serviceAccount:
 service:
   type: ClusterIP
   port: 8080
-  # Ops listener: /metrics, /healthz, /readyz. Never route it publicly; the
-  # httpRoute and ingress only target the http port.
+  # Ops listener: /metrics, /healthz, /readyz. It has its own Service
+  # "<fullname>-ops", which is always a ClusterIP. Never route it publicly.
   opsPort: 9090
 
 metrics:

@@ -15,6 +15,11 @@
 {{- end }}
 {{- end }}
 
+{{/* A Service name has at most 63 characters. */}}
+{{- define "mcp-auth-proxy.opsServiceName" -}}
+{{- printf "%s-ops" (include "mcp-auth-proxy.fullname" . | trunc 59 | trimSuffix "-") }}
+{{- end }}
+
 {{- define "mcp-auth-proxy.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}

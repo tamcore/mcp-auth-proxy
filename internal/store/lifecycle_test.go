@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"testing"
@@ -95,7 +96,12 @@ func TestGrantForADecidedChallengeGrantsNothing(t *testing.T) {
 func TestFailedGrantKeepsTheChallengePending(t *testing.T) {
 	now := nowUTC()
 	st := seedPending(t, now)
-	sess := &Session{KeyID: "k_unknown", CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	// Revoked without the usual cleanup, so that the grant fails after the approval.
+	if _, err := st.db.ExecContext(t.Context(), `UPDATE keys SET revoked_at = ? WHERE id = ?`,
+		FormatTime(now), testKeyID); err != nil {
+		t.Fatal(err)
+	}
+	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
 	if err := st.GrantSession(t.Context(), sess, "c1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
@@ -158,6 +164,7 @@ type upgradeCase struct {
 	status                string
 	asked, deadline       time.Duration
 	granted, sessionUntil time.Duration
+	revoked               time.Duration // zero for an active key
 	want                  string
 }
 
@@ -165,17 +172,20 @@ func TestUpgradeReconcilesPendingRequestsWithSessions(t *testing.T) {
 	const minute, ns = time.Minute, time.Nanosecond
 	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) // whole seconds have no fraction in the text
 	cases := map[string]upgradeCase{
-		"live-session":         {ChallengePending, 1 * minute, 4 * minute, 2 * minute, 60 * minute, ChallengeSuperseded},
-		"one-off-ended":        {ChallengePending, 1 * minute, 4 * minute, 2 * minute, 3 * minute, ChallengeSuperseded},
-		"asked-during-session": {ChallengePending, 2 * minute, 5 * minute, 1 * minute, 60 * minute, ChallengeSuperseded},
-		"grant-last-instant":   {ChallengePending, 1 * minute, 4 * minute, 4*minute - ns, 60 * minute, ChallengeSuperseded},
-		"grant-at-deadline":    {ChallengePending, 1 * minute, 4 * minute, 4 * minute, 60 * minute, ChallengeExhausted},
-		"asked-last-instant":   {ChallengePending, 2*minute - ns, 5 * minute, 1 * minute, 2 * minute, ChallengeSuperseded},
-		"asked-after-session":  {ChallengePending, 2 * minute, 5 * minute, 1 * minute, 2 * minute, ChallengePending},
-		"no-session":           {ChallengePending, 1 * minute, 4 * minute, 0, 0, ChallengePending},
-		"approved":             {ChallengeApproved, 1 * minute, 4 * minute, 2 * minute, 60 * minute, ChallengeApproved},
-		"denied":               {ChallengeDenied, 1 * minute, 4 * minute, 2 * minute, 60 * minute, ChallengeDenied},
-		"expired":              {ChallengeExhausted, 1 * minute, 4 * minute, 2 * minute, 60 * minute, ChallengeExhausted},
+		"live-session":         {ChallengePending, 1 * minute, 4 * minute, 2 * minute, 60 * minute, 0, ChallengeSuperseded},
+		"one-off-ended":        {ChallengePending, 1 * minute, 4 * minute, 2 * minute, 3 * minute, 0, ChallengeSuperseded},
+		"asked-during-session": {ChallengePending, 2 * minute, 5 * minute, 1 * minute, 60 * minute, 0, ChallengeSuperseded},
+		"grant-last-instant":   {ChallengePending, 1 * minute, 4 * minute, 4*minute - ns, 9 * minute, 0, ChallengeSuperseded},
+		"grant-at-deadline":    {ChallengePending, 1 * minute, 4 * minute, 4 * minute, 60 * minute, 0, ChallengeExhausted},
+		"asked-last-instant":   {ChallengePending, 2*minute - ns, 5 * minute, 1 * minute, 2 * minute, 0, ChallengeSuperseded},
+		"asked-after-session":  {ChallengePending, 2 * minute, 5 * minute, 1 * minute, 2 * minute, 0, ChallengePending},
+		"no-session":           {ChallengePending, 1 * minute, 4 * minute, 0, 0, 0, ChallengePending},
+		"revoked-while-open":   {ChallengePending, 1 * minute, 4 * minute, 0, 0, 2 * minute, ChallengeSuperseded},
+		"revoked-at-deadline":  {ChallengePending, 1 * minute, 4 * minute, 0, 0, 4 * minute, ChallengeExhausted},
+		"asked-after-revoke":   {ChallengePending, 2 * minute, 5 * minute, 0, 0, 1 * minute, ChallengeSuperseded},
+		"approved":             {ChallengeApproved, 1 * minute, 4 * minute, 2 * minute, 60 * minute, 0, ChallengeApproved},
+		"denied":               {ChallengeDenied, 1 * minute, 4 * minute, 2 * minute, 60 * minute, 0, ChallengeDenied},
+		"expired":              {ChallengeExhausted, 1 * minute, 4 * minute, 2 * minute, 60 * minute, 0, ChallengeExhausted},
 	}
 	path := filepath.Join(t.TempDir(), "proxy.db")
 	old := openBefore(t, path, "0014_superseded_challenges.sql")
@@ -221,6 +231,9 @@ func seedUpgrade(t *testing.T, st *Store, start time.Time, cases map[string]upgr
 		}
 		exec(`INSERT INTO challenges (id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at)
 VALUES (?, ?, 'h', 't', ?, 0, ?, ?)`, "c_"+name, k.ID, tc.status, at(tc.asked), at(tc.deadline))
+		if tc.revoked != 0 {
+			exec(`UPDATE keys SET revoked_at = ? WHERE id = ?`, at(tc.revoked), k.ID)
+		}
 		if tc.granted != 0 {
 			exec(`INSERT INTO sessions (key_id, created_at, expires_at, origin) VALUES (?, ?, ?, 'approve')`,
 				k.ID, at(tc.granted), at(tc.sessionUntil))
@@ -249,7 +262,7 @@ func assertUpgradedView(t *testing.T, st *Store, start time.Time) {
 		t.Fatal(err)
 	}
 	a := stats.Users[statsOwner]
-	if a.Pending != 2 || a.Superseded != 5 || a.Expired != 2 || a.Granted != 1 || a.Denied != 1 {
+	if a.Pending != 2 || a.Superseded != 7 || a.Expired != 3 || a.Granted != 1 || a.Denied != 1 {
 		t.Errorf("activity counts: %+v", a)
 	}
 }
@@ -306,5 +319,43 @@ func TestPastDeadlineStaysExpiredAcrossTransitions(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestGrantNeedsAChallengeOfTheSameKey(t *testing.T) {
+	now := nowUTC()
+	st := seedPending(t, now) // c1 of testKeyID, c_other of otherKeyID
+	for i, id := range []string{testKeyID, otherKeyID} {
+		owner := &User{ID: fmt.Sprintf("u_%d", i), Username: fmt.Sprintf("user%d", i), CreatedAt: now}
+		if err := st.CreateUser(t.Context(), owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.db.ExecContext(t.Context(), `UPDATE keys SET user_id = ? WHERE id = ?`, owner.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sess := &Session{KeyID: otherKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	if err := st.GrantSession(t.Context(), sess, "c1"); !errors.Is(err, ErrNotPending) {
+		t.Fatalf("want ErrNotPending for another key's challenge, got %v", err)
+	}
+	for id, key := range map[string]string{"c1": testKeyID, "c_other": otherKeyID} {
+		if got := statusOfChallenge(t, st, id); got != ChallengePending {
+			t.Errorf("%s became %q", id, got)
+		}
+		if _, err := st.GetSession(t.Context(), key, now); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s got a session: %v", key, err)
+		}
+	}
+	if err := st.GrantSession(t.Context(), sess, "c_other"); err != nil {
+		t.Fatal(err)
+	}
+	if got := statusOfChallenge(t, st, "c_other"); got != ChallengeApproved {
+		t.Errorf("the matching challenge is %q", got)
+	}
+	if got := statusOfChallenge(t, st, "c1"); got != ChallengePending {
+		t.Errorf("the grant changed the other key's challenge to %q", got)
+	}
+	if _, err := st.GetSession(t.Context(), testKeyID, now); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the grant authorized the other key: %v", err)
 	}
 }

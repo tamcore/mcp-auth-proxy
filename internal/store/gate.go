@@ -71,8 +71,8 @@ func getSession(ctx context.Context, q rowQuerier, keyID string, now time.Time) 
 
 // GrantSession creates or replaces the session for a key and supersedes the
 // key's pending challenge, in one transaction. A non-empty challengeID is the
-// challenge that earned the session: it becomes approved, or the call returns
-// ErrNotPending and grants nothing. A revoked or unknown key returns ErrNotFound.
+// challenge of the same key that earned the session: it becomes approved, or the
+// call returns ErrNotPending and grants nothing. A revoked or unknown key returns ErrNotFound.
 func (s *Store) GrantSession(ctx context.Context, sess *Session, challengeID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *Store) GrantSession(ctx context.Context, sess *Session, challengeID str
 	}
 	defer func() { _ = tx.Rollback() }()
 	if challengeID != "" {
-		if err := resolveChallenge(ctx, tx, challengeID, ChallengeApproved); err != nil {
+		if err := approveChallenge(ctx, tx, challengeID, sess.KeyID); err != nil {
 			return err
 		}
 	}
@@ -104,6 +104,18 @@ ON CONFLICT (key_id) DO UPDATE SET created_at = excluded.created_at,
 		return err
 	}
 	return tx.Commit()
+}
+
+func approveChallenge(ctx context.Context, tx *sql.Tx, id, keyID string) error {
+	res, err := tx.ExecContext(ctx, `UPDATE challenges SET status = ? WHERE id = ? AND key_id = ? AND status = ?`,
+		ChallengeApproved, id, keyID, ChallengePending)
+	if err != nil {
+		return fmt.Errorf("store: approve challenge: %w", err)
+	}
+	if rows, err := res.RowsAffected(); err != nil || rows == 0 {
+		return cmp.Or(err, ErrNotPending)
+	}
+	return nil
 }
 
 // EndSession removes the key's session, if any, and supersedes its pending

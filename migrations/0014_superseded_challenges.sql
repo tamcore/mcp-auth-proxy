@@ -28,3 +28,12 @@ FROM sessions s
 WHERE s.key_id = challenges.key_id AND challenges.status = 'pending'
     AND substr(challenges.created_at, 1, 19) || substr(rtrim(substr(challenges.created_at, 21), 'Z') || '000000000', 1, 9)
         < substr(s.expires_at, 1, 19) || substr(rtrim(substr(s.expires_at, 21), 'Z') || '000000000', 1, 9);
+
+-- They could also leave or create a request for a revoked key, which nobody can
+-- grant any more. It was superseded by the revocation, or had expired before it.
+UPDATE challenges SET status = CASE
+    WHEN substr(k.revoked_at, 1, 19) || substr(rtrim(substr(k.revoked_at, 21), 'Z') || '000000000', 1, 9)
+        < substr(challenges.expires_at, 1, 19) || substr(rtrim(substr(challenges.expires_at, 21), 'Z') || '000000000', 1, 9)
+    THEN 'superseded' ELSE 'exhausted' END
+FROM keys k
+WHERE k.id = challenges.key_id AND k.revoked_at IS NOT NULL AND challenges.status = 'pending';

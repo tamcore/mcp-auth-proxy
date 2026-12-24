@@ -285,10 +285,14 @@ func (g *Gate) undecided(ctx context.Context, id string, err error) error {
 	if !errors.Is(err, store.ErrNotPending) {
 		return err
 	}
-	if ch, lerr := g.store.ChallengeByID(ctx, id); lerr == nil {
-		return closedError(ch.Status)
+	ch, err := g.store.ChallengeByID(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrNotPending
 	}
-	return ErrNotPending
+	if err != nil {
+		return err
+	}
+	return closedError(ch.Status)
 }
 
 // closedError explains why a challenge no longer waits for a decision.

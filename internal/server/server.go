@@ -177,6 +177,7 @@ func (s *Server) OpsHandler() http.Handler {
 
 // authMiddleware resolves the credential (Bearer header for /mcp, path token
 // for /mcp/{token}) and rejects unauthenticated requests with 401.
+// If the credential cannot be checked, the answer is 503.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := bearerToken(r)
@@ -188,11 +189,13 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		key, err := s.resolver.Resolve(r.Context(), token)
-		if err != nil {
-			if !errors.Is(err, identity.ErrUnauthorized) {
-				s.logger.Error("resolve credential", "error", err)
-			}
+		if errors.Is(err, identity.ErrUnauthorized) {
 			s.unauthorized(w)
+			return
+		}
+		if err != nil {
+			s.logger.Error("resolve credential", "error", err)
+			http.Error(w, "the key could not be checked: try again", http.StatusServiceUnavailable)
 			return
 		}
 		addr := clientip.FromRequest(r, s.cfg.TrustedProxies)
@@ -264,7 +267,7 @@ func (s *Server) handleSignButton(w http.ResponseWriter, r *http.Request, approv
 	} else {
 		err = s.gate.Deny(r.Context(), id, sig)
 	}
-	status, res := signResult(approve, err)
+	status, res := s.signResult(approve, err)
 	res.Back = "/"
 	s.pages.Render(w, status, "result", ui.Page{Title: res.Heading, Data: res})
 }

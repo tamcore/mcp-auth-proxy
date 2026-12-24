@@ -66,6 +66,9 @@ type Server struct {
 // identity keys are revoked.
 func New(ctx context.Context, st *store.Store, cfg *config.Config, pages *ui.Renderer,
 	logger *slog.Logger) (*Server, error) {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	s := &Server{
 		store:  st,
 		cfg:    cfg,
@@ -111,7 +114,12 @@ func (s *Server) HandleAuthorize(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	s.renderConsent(w, r, p)
+	g, err := s.granteeOf(r)
+	if err != nil {
+		s.refuseWithoutAccount(w)
+		return
+	}
+	s.renderConsent(w, r, p, http.StatusOK, g, false)
 }
 
 func (s *Server) validateAuthorize(ctx context.Context, q url.Values) (*authorizeParams, error) {
@@ -162,11 +170,29 @@ func (s *Server) HandleConsent(w http.ResponseWriter, r *http.Request) {
 		s.redirectToClient(w, r, p, "error", "access_denied")
 		return
 	}
+	g, err := s.granteeOf(r)
+	if err != nil {
+		s.refuseWithoutAccount(w)
+		return
+	}
+	if r.PostForm.Get("grantee") != g.ref() {
+		s.renderConsent(w, r, p, http.StatusConflict, g, true)
+		return
+	}
+	s.grant(w, r, p, g)
+}
+
+func (s *Server) refuseWithoutAccount(w http.ResponseWriter) {
+	s.logger.Error("consent: could not load the account")
+	s.writeError(w, http.StatusInternalServerError, "server_error", "could not load your account")
+}
+
+func (s *Server) grant(w http.ResponseWriter, r *http.Request, p *authorizeParams, g *grantee) {
 	label := r.PostForm.Get("label")
 	if label == "" {
 		label = "oauth client " + p.clientID
 	}
-	key, err := s.createKey(r.Context(), label, r)
+	key, err := s.createKey(r.Context(), label, g)
 	if err != nil {
 		s.logger.Error("consent: create key", "error", err)
 		s.writeError(w, http.StatusInternalServerError, "server_error", "could not create identity")
@@ -180,23 +206,22 @@ func (s *Server) HandleConsent(w http.ResponseWriter, r *http.Request) {
 	s.redirectToClient(w, r, p, "code", code)
 }
 
-func (s *Server) createKey(ctx context.Context, label string, r *http.Request) (*store.Key, error) {
+func (s *Server) createKey(ctx context.Context, label string, g *grantee) (*store.Key, error) {
 	raw := make([]byte, 32)
 	if _, err := io.ReadFull(s.rand, raw); err != nil {
 		return nil, err
 	}
-	user, servers := s.owner(r)
 	key := &store.Key{
 		ID:         "k_" + hex.EncodeToString(raw[:8]),
 		Kind:       store.KeyKindOAuth,
 		Label:      label,
 		SecretHash: store.HashSecret("oauth-identity-" + hex.EncodeToString(raw)),
-		Upstreams:  servers,
+		Upstreams:  g.servers,
 		TTLSeconds: int64(s.cfg.SessionTTL / time.Second),
 		CreatedAt:  s.now(),
 	}
-	if user != nil {
-		key.UserID = &user.ID
+	if g.user != nil {
+		key.UserID = &g.user.ID
 	}
 	if err := s.store.CreateKey(ctx, key); err != nil {
 		return nil, err

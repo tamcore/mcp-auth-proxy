@@ -49,7 +49,7 @@ func TestUISessionChangesRetireThePendingRequest(t *testing.T) {
 		t.Fatalf("superseded notification: status %d, want 410", resp.StatusCode)
 	}
 
-	press("End session", "asks for a code")
+	press("End session", "the next call needs a code")
 	block(2)
 	if next := actionURL(t, e.ntfy, "Approve"); next == stale {
 		t.Fatal("the next blocked call reused the superseded request")

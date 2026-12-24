@@ -139,13 +139,49 @@ func TestUICancelledConsentGrantsNothing(t *testing.T) {
 	gotoPath(t, page, authorizePath(false))
 	got := clientCallback(t, page, "Cancel").Query()
 	if got.Get("error") != "access_denied" || got.Get("state") != oauthState || got.Has("code") {
-		t.Fatalf("the client got %v", got)
+		t.Fatal("the client did not get access_denied with its state, or it got a code")
 	}
 	portal, err := page.Context().NewPage() // the first tab still fails to load the callback
 	must(t, err)
 	gotoPath(t, portal, "/")
 	must(t, expect.Locator(portal.GetByTestId("username")).ToHaveText("bob"))
 	must(t, expect.Locator(portal.GetByTestId("key")).ToHaveCount(0))
+}
+
+// TestUIConsentAfterAnAccountChange changes the login in a second tab while the
+// consent page is open.
+func TestUIConsentAfterAnAccountChange(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	_ = setPasswordViaInvite(t, inviteURL(t, logs, "alice"), "alice-password-1")
+	for _, width := range []int{375, 1280} {
+		page := newPage(t, e, playwright.BrowserNewContextOptions{Viewport: &playwright.Size{Width: width, Height: 812}})
+		logIn := func(p playwright.Page, user string) {
+			t.Helper()
+			must(t, p.Context().ClearCookies()) // the login page forwards a logged-in user
+			gotoPath(t, p, "/login")
+			must(t, p.Locator("#username").Fill(user))
+			must(t, p.Locator("#password").Fill(user+"-password-1"))
+			must(t, clickButton(p, "Log in"))
+			must(t, expect.Locator(p.GetByTestId("username")).ToHaveText(user))
+		}
+		if width == 375 {
+			uiAcceptInvite(t, page, logs, "bob")
+		} else {
+			logIn(page, "bob")
+		}
+		gotoPath(t, page, authorizePath(false))
+		must(t, page.Locator("#label").Fill("tablet"))
+		other, err := page.Context().NewPage()
+		must(t, err)
+		logIn(other, "alice")
+
+		must(t, clickButton(page, "Grant identity"))
+		must(t, expect.Locator(page.GetByTestId("consent-changed")).ToBeVisible())
+		must(t, expect.Locator(page.GetByTestId("consent-account")).ToHaveText("alice"))
+		must(t, expect.Locator(page.Locator("#label")).ToHaveValue("tablet"))
+		gotoPath(t, other, "/")
+		must(t, expect.Locator(other.GetByTestId("key")).ToHaveCount(0))
+	}
 }
 
 // TestUIApprovalLinkExplainsTheGrant opens the signed link of a user who has no

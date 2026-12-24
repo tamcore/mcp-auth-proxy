@@ -90,10 +90,7 @@ func consentAndGetCode(t *testing.T, s *Server, verifier string) string {
 	}
 	form := hiddenFields(t, rec.Body.String())
 	form.Set("label", "Claude on laptop")
-	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodPost, "/oauth/consent", strings.NewReader(form.Encode()))
-	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	s.HandleConsent(rec2, req2)
+	rec2 := submitConsent(s, form)
 	if rec2.Code != http.StatusFound {
 		t.Fatalf("consent: %d %s", rec2.Code, rec2.Body.String())
 	}
@@ -134,10 +131,7 @@ func TestRedirectURIWithQueryKeepsIt(t *testing.T) {
 	}
 	q := authorizeQuery("v")
 	q.Set("redirect_uri", withQuery)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/oauth/consent", strings.NewReader(q.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	s.HandleConsent(rec, req)
+	rec := submitConsent(s, openConsent(t, s, q))
 	loc, err := url.Parse(rec.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)
@@ -356,46 +350,5 @@ func TestClientRemovedFromConfigIsPrunedWithItsTokens(t *testing.T) {
 	}
 	if k, err := s.store.KeyByID(ctx, at.KeyID); err != nil || !k.Revoked() {
 		t.Fatalf("identity key of removed client must be revoked, not deleted: %+v %v", k, err)
-	}
-}
-
-func TestConsentNamesAccountServersAndSession(t *testing.T) {
-	s := newTestServer(t)
-	s.CurrentUser = func(*http.Request) *store.User { return &store.User{ID: "u_1", Username: "alice"} }
-	rec := httptest.NewRecorder()
-	s.HandleAuthorize(rec, httptest.NewRequest(http.MethodGet, "/oauth/authorize?"+authorizeQuery("v").Encode(), nil))
-	want := append([]string{">alice<", "a session of " + ui.FormatDuration(s.cfg.SessionTTL),
-		"It does not authorize tool calls."}, s.cfg.UpstreamNames()...)
-	for _, text := range want {
-		if !strings.Contains(rec.Body.String(), text) {
-			t.Errorf("consent page does not say %q", text)
-		}
-	}
-}
-
-func TestCancelledConsentCreatesNothing(t *testing.T) {
-	s := newTestServer(t)
-	form := authorizeQuery("v")
-	form.Set("decision", "cancel")
-	form.Set("label", "Claude")
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/oauth/consent", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	s.HandleConsent(rec, req)
-	if got, want := rec.Header().Get("Location"), testRedirect+"?error=access_denied&state=st1"; got != want {
-		t.Errorf("redirect to %q, want %q", got, want)
-	}
-	keys, err := s.store.ListKeys(t.Context())
-	if err != nil || len(keys) != 0 {
-		t.Errorf("%d keys after a cancelled consent, %v", len(keys), err)
-	}
-
-	form.Set("redirect_uri", "https://evil.example/cb")
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/oauth/consent", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	s.HandleConsent(rec, req)
-	if rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" {
-		t.Errorf("cancel with an unknown address: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 }

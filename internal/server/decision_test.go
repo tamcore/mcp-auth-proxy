@@ -1,9 +1,13 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -11,55 +15,79 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
+const shortKey, defaultKey = "k_short", "k_default"
+
+var requestedTool = map[string]string{shortKey: "echo__first", defaultKey: "echo__second"}
+
 // openRequests blocks a call on two keys with the same label and different
-// session lengths, and returns their open challenges by key.
+// session lengths, and returns their open challenges by key, with the code.
 func openRequests(t *testing.T, s *Server) map[string]*store.Challenge {
 	t.Helper()
-	open := map[string]*store.Challenge{}
-	for id, ttl := range map[string]int64{"k_short": 90, "k_default": 0} {
+	challenges := map[string]*store.Challenge{}
+	for id, ttl := range map[string]int64{shortKey: 90, defaultKey: 0} {
 		key := &store.Key{ID: id, Kind: store.KeyKindStatic, Label: "laptop", SecretHash: store.HashSecret(id),
 			Upstreams: []string{"echo"}, TTLSeconds: ttl, CreatedAt: time.Now().UTC()}
 		if err := s.webuiStore().CreateKey(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.gate.Block(t.Context(), key, "echo__"+id); err != nil {
+		if _, err := s.gate.Block(t.Context(), key, requestedTool[id]); err != nil {
 			t.Fatal(err)
 		}
 		ch, err := s.webuiStore().PendingChallenge(t.Context(), id, time.Now().UTC())
 		if err != nil {
 			t.Fatal(err)
 		}
-		open[id] = ch
+		code, ok := s.gate.PendingCode(ch.ID)
+		if !ok || code == "" {
+			t.Fatal("the open request has no code")
+		}
+		ch.PendingOTP = code
+		challenges[id] = ch
 	}
-	return open
+	return challenges
 }
 
+// send opens the path of a signed link. Its failures never show the link.
 func send(t *testing.T, ts *httptest.Server, method, link string) (int, string) {
 	t.Helper()
-	path := link[strings.Index(link, "/approve/"):]
-	req, err := http.NewRequestWithContext(t.Context(), method, ts.URL+path, nil)
+	_, path, _ := strings.Cut(link, "://proxy.local")
+	status, body, err := open(t.Context(), ts.URL+path, method)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	return status, body
+}
+
+func open(ctx context.Context, address, method string) (int, string, error) {
+	req, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", errors.New("the link does not parse")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		return 0, "", fmt.Errorf("open the link: %w", urlErr.Err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
+	return resp.StatusCode, string(body), err
+}
+
+func TestLinkErrorsNeverShowTheLink(t *testing.T) {
+	const secret = "synthetic-signature"
+	for _, address := range []string{"http://127.0.0.1:1/approve/c?sig=" + secret, "http://%zz/?sig=" + secret} {
+		if _, _, err := open(t.Context(), address, http.MethodGet); err == nil || strings.Contains(err.Error(), secret) {
+			t.Error("the error is missing or shows the signature")
+		}
 	}
-	return resp.StatusCode, string(body)
 }
 
 func TestOpenedLinkShowsTheRequestAndChangesNothing(t *testing.T) {
 	s := newTestSrv(t)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
-	open := openRequests(t, s)
-	for id, ttl := range map[string]string{"k_short": "1m30s", "k_default": "8h"} {
-		ch := open[id]
+	challenges := openRequests(t, s)
+	for id, ttl := range map[string]string{shortKey: "1m30s", defaultKey: "8h"} {
+		ch := challenges[id]
 		link := s.gate.ApproveURL(ch.ID)
 		for _, method := range []string{http.MethodHead, http.MethodPut, http.MethodGet} {
 			if code, _ := send(t, ts, method, link); code != http.StatusOK {
@@ -71,14 +99,20 @@ func TestOpenedLinkShowsTheRequestAndChangesNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"laptop", "#" + key.Ref(), "echo__" + id, "Approve for " + ttl,
+		for _, want := range []string{"laptop", "#" + key.Ref(), requestedTool[id], "Approve for " + ttl,
 			ch.ExpiresAt.Format(time.RFC3339), "the whole key for " + ttl, "tell it to try again"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: the page does not say %q", id, want)
 			}
 		}
-		if strings.Contains(body, `"`+id+`"`) || strings.Contains(body, ch.PendingOTP) && ch.PendingOTP != "" {
-			t.Errorf("%s: the page shows the key ID or the code", id)
+		_, denyPage := send(t, ts, http.MethodGet, s.gate.DenyURL(ch.ID))
+		if !strings.Contains(denyPage, requestedTool[id]) {
+			t.Errorf("%s: the deny page does not name the tool", id)
+		}
+		for _, page := range []string{body, denyPage} {
+			if strings.Contains(page, id) || strings.Contains(page, ch.PendingOTP) {
+				t.Errorf("%s: a page shows the key ID or the code", id)
+			}
 		}
 		if _, err := s.webuiStore().GetSession(t.Context(), id, time.Now().UTC()); err == nil {
 			t.Errorf("%s: an opened link authorized the key", id)
@@ -93,7 +127,7 @@ func TestLinkThatDecidesNothingShowsNoContext(t *testing.T) {
 	s := newTestSrv(t)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
-	ch := openRequests(t, s)["k_short"]
+	ch := openRequests(t, s)[shortKey]
 	link := s.gate.ApproveURL(ch.ID)
 	if code, _ := send(t, ts, http.MethodPost, link); code != http.StatusOK {
 		t.Fatalf("approve: %d", code)
@@ -103,7 +137,7 @@ func TestLinkThatDecidesNothingShowsNoContext(t *testing.T) {
 		want int
 	}{
 		"wrong signature": {link[:len(link)-4] + "0000", http.StatusForbidden},
-		"no signature":    {"/approve/" + ch.ID, http.StatusForbidden},
+		"no signature":    {link[:strings.Index(link, "?")], http.StatusForbidden},
 		"decided before":  {link, http.StatusNotFound},
 	} {
 		code, body := send(t, ts, http.MethodGet, tc.link)

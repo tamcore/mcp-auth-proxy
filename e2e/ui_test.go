@@ -226,7 +226,7 @@ func uiEndSession(t *testing.T, page playwright.Page, sess *mcp.ClientSession) {
 	t.Helper()
 	key := page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: "laptop"})
 	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "End session"}).Click())
-	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("asks for a code"))
+	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("the next call needs a code"))
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); !res.IsError {
 		t.Fatal("after End session the call must be gated again")
 	}

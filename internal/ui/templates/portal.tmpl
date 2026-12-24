@@ -80,7 +80,7 @@
             <code class="muted font-mono text-xs" data-testid="key-ref">#{{.Ref}} · {{.Kind}}</code>
             {{range .Upstreams}}<span class="badge">{{.Name}}{{if .Missing}} (unavailable){{end}}</span>{{end}}
           </div>
-          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}} · last success {{when .LastSuccess}}{{if not .Revoked}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}the next call asks for a code{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
+          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}} · last success {{when .LastSuccess}}{{if not .Revoked}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}{{if .TrustedNetworks}}calls from outside its pre-authorized networks need a code{{else}}the next call needs a code{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
           {{if or .AllowedNetworks .TrustedNetworks}}<p class="muted mt-1 text-xs" data-testid="key-networks">{{with .AllowedNetworks}}only from {{.}}{{end}}{{if and .AllowedNetworks .TrustedNetworks}} · {{end}}{{with .TrustedNetworks}}pre-authorized from {{.}}{{end}}</p>{{end}}
           {{if not .Revoked}}
           <div class="mt-1 flex flex-wrap gap-2">

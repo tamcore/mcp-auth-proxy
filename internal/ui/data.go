@@ -191,6 +191,11 @@ type ConsentData struct {
 	Account       string // empty if there are no user accounts
 	Servers       []string
 	SessionTTL    string
+	// Grantee binds the form to the account and servers on the page.
+	Grantee string
+	// Changed says that they differ from those on the submitted page.
+	Changed bool
+	Label   string
 }
 
 // Result tones.

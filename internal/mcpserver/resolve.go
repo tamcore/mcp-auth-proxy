@@ -16,8 +16,16 @@ var errNotConfigured = errors.New("mcpserver: upstream not configured")
 // ForgetUser closed meanwhile fails with ErrClosed before the tool call is
 // sent, so it is resolved again once.
 func (p *Proxy) useUpstream(ctx context.Context, key *store.Key, name string, fn func(*upstream.Upstream) error) error {
+	owner, err := p.ownerOf(ctx, key)
+	if err != nil {
+		return err
+	}
+	return p.useFor(ctx, owner, name, fn)
+}
+
+func (p *Proxy) useFor(ctx context.Context, owner *store.User, name string, fn func(*upstream.Upstream) error) error {
 	for attempt := 0; ; attempt++ {
-		u, err := p.resolveUpstream(ctx, key, name)
+		u, err := p.resolveFor(ctx, owner, name)
 		if errors.Is(err, upstream.ErrUnknownUpstream) {
 			return fmt.Errorf("%w: %w", errNotConfigured, err)
 		}
@@ -31,30 +39,37 @@ func (p *Proxy) useUpstream(ctx context.Context, key *store.Key, name string, fn
 	}
 }
 
-// resolveUpstream finds a named upstream for a key: the key owner's own
-// database upstreams win over same-named configured ones, a configured one must
-// be available to the owner, and an OAuth one runs with the owner's own token. A cache that ForgetUser
-// dropped meanwhile is never used.
-func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string) (*upstream.Upstream, error) {
+// ownerOf loads the owner of a key; nil stands for a key without one.
+func (p *Proxy) ownerOf(ctx context.Context, key *store.Key) (*store.User, error) {
 	if key.UserID == nil {
-		return p.pool.Get(name)
+		return nil, nil
 	}
-	userID := *key.UserID
-	user, err := p.store.UserByID(ctx, userID)
+	owner, err := p.store.UserByID(ctx, *key.UserID)
 	if err != nil {
 		return nil, fmt.Errorf("mcpserver: load key owner: %w", err)
 	}
+	return owner, nil
+}
+
+// resolveFor finds a named upstream for the owner of a key: their own database
+// upstreams win over same-named configured ones, a configured one must be
+// available to them, and an OAuth one runs with their own token. A cache that
+// ForgetUser dropped meanwhile is never used.
+func (p *Proxy) resolveFor(ctx context.Context, owner *store.User, name string) (*upstream.Upstream, error) {
+	if owner == nil {
+		return p.pool.Get(name)
+	}
 	for {
-		cache, gen, err := p.userCache(ctx, userID)
+		cache, gen, err := p.userCache(ctx, owner.ID)
 		if err != nil {
 			return nil, err
 		}
 		p.mu.Lock()
-		if p.forgets[userID] != gen {
+		if p.forgets[owner.ID] != gen {
 			p.mu.Unlock()
 			continue
 		}
-		u, err := p.resolveLocked(cache, user, name)
+		u, err := p.resolveLocked(cache, owner, name)
 		p.mu.Unlock()
 		return u, err
 	}
@@ -90,6 +105,7 @@ func (p *Proxy) ForgetUser(userID string) {
 			delete(p.servers, id)
 		}
 	}
+	p.reportCacheLocked()
 	p.mu.Unlock()
 	for _, u := range dropped {
 		_ = u.Close()

@@ -49,6 +49,8 @@ type Proxy struct {
 	forgets map[string]uint64
 
 	recordTimeout time.Duration
+	buildTimeout  time.Duration
+	list          func(ctx context.Context, owner *store.User, name string) discovered // listTools
 }
 
 // recordTimeout bounds the database writes after a call. The store has one
@@ -73,12 +75,14 @@ func New(o Options) *Proxy {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	return &Proxy{
+	p := &Proxy{
 		pool: o.Pool, store: o.Store, gate: o.Gate, metrics: o.Metrics, logger: o.Logger,
 		auditEnabled: o.AuditEnabled, logResponses: o.LogResponses, userClient: o.UserClient,
 		servers: map[string]cachedServer{}, userUps: map[string]map[string]*upstream.Upstream{},
-		forgets: map[string]uint64{}, recordTimeout: recordTimeout,
+		forgets: map[string]uint64{}, recordTimeout: recordTimeout, buildTimeout: buildTimeout,
 	}
+	p.list = p.listTools
+	return p
 }
 
 // audit records one proxied call for the portal audit log.

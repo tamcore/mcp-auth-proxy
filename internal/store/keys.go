@@ -136,7 +136,16 @@ func (s *Store) keyWhere(ctx context.Context, where string, arg string) (*Key, e
 
 // ListKeys returns all keys, revoked included, newest first.
 func (s *Store) ListKeys(ctx context.Context) ([]*Key, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+keyColumns+` FROM keys ORDER BY created_at DESC`)
+	return s.listKeys(ctx, "")
+}
+
+// KeysOfUser is ListKeys for the keys of one user.
+func (s *Store) KeysOfUser(ctx context.Context, userID string) ([]*Key, error) {
+	return s.listKeys(ctx, `WHERE user_id = ?`, userID)
+}
+
+func (s *Store) listKeys(ctx context.Context, where string, args ...any) ([]*Key, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+keyColumns+` FROM keys `+where+` ORDER BY created_at DESC`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: list keys: %w", err)
 	}

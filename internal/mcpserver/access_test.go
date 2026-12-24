@@ -119,7 +119,7 @@ func TestUnknownOwnerGetsNoServer(t *testing.T) {
 	p := newAccessProxy(t)
 	ghost := "u_ghost"
 	k := &store.Key{ID: "k_ghost", Upstreams: []string{openServer}, UserID: &ghost}
-	if u, err := p.resolveUpstream(t.Context(), k, openServer); err == nil {
+	if u, err := resolveKeyUpstream(t.Context(), p, k, openServer); err == nil {
 		t.Fatalf("resolved %v for an owner that cannot be loaded", u)
 	}
 }

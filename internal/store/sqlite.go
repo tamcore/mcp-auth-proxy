@@ -69,13 +69,19 @@ func (s *Store) TokenRefreshLock(upstream, userID string) *sync.Mutex {
 // migrations, and verifies the recorded schema version is not newer than the
 // build.
 func Open(ctx context.Context, path string) (*Store, error) {
+	return OpenDriver(ctx, "sqlite", path)
+}
+
+// OpenDriver is Open with another registered SQLite driver, for example one
+// that counts the queries.
+func OpenDriver(ctx context.Context, driver, path string) (*Store, error) {
 	if err := ensureDir(path); err != nil {
 		return nil, err
 	}
 	if err := ownerOnly(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)")
+	db, err := sql.Open(driver, "file:"+path+"?_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, fmt.Errorf("store: open: %w", err)
 	}

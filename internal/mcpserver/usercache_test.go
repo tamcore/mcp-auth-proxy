@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/egress"
@@ -42,14 +45,14 @@ func TestForgetUserDropsADeletedOwnUpstream(t *testing.T) {
 	ctx := context.Background()
 	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
 	key := seedOwnUpstream(t, p)
-	if _, err := p.resolveUpstream(ctx, key, mineName); err != nil {
+	if _, err := resolveKeyUpstream(ctx, p, key, mineName); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.store.DeleteUserUpstream(ctx, ownerID, ownUpstreamID); err != nil {
 		t.Fatal(err)
 	}
 	p.ForgetUser(ownerID)
-	if _, err := p.resolveUpstream(ctx, key, mineName); err == nil {
+	if _, err := resolveKeyUpstream(ctx, p, key, mineName); err == nil {
 		t.Fatal("a deleted own upstream is still proxied")
 	}
 }
@@ -67,7 +70,7 @@ func TestOwnUpstreamsDialThroughTheEgressGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := ownerID
-	u, err := p.resolveUpstream(ctx, &store.Key{ID: "k_a", UserID: &owner, Upstreams: []string{mineName}}, mineName)
+	u, err := resolveKeyUpstream(ctx, p, &store.Key{ID: "k_a", UserID: &owner, Upstreams: []string{mineName}}, mineName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,11 +124,61 @@ func TestServerBuiltAcrossForgetUserIsRebuilt(t *testing.T) {
 	}
 }
 
+// TestOwnerChangesDoNotExtendABuild has a configured server that does not
+// answer, while the owner changes their servers in each attempt.
+func TestOwnerChangesDoNotExtendABuild(t *testing.T) {
+	var p *Proxy
+	var healthy atomic.Bool
+	var attempts atomic.Int32
+	configured := gatedUpstream(t, func(r *http.Request) {
+		if healthy.Load() {
+			return
+		}
+		attempts.Add(1)
+		p.ForgetUser(ownerID)
+		<-r.Context().Done()
+	})
+	p, _, _ = newTestProxy(t, configured)
+	t.Cleanup(func() { closeAll(t, p.pool) })
+	p.buildTimeout = 300 * time.Millisecond
+	key := seedOwnUpstream(t, p)
+	key.Upstreams = append(key.Upstreams, "echo")
+	start := time.Now()
+	srv, err := p.ServerFor(t.Context(), key)
+	if took := time.Since(start); err != nil || took > 2*time.Second {
+		t.Fatalf("the build took %v, %v", took, err)
+	}
+	if n := toolCount(t, srv); n != 1 || attempts.Load() == 0 {
+		t.Errorf("%d tools from an outdated build, want only auth", n)
+	}
+	if len(p.servers) != 0 {
+		t.Error("the outdated build is cached")
+	}
+	healthy.Store(true)
+	p.buildTimeout = buildTimeout
+	srv, err = p.ServerFor(t.Context(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := toolCount(t, srv); n < 3 || len(p.servers) != 1 || !p.servers[key.ID].retryAt.IsZero() {
+		t.Errorf("the next request gets %d tools and %d cached servers", n, len(p.servers))
+	}
+}
+
+func toolCount(t *testing.T, srv *mcp.Server) int {
+	t.Helper()
+	res, err := connectClient(t, srv).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(res.Tools)
+}
+
 func TestCachedServerTiedToUpstreamInstance(t *testing.T) {
 	ctx := context.Background()
 	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
 	key := seedOwnUpstream(t, p)
-	u, err := p.resolveUpstream(ctx, key, mineName)
+	u, err := resolveKeyUpstream(ctx, p, key, mineName)
 	if err != nil {
 		t.Fatal(err)
 	}

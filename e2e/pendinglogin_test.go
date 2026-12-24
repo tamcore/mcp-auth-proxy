@@ -91,7 +91,7 @@ func TestUILoginChangeBetweenTheTwoRequests(t *testing.T) {
 				held <- r
 			}))
 			onePoll(t, page)
-			region := <-held
+			region := nextRoute(t, held, "the new cards are not fetched")
 			switchLogin(t, page, user)
 			must(t, region.Continue())
 			if user == "" {
@@ -120,6 +120,18 @@ func TestUIPopulatedPortalFitsWithTheLogoutButton(t *testing.T) {
 	}
 }
 
+// nextRoute waits a short time for a request of the page.
+func nextRoute(t *testing.T, routes <-chan playwright.Route, missing string) playwright.Route {
+	t.Helper()
+	select {
+	case r := <-routes:
+		return r
+	case <-time.After(5 * time.Second):
+		t.Fatal(missing)
+	}
+	return nil
+}
+
 // TestUIReturnDuringACheckIsNotLost hides and shows the page while a check
 // waits for its answer. The clock never reaches the next regular check.
 func TestUIReturnDuringACheckIsNotLost(t *testing.T) {
@@ -134,7 +146,7 @@ func TestUIReturnDuringACheckIsNotLost(t *testing.T) {
 			polls := make(chan playwright.Route, 8)
 			must(t, page.Route(pendingPoll, func(r playwright.Route) { polls <- r }))
 			setHidden(t, page, false) // starts a check
-			first := <-polls
+			first := nextRoute(t, polls, "the return to the page starts no check")
 			setHidden(t, page, true)
 			if login != unchanged {
 				switchLogin(t, page, login)
@@ -144,7 +156,7 @@ func TestUIReturnDuringACheckIsNotLost(t *testing.T) {
 				t.Fatal("a second check runs beside the first one")
 			}
 			must(t, fulfill(first, 200, outdated))
-			must(t, (<-polls).Continue())
+			must(t, nextRoute(t, polls, "the return during a check is lost").Continue())
 			switch login {
 			case unchanged:
 				must(t, expect.Locator(draft).ToHaveValue("draft"))

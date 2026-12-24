@@ -152,7 +152,7 @@ func TestUIPendingPollNeverOverlapsAndRestsWhileHidden(t *testing.T) {
 	polls := make(chan playwright.Route, 64)
 	must(t, page.Route(pendingPoll, func(r playwright.Route) { polls <- r }))
 	onePoll(t, page)
-	first := <-polls
+	first := nextRoute(t, polls, "the first check does not start")
 	onePoll(t, page) // the first check still waits
 	if n := len(polls); n != 0 {
 		t.Fatalf("%d checks started beside a running one", n)
@@ -165,7 +165,7 @@ func TestUIPendingPollNeverOverlapsAndRestsWhileHidden(t *testing.T) {
 		t.Fatalf("%d checks while the tab was hidden", n)
 	}
 	setHidden(t, page, false) // checks at once, without waiting for the interval
-	must(t, fulfill(<-polls, 200, emptyList(t, page)))
+	must(t, fulfill(nextRoute(t, polls, "the return starts no check"), 200, emptyList(t, page)))
 }
 
 func setHidden(t *testing.T, page playwright.Page, hidden bool) {

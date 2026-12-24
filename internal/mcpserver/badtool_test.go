@@ -23,9 +23,9 @@ func TestBadToolDefinitionDoesNotTakeTheOthersAway(t *testing.T) {
 	object := json.RawMessage(`{"type":"object"}`)
 	p, _, key := newTestProxy(t, "")
 	address := echoUpstream(t).URL
-	p.pool = upstream.NewPool([]config.UpstreamConfig{{Name: echoToolName, URL: address}, {Name: "second", URL: address}},
+	p.pool = upstream.NewPool([]config.UpstreamConfig{{Name: echoToolName, URL: address}, {Name: "spare", URL: address}},
 		p.store, nil, p.logger)
-	key.Upstreams = []string{echoToolName, "second"}
+	key.Upstreams = []string{echoToolName, "spare"}
 	var logs bytes.Buffer
 	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	list := p.list
@@ -48,7 +48,7 @@ func TestBadToolDefinitionDoesNotTakeTheOthersAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := connectClient(t, srv)
-	want := []string{"auth", "echo__bad-output", "echo__echo", "echo__empty", "echo__without-schema", "second__echo"}
+	want := []string{"auth", "echo__bad-output", "echo__echo", "echo__empty", "echo__without-schema", "spare__echo"}
 	if got := slices.Sorted(maps.Keys(toolsByName(t, sess))); !slices.Equal(got, want) {
 		t.Errorf("tools %q, want %q", got, want)
 	}
@@ -63,7 +63,7 @@ func TestBadToolDefinitionDoesNotTakeTheOthersAway(t *testing.T) {
 	if _, err := p.gate.Authorize(t.Context(), key, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"echo__echo", "second__echo"} {
+	for _, name := range []string{"echo__echo", "spare__echo"} {
 		if text, failed := callText(t, sess, name, map[string]any{"text": "hi"}); failed || text != "echo: hi" {
 			t.Errorf("%s answered %q", name, text)
 		}

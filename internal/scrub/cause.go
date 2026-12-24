@@ -23,6 +23,9 @@ func (e StatusError) Error() string {
 	return fmt.Sprintf("it answered %d", int(e))
 }
 
+// ConnectionFailed is the Cause of an error without a known category.
+const ConnectionFailed = "the connection failed"
+
 // Cause says for a page why a request to a server failed. It names one of a few
 // categories and never repeats the error.
 func Cause(err error) string {
@@ -47,5 +50,5 @@ func Cause(err error) string {
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return "its certificate is not valid"
 	}
-	return "the connection failed"
+	return ConnectionFailed
 }

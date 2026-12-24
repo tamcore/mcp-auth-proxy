@@ -104,15 +104,16 @@ func (u *Upstream) slotsLocked() (dialing, done chan struct{}) {
 }
 
 func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, []mcp.Tool, error) {
+	ctx, status := statusOf(ctx)
 	client := mcp.NewClient(version.Implementation(), nil)
 	sess, err := client.Connect(ctx, u.transport(), nil)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, err)
+		return nil, nil, nil, fmt.Errorf("upstream %s: connect: %w", u.cfg.Name, status.describe(err))
 	}
 	tools, err := listTools(ctx, sess, cmp.Or(u.toolListBudget, maxToolListBytes))
 	if err != nil {
 		_ = sess.Close()
-		return nil, nil, nil, fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, err)
+		return nil, nil, nil, fmt.Errorf("upstream %s: list tools: %w", u.cfg.Name, status.describe(err))
 	}
 	return client, sess, tools, nil
 }
@@ -143,7 +144,7 @@ func listTools(ctx context.Context, sess *mcp.ClientSession, budget int) ([]mcp.
 			return nil, err
 		}
 		if size += len(page) + len(res.NextCursor); size > budget {
-			return nil, fmt.Errorf("list is larger than %d bytes", budget)
+			return nil, listError(fmt.Sprintf("list is larger than %d bytes", budget))
 		}
 		for _, t := range res.Tools {
 			tools = append(tools, *t)
@@ -152,12 +153,12 @@ func listTools(ctx context.Context, sess *mcp.ClientSession, budget int) ([]mcp.
 			return tools, nil
 		}
 		if seen[res.NextCursor] {
-			return nil, errors.New("upstream repeated a page cursor")
+			return nil, listError("upstream repeated a page cursor")
 		}
 		seen[res.NextCursor] = true
 		params = &mcp.ListToolsParams{Cursor: res.NextCursor}
 	}
-	return nil, fmt.Errorf("list has more than %d pages", maxToolPages)
+	return nil, listError(fmt.Sprintf("list has more than %d pages", maxToolPages))
 }
 
 // Close ends the upstream session (and a stdio child process), if any. A
@@ -235,7 +236,7 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 	cctx, status := withCallStatus(ctx)
 	res, err := sess.CallTool(cctx, params)
 	if err != nil {
-		err = status.wrap(ctx, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, err))
+		err = status.wrap(ctx, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, status.describe(err)))
 		if ctx.Err() == nil && status.lost(err) {
 			err = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)
 		}
@@ -270,6 +271,7 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callSt
 	if ctx.Err() != nil {
 		return nil, status, fmt.Errorf("upstream %s: ping: %w", u.cfg.Name, ctx.Err())
 	}
+	perr = pstatus.describe(perr)
 	switch {
 	case deadline != nil:
 		perr = fmt.Errorf("%w: %w", deadline, perr)

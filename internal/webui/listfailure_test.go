@@ -38,36 +38,44 @@ func listRefuser(t *testing.T, refuse func(w http.ResponseWriter, id string)) st
 }
 
 func TestFailedToolListRepeatsNoServerText(t *testing.T) {
-	for name, tc := range map[string]struct {
-		refuse func(w http.ResponseWriter, id string)
-		log    string
-	}{
-		"RPC error": {func(w http.ResponseWriter, id string) {
-			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":`+id+`,"error":{"code":-32050,"message":"plain `+marker+`"}}`)
-		}, "RPC error -32050"},
-		"HTTP error": {func(w http.ResponseWriter, _ string) { http.Error(w, marker, http.StatusBadGateway) }, "Bad Gateway"},
+	refuse := func(contentType string, status int, body func(id string) string) store.UserUpstream {
+		return store.UserUpstream{URL: listRefuser(t, func(w http.ResponseWriter, id string) {
+			w.Header().Set("Content-Type", contentType)
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body(id))
+		})}
+	}
+	text := func(string) string { return marker }
+	const appJSON = "application/json"
+	for want, own := range map[string]store.UserUpstream{
+		"list tools: it answered with RPC error -32050": refuse(appJSON, http.StatusOK, func(id string) string {
+			return `{"jsonrpc":"2.0","id":` + id + `,"error":{"code":-32050,"message":"plain ` + marker + `"}}`
+		}),
+		"list tools: it answered 502 Bad Gateway":     refuse("text/plain", http.StatusBadGateway, text),
+		"list tools: its answer is not valid":         refuse("text/"+marker, http.StatusOK, text),
+		"connect: its program could not be started":   {Command: []string{"/opt/" + marker + "/missing", marker}},
+		"connect: its program could not be started: ": {Command: []string{marker}},
 	} {
+		want = strings.TrimSuffix(want, ": ")
 		st, ts, logs := newSummaryUI(t, "")
-		seedUser(t, st, testAlice, linkPw)
-		cookie := login(t, ts, testAlice, linkPw)
-		user, err := st.UserByName(t.Context(), testAlice)
-		if err != nil {
+		user := seedUser(t, st, testAlice, linkPw)
+		if _, err := st.DB().ExecContext(t.Context(), `UPDATE users SET admin = 1`); err != nil { // may have commands
 			t.Fatal(err)
 		}
-		own := &store.UserUpstream{ID: "uu_1", UserID: user.ID, Name: "own", URL: listRefuser(t, tc.refuse),
-			CreatedAt: time.Now()}
-		if err := st.CreateUserUpstream(t.Context(), own); err != nil {
+		cookie := login(t, ts, testAlice, linkPw)
+		own.ID, own.UserID, own.Name, own.CreatedAt = "uu_1", user.ID, "own", time.Now()
+		if err := st.CreateUserUpstream(t.Context(), &own); err != nil {
 			t.Fatal(err)
 		}
 		logs.Reset()
 		code, body := bodyOf(t, ts, cookie, "/portal/upstream/tools?name=own")
 		if code != http.StatusBadGateway || !strings.Contains(body, "Could not reach own.") {
-			t.Errorf("%s: status %d", name, code)
+			t.Errorf("%s: status %d", want, code)
 		}
-		wantNoMarker(t, name+": the answer", body)
-		wantNoMarker(t, name+": the log", logs.String())
-		if !strings.Contains(logs.String(), tc.log) || !strings.Contains(logs.String(), `"upstream":"own"`) {
-			t.Errorf("%s: the log lacks the server or %q", name, tc.log)
+		wantNoMarker(t, want+": the answer", body)
+		wantNoMarker(t, want+": the log", logs.String())
+		if !strings.Contains(logs.String(), `"error":"upstream own: `+want+`"`) {
+			t.Errorf("the log does not say %q: %s", want, logs)
 		}
 	}
 }

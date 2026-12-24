@@ -51,6 +51,9 @@ jobs:
           go mod tidy
           git diff --exit-code -- go.mod go.sum
 
+      - name: Every download has a fixed version
+        run: .github/scripts/assert-pinned.sh
+
       # The stylesheet is generated and committed so `go build` needs no Node
       # toolchain; this proves the committed file matches the templates. The
       # CLI binary is checksum-verified against the release's own sums file.
@@ -110,6 +113,9 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
+          # The action does not verify the released binary; the Go checksum
+          # database covers a build from source.
+          install-mode: goinstall
 
       # Verifies the `formatters` block of .golangci.yml and fails on any
       # difference. Reuses the binary the action just installed.
@@ -238,6 +244,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: tamcore/garmin-mcp
+          ref: 9453b1295728ed22df7c293ff0f72e271914c68b # v0.0.25
           path: garmin-mcp
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:

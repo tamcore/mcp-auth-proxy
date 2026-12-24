@@ -4,7 +4,7 @@ Rules for contributors are in [AGENTS.md](../AGENTS.md).
 
 ## Quality gates
 
-CI runs these plus `-race`, a per-package coverage floor, fuzz smoke runs, govulncheck, a reproducible-build check, a GoReleaser snapshot, and a container smoke test (see `.github/workflows/ci.yaml`):
+CI runs these plus `-race`, a per-package coverage floor, fuzz smoke runs, govulncheck, a reproducible-build check, a GoReleaser snapshot, a container smoke test, and a check that the workflows download only fixed versions (see `.github/workflows/ci.yaml`):
 
 ```sh
 gofmt -l .                                   # empty

@@ -3,6 +3,7 @@ package upstream
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -28,11 +29,21 @@ func TestScrubErrorDropsSecrets(t *testing.T) {
 		}
 	}
 	schemeless := fmt.Errorf("upstream up: %w",
-		&url.Error{Op: "Post", URL: "up.example/mcp?apikey=s3cr3t", Err: errors.New("unsupported protocol scheme")})
+		&url.Error{Op: http.MethodPost, URL: "up.example/mcp?apikey=s3cr3t", Err: errors.New("unsupported protocol scheme")})
 	if got := ScrubError(schemeless); strings.Contains(got, "s3cr3t") || !strings.Contains(got, "Post") {
 		t.Fatalf("schemeless URL not scrubbed: %q", got)
 	}
-	if got := ScrubError(errors.New(strings.Repeat("é", 600))); !utf8.ValidString(got) {
+	nested := fmt.Errorf("call: %w", &url.Error{Op: http.MethodPost, URL: "https://up.example/mcp",
+		Err: &url.Error{Op: http.MethodPost, URL: "up.example/mcp/token?apikey=s3cr3t",
+			Err: errors.New("unsupported protocol scheme")}})
+	if got := ScrubError(nested); strings.Contains(got, "s3cr3t") {
+		t.Fatalf("nested schemeless URL not scrubbed: %q", got)
+	}
+	joined := errors.Join(errors.New("a"), &url.Error{Op: "Get", URL: "auth.example/?k=s3cr3t", Err: errors.New("x")})
+	if got := ScrubError(joined); strings.Contains(got, "s3cr3t") {
+		t.Fatalf("joined URL not scrubbed: %q", got)
+	}
+	if got := ScrubError(errors.New("x" + strings.Repeat("é", 600))); !utf8.ValidString(got) {
 		t.Fatal("truncation split a rune")
 	}
 	if got := ScrubError(errors.New(strings.Repeat("x", 2000))); len(got) > maxLoggedError+len("…") {

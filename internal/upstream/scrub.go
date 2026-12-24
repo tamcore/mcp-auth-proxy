@@ -1,9 +1,9 @@
 package upstream
 
 import (
-	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -24,15 +24,36 @@ func ScrubError(err error) string {
 		return ""
 	}
 	s := err.Error()
-	var uerr *url.Error
-	if errors.As(err, &uerr) && uerr.URL != "" {
-		s = strings.ReplaceAll(s, uerr.URL, scrubURL(uerr.URL))
+	urls := errorURLs(err, nil)
+	slices.SortFunc(urls, func(a, b string) int { return len(b) - len(a) })
+	for _, u := range urls {
+		s = strings.ReplaceAll(s, u, scrubURL(u))
 	}
 	s = urlPattern.ReplaceAllStringFunc(s, scrubURL)
 	s = sessionIDPattern.ReplaceAllString(s, "${1}[redacted]")
 	s = sessionIDsQuoted.ReplaceAllString(s, "${1}[redacted]")
 	s = bearerPattern.ReplaceAllString(s, "${1}[redacted]")
 	return truncate(s, maxLoggedError)
+}
+
+// errorURLs collects the URL of every *url.Error in err's tree; schemeless
+// ones escape the URL pattern.
+func errorURLs(err error, acc []string) []string {
+	if err == nil {
+		return acc
+	}
+	if uerr, ok := err.(*url.Error); ok && uerr.URL != "" {
+		acc = append(acc, uerr.URL)
+	}
+	switch e := err.(type) { //nolint:errorlint // walking the tree by hand
+	case interface{ Unwrap() []error }:
+		for _, inner := range e.Unwrap() {
+			acc = errorURLs(inner, acc)
+		}
+	case interface{ Unwrap() error }:
+		acc = errorURLs(e.Unwrap(), acc)
+	}
+	return acc
 }
 
 // scrubURL keeps scheme and host; path, query, and userinfo can carry

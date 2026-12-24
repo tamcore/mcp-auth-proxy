@@ -27,9 +27,13 @@ const decide = async (action, url) => {
   const verb = action === "approve" ? "Approve" : "Deny";
   let res;
   try {
-    res = await fetch(url, { method: "POST" });
+    // A followed redirect could repeat the decision, or end on an unrelated page.
+    res = await fetch(url, { method: "POST", redirect: "manual" });
   } catch {
     return showResult(url, `${verb}: no answer`, "The proxy could not be reached, so the result is unknown. Tap to check in the portal.");
+  }
+  if (res.type === "opaqueredirect") {
+    return showResult(url, `${verb}: no clear answer`, "The proxy sent this device elsewhere, so the result is unknown. Tap to check in the portal.");
   }
   if (res.ok) {
     return action === "approve"

@@ -3,7 +3,13 @@
 package e2e
 
 import (
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mxschmitt/playwright-go"
@@ -19,8 +25,9 @@ const clickNotification = `async ({ source, action, status }) => {
     clients: { openWindow: async (url) => seen.opened.push(url) },
   };
   const fetch = async (url, o) => {
-    seen.posts += o.method === "POST" && url === "/" + action + "/c1?sig=x" ? 1 : 100;
+    seen.posts += o.method === "POST" && o.redirect === "manual" && url === "/" + action + "/c1?sig=x" ? 1 : 100;
     if (!status) throw new TypeError("Failed to fetch");
+    if (status === 302) return { ok: false, status: 0, type: "opaqueredirect" };
     return { ok: status < 300, status };
   };
   new Function("self", "fetch", source)(scope, fetch);
@@ -58,6 +65,8 @@ func TestUINotificationButtonsReportTheResult(t *testing.T) {
 		{approve, 500, "Approve failed"},
 		{deny, 403, "Deny failed"},
 		{approve, 0, "Approve: no answer"},
+		{approve, 302, "Approve: no clear answer"},
+		{deny, 302, "Deny: no clear answer"},
 	} {
 		got, err := page.Evaluate(clickNotification,
 			map[string]any{"source": string(source), "action": tc.action, "status": tc.status})
@@ -69,6 +78,9 @@ func TestUINotificationButtonsReportTheResult(t *testing.T) {
 		}
 	}
 }
+
+// subscribedAndRemoved are the steps of a new subscription that failed.
+const subscribedAndRemoved = `["subscribe","unsubscribe new"]`
 
 // fakePush replaces the browser's push API. window.pushLog records each step.
 const fakePush = `(() => {
@@ -106,7 +118,7 @@ func TestUIFailedDeviceRegistrationKeepsAWorkingDevice(t *testing.T) {
 	for existing, tc := range map[string]struct{ steps, endpoint, status string }{
 		"current":  {`[]`, "https://push.example/old", "it stays enabled"},
 		"outdated": {`["unsubscribe old","subscribe","unsubscribe new"]`, "https://push.example/new", off},
-		"none":     {`["subscribe","unsubscribe new"]`, "https://push.example/new", off},
+		"none":     {subscribedAndRemoved, "https://push.example/new", off},
 	} {
 		page := newPage(t, e, playwright.BrowserNewContextOptions{})
 		for _, c := range cookies {
@@ -165,7 +177,7 @@ func TestUIRepeatedDeviceActivationRunsOnce(t *testing.T) {
 		must(t, fulfill(first, 400, `{"error":"test push failed"}`))
 		must(t, expect.Locator(page.Locator("[data-push-status]")).ToContainText("gets no notifications"))
 		must(t, expect.Locator(button).ToHaveAttribute("aria-busy", "false"))
-		if got := log(); len(waiting) != 0 || got != `["subscribe","unsubscribe new"]` {
+		if got := log(); len(waiting) != 0 || got != subscribedAndRemoved {
 			t.Fatalf("%dpx: %d more registrations were sent, steps %v", width, len(waiting), got)
 		}
 
@@ -279,4 +291,112 @@ func browserSubscription(page playwright.Page) (any, error) {
   const name = localStorage.getItem("test-subscription");
   return name ? "https://push.example/" + name : "";
 }`)
+}
+
+// clickWithRealFetch runs the worker's decision against real servers and
+// returns the title of the result.
+const clickWithRealFetch = `async ({ source, action, url }) => {
+  let click, title;
+  const scope = {
+    addEventListener: (type, fn) => type === "notificationclick" && (click = fn),
+    registration: { showNotification: async (t) => (title = t) },
+  };
+  new Function("self", source)(scope);
+  let done;
+  const notification = { data: { [action]: url }, close: () => {} };
+  click({ action, notification, waitUntil: (p) => (done = p) });
+  await done;
+  return title;
+}`
+
+func TestUINotificationDecisionNeverFollowsARedirect(t *testing.T) {
+	e, _ := startMultiUserEnv(t)
+	resp, err := e.client.Get(e.base + "/sw.js")
+	must(t, err)
+	source, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	must(t, err)
+	var first, second atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		second.Add(1)
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}))
+	t.Cleanup(target.Close)
+	redirecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		first.Add(1)
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		code, err := strconv.Atoi(r.URL.Query().Get("code"))
+		if err == nil && code != http.StatusOK {
+			http.Redirect(w, r, target.URL, code)
+		}
+	}))
+	t.Cleanup(redirecting.Close)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{BypassCSP: playwright.Bool(true)})
+	gotoPath(t, page, "/login")
+	for action, done := range map[string]string{"approve": "Approved", "deny": "Denied"} {
+		verb := strings.ToUpper(action[:1]) + action[1:]
+		for _, code := range []int{200, 302, 303, 307, 308} {
+			first.Store(0)
+			second.Store(0)
+			got, err := page.Evaluate(clickWithRealFetch, map[string]any{"source": string(source),
+				"action": action, "url": fmt.Sprintf("%s/?code=%d", redirecting.URL, code)})
+			must(t, err)
+			want := verb + ": no clear answer"
+			if code == http.StatusOK {
+				want = done
+			}
+			if got != want || first.Load() != 1 || second.Load() != 0 {
+				t.Errorf("%s, %d: %v after %d and %d requests, want %s after 1 and 0",
+					action, code, got, first.Load(), second.Load(), want)
+			}
+		}
+	}
+}
+
+// TestUIDeviceRegistrationNeedsAClearAnswer has a signed-out browser and
+// answers with status 200 that do not confirm a registration.
+func TestUIDeviceRegistrationNeedsAClearAnswer(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	setup := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, setup, logs, "alice")
+	cookies, err := setup.Context().Cookies()
+	must(t, err)
+	const unclear = "unexpected answer"
+	for existing, device := range map[string]struct{ steps, state string }{
+		"current": {`[]`, "it stays enabled"},
+		"none":    {subscribedAndRemoved, "gets no notifications"},
+	} {
+		for name, tc := range map[string]struct {
+			body *string // nil: signed out, answered by the real server
+			want string
+		}{
+			"signed out": {nil, "you are signed out"},
+			"empty":      {playwright.String(`{}`), unclear},
+			"null":       {playwright.String(`null`), unclear},
+			"a page":     {playwright.String(`<!doctype html><title>Log in</title>`), unclear},
+			"wrong ID":   {playwright.String(`{"id":7}`), unclear},
+		} {
+			page := newPage(t, e, playwright.BrowserNewContextOptions{})
+			for _, c := range cookies {
+				must(t, page.Context().AddCookies([]playwright.OptionalCookie{c.ToOptionalCookie()}))
+			}
+			must(t, page.AddInitScript(playwright.Script{Content: playwright.String(
+				`const EXISTING = "` + existing + `";` + fakePush)}))
+			gotoPath(t, page, "/settings")
+			if tc.body == nil {
+				must(t, page.Context().ClearCookies())
+			} else {
+				must(t, page.Route("**/portal/push/subscribe", func(r playwright.Route) { _ = fulfill(r, 200, *tc.body) }))
+			}
+			must(t, page.Locator("[data-push-enable]").Click())
+			status := page.Locator("[data-push-status]")
+			must(t, expect.Locator(status).ToContainText(tc.want))
+			must(t, expect.Locator(status).ToContainText(device.state))
+			steps, err := page.Evaluate("() => JSON.stringify(window.pushLog)")
+			must(t, err)
+			if steps != device.steps {
+				t.Errorf("%s subscription, %s: steps %v, want %s", existing, name, steps, device.steps)
+			}
+		}
+	}
 }

@@ -138,6 +138,22 @@
     return os ? `${browser} on ${os}` : browser;
   };
 
+  // Stores the device on the server. Only an answer with its ID is a success: a
+  // signed-out browser is redirected to the login page.
+  const registerDevice = async (sub) => {
+    const { endpoint, keys } = sub.toJSON();
+    const res = await fetch("/portal/push/subscribe", {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint, keys, label: deviceName() }),
+    });
+    if (res.type === "opaqueredirect") throw new Error("you are signed out. Reload this page, log in and try again");
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || `request failed (${res.status})`);
+    if (!/^ps_/.test(data?.id)) throw new Error("the server gave an unexpected answer");
+  };
+
   // A subscription for the current server key is kept and registered again; one
   // for an older key cannot receive anything and is replaced.
   const enablePush = async (key) => {
@@ -160,9 +176,8 @@
     const usable = old?.options.applicationServerKey && b64.enc(old.options.applicationServerKey) === key;
     if (old && !usable) await old.unsubscribe();
     const sub = usable ? old : await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64.dec(key) });
-    const { endpoint, keys } = sub.toJSON();
     try {
-      await postJSON("/portal/push/subscribe", JSON.stringify({ endpoint, keys, label: deviceName() }));
+      await registerDevice(sub);
     } catch (err) {
       if (usable) throw new Error(`${err.message}. If this device was already in the list, it stays enabled.`);
       await sub.unsubscribe();

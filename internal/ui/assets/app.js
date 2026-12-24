@@ -205,11 +205,41 @@
     location.assign(redirect);
   };
 
-  const flash = (el, text) => {
-    const old = el.textContent;
-    el.textContent = text;
-    setTimeout(() => (el.textContent = old), 1500);
+  // Each card with copy buttons gets one status line, present from the start so
+  // that screen readers announce its changes.
+  const copyStatus = () => {
+    for (const b of document.querySelectorAll("[data-copy]")) {
+      const card = b.closest("section");
+      if (!card || card.querySelector("[data-copy-status]")) continue;
+      const p = document.createElement("p");
+      p.className = "muted mt-3";
+      p.setAttribute("role", "status");
+      p.dataset.copyStatus = "";
+      card.append(p);
+    }
   };
+
+  // Without clipboard access, select the text so that it can be copied by hand.
+  const copyText = async (button) => {
+    const what = button.getAttribute("aria-label")?.replace(/^Copy /, "") || "Text";
+    let msg = `${what} copied.`;
+    try {
+      await navigator.clipboard.writeText(button.dataset.copy);
+    } catch {
+      const code = button.parentElement.querySelector("code");
+      if (code) getSelection().selectAllChildren(code);
+      msg = `This browser did not allow copying. ${what} is selected: copy it with Ctrl+C, Cmd+C or the touch menu.`;
+    }
+    const status = button.closest("section")?.querySelector("[data-copy-status]");
+    if (status) status.textContent = msg;
+  };
+
+  const passkeyError = (err) =>
+    showError(
+      err.name === "NotAllowedError"
+        ? "The passkey request was cancelled or timed out. Try again, or use your password."
+        : err.message,
+    );
 
   // Reload when pending requests appear or resolve, unless the user is busy.
   const watchPending = () => {
@@ -257,6 +287,7 @@
   apply();
   system.addEventListener("change", apply);
   document.addEventListener("DOMContentLoaded", checkPasskeys);
+  document.addEventListener("DOMContentLoaded", copyStatus);
   document.addEventListener("DOMContentLoaded", watchPending);
   document.addEventListener("DOMContentLoaded", apply);
   document.addEventListener("DOMContentLoaded", iosHint);
@@ -280,12 +311,12 @@
     }
     const add = e.target.closest("[data-passkey-add]");
     if (add) {
-      addPasskey().catch((err) => showError(err.message));
+      addPasskey().catch(passkeyError);
       return;
     }
     const login = e.target.closest("[data-passkey-login]");
     if (login) {
-      loginWithPasskey(login.dataset.passkeyLogin).catch((err) => showError(err.message));
+      loginWithPasskey(login.dataset.passkeyLogin).catch(passkeyError);
       return;
     }
     const push = e.target.closest("[data-push-enable]");
@@ -307,9 +338,7 @@
     }
     const copy = e.target.closest("[data-copy]");
     if (copy) {
-      navigator.clipboard
-        .writeText(copy.dataset.copy)
-        .then(() => flash(copy, "Copied"), () => flash(copy, "Copy failed"));
+      copyText(copy);
     }
   });
 })();

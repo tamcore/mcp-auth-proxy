@@ -2,7 +2,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <dt class="w-24 font-medium">{{index . 0}}</dt>
       <dd class="flex min-w-0 flex-1 items-center gap-2"><code class="mono min-w-0 flex-1"{{if eq (index . 0) "Token"}} data-testid="token"{{end}}>{{index . 1}}</code>
-        <button type="button" class="btn-ghost" data-copy="{{index . 1}}">Copy</button></dd>
+        <button type="button" class="btn-ghost" data-copy="{{index . 1}}" aria-label="Copy {{index . 0}}">Copy</button></dd>
     </div>
 {{end}}
 {{define "content"}}{{with .Data}}

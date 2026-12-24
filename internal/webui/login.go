@@ -18,7 +18,7 @@ func (ui *WebUI) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	ui.pages.Render(w, http.StatusOK, "login", page("Log in", nil, view.LoginData{
-		Next: safeNext(q.Get("next")), Expired: q.Has("expired"),
+		Next: safeNext(q.Get("next")), Expired: q.Has("expired"), Passkeys: ui.webauthn != nil,
 	}))
 }
 
@@ -100,7 +100,7 @@ func (ui *WebUI) hashPassword(ctx context.Context, pw string) (hash string, busy
 func (ui *WebUI) loginFailed(w http.ResponseWriter, r *http.Request, status int, msg string) {
 	ui.pages.Render(w, status, "login", page("Log in", nil, view.LoginData{
 		Next:  safeNext(r.PostForm.Get("next")),
-		Error: msg,
+		Error: msg, Passkeys: ui.webauthn != nil,
 	}))
 }
 

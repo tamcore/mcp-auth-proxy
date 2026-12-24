@@ -17,9 +17,13 @@
       {{with .Error}}<p class="alert-error" role="alert">{{.}}</p>{{end}}
       <button type="submit" class="btn w-full">Log in</button>
     </form>
+    {{if .Passkeys}}
     <div class="my-4 flex items-center gap-3 text-xs text-slate-400"><span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span>or<span class="h-px flex-1 bg-slate-200 dark:bg-slate-700"></span></div>
     <button type="button" class="btn-ghost w-full" data-passkey-login="{{.Next}}">Sign in with a passkey</button>
     <p class="alert-error mt-3" role="alert" data-passkey-error hidden></p>
+    {{else}}
+    <p class="muted mt-3" data-testid="passkeys-off">Passkeys are not available here: they need a <code class="font-mono">base_url</code> with a host name. Log in with your password.</p>
+    {{end}}
   </div>
 </div>
 {{end}}{{end}}

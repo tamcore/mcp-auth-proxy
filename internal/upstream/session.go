@@ -221,11 +221,11 @@ func (u *Upstream) Status(ctx context.Context) (connected bool, tools int, err e
 func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	params := &mcp.CallToolParams{Name: name}
 	if len(args) > 0 {
-		var m map[string]any
+		var m map[string]json.RawMessage
 		if err := json.Unmarshal(args, &m); err != nil {
 			return nil, fmt.Errorf("upstream %s: decode arguments: %w", u.cfg.Name, err)
 		}
-		params.Arguments = m
+		params.Arguments = args // raw: decoding would round numbers to float64
 	}
 	sess, lstatus, err := u.liveSession(ctx)
 	if err != nil {

@@ -192,7 +192,7 @@ func exchangeToken(ctx context.Context, hc *http.Client, tokenURL string,
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("upstream: token endpoint returned %s", resp.Status)
+		return nil, fmt.Errorf("upstream: token endpoint: %w", scrub.StatusError(resp.StatusCode))
 	}
 	var tr tokenResponse
 	if err := json.Unmarshal(body, &tr); err != nil {

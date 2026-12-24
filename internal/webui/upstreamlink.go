@@ -2,7 +2,6 @@ package webui
 
 import (
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -128,10 +127,13 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// linkError returns the error code of an authorization server if it looks like
-// one of the OAuth codes, for example access_denied. It drops any other text.
+// linkError returns an error code of OAuth 2.0 or OpenID Connect that the
+// authorization server sent. Any other text is not repeated.
 func linkError(code string) string {
-	if regexp.MustCompile(`^[a-z_]{1,40}$`).MatchString(code) {
+	switch code {
+	case "access_denied", "invalid_request", "unauthorized_client", "unsupported_response_type", "invalid_scope",
+		"server_error", "temporarily_unavailable", "login_required", "consent_required", "interaction_required",
+		"account_selection_required":
 		return code
 	}
 	return "unknown error"

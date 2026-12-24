@@ -251,8 +251,14 @@ func checkHealth(ctx context.Context, client *http.Client, base string) error {
 	var health struct {
 		Healthy bool `json:"healthy"`
 	}
+	if resp.StatusCode == http.StatusNotFound {
+		return notNtfy
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s failed its health check: %w", scrub.URL(base), scrub.StatusError(resp.StatusCode))
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &health) != nil || !health.Healthy {
+	if json.Unmarshal(body, &health) != nil || !health.Healthy {
 		return notNtfy
 	}
 	return nil

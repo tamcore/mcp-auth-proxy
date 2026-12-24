@@ -1,9 +1,11 @@
 package upstream
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -70,6 +72,43 @@ func TestRefreshIsSkippedWhenAnotherRequestAlreadyRotated(t *testing.T) {
 	}
 	if refreshes.Load() != 0 {
 		t.Fatal("refresh hit the token endpoint although the stored token was already newer")
+	}
+}
+
+func TestFailedRefreshLogsNoProviderText(t *testing.T) {
+	const marker = "SENTINEL"
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "proxy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = io.WriteString(conn, "HTTP/1.1 503 "+marker+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+	}))
+	t.Cleanup(tokenSrv.Close)
+	expired := time.Now().Add(-time.Hour)
+	if err := st.SaveUpstreamToken(t.Context(), &store.UpstreamToken{Upstream: "odd", AccessToken: "old",
+		RefreshToken: "refresh", ExpiresAt: &expired}); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	cfg := config.UpstreamConfig{Name: "odd", URL: "http://mcp.invalid", OAuth: &config.UpstreamOAuthConfig{
+		AuthorizeURL: unusedAuthorize, TokenURL: tokenSrv.URL, ClientID: testClientID}}
+	rt := &authRoundTripper{up: &Upstream{cfg: cfg, store: st, httpc: tokenSrv.Client(),
+		logger: slog.New(slog.NewJSONHandler(&logs, nil))}}
+	if token, err := rt.currentToken(t.Context()); err != nil || token != "old" {
+		t.Fatalf("the old token must still be tried: %v", err)
+	}
+	log := logs.String()
+	if strings.Contains(log, marker) || !strings.Contains(log, "it answered 503 Service Unavailable") ||
+		!strings.Contains(log, `"upstream":"odd"`) {
+		t.Errorf("the log lacks the status or has provider text: %d bytes", len(log))
 	}
 }
 

@@ -2,12 +2,14 @@ package webui
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -98,27 +100,42 @@ func bodyOf(t *testing.T, ts *httptest.Server, cookie *http.Cookie, path string)
 	return resp.StatusCode, body.String()
 }
 
-// TestFailedPushTargetNamesTheCause has a server that is healthy but refuses
-// the message with its own text, and other failures.
-func TestFailedPushTargetNamesTheCause(t *testing.T) {
-	refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// ntfyAnswering answers the health check and, if that works, refuses the
+// message. All its texts have a marker.
+func ntfyAnswering(t *testing.T, health int, body string) (address string, published *atomic.Int32) {
+	t.Helper()
+	published = new(atomic.Int32)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/v1/health") {
-			_, _ = w.Write([]byte(`{"healthy":true}`))
+			w.WriteHeader(health)
+			_, _ = w.Write([]byte(body))
 			return
 		}
+		published.Add(1)
 		http.Error(w, marker, http.StatusForbidden)
 	}))
-	t.Cleanup(refusing.Close)
+	t.Cleanup(ts.Close)
+	return ts.URL, published
+}
+
+func TestFailedPushTargetNamesTheCause(t *testing.T) {
+	const healthy = `{"healthy":true}`
+	refusing, published := ntfyAnswering(t, http.StatusOK, healthy)
+	closed, notPublished := ntfyAnswering(t, http.StatusForbidden, marker)
+	down, _ := ntfyAnswering(t, http.StatusServiceUnavailable, healthy)
+	malformed, _ := ntfyAnswering(t, http.StatusOK, marker)
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
-	st, ts, logs := newSummaryUI(t, refusing.URL)
+	st, ts, logs := newSummaryUI(t, refusing)
 	seedUser(t, st, testAlice, linkPw)
 	cookie := login(t, ts, testAlice, linkPw)
 	for name, tc := range map[string]struct{ server, want string }{
-		"refused message":   {refusing.URL, "test push failed: it answered 403 Forbidden."},
-		"no server":         {gone.URL, "could not reach " + gone.URL + ": it refused the connection."},
-		"not a ntfy server": {ts.URL, ts.URL + " is not an ntfy server"},
-		"credentials":       {markedURL(refusing.URL), "enter the ntfy server&#39;s base URL"},
+		"refused message": {refusing, "test push failed: it answered 403 Forbidden."},
+		"refused check":   {closed, closed + " failed its health check: it answered 403 Forbidden."},
+		"server down":     {down, down + " failed its health check: it answered 503 Service Unavailable."},
+		"malformed check": {malformed, malformed + " is not an ntfy server"},
+		"no server":       {gone.URL, "could not reach " + gone.URL + ": it refused the connection."},
+		"credentials":     {markedURL(refusing), "enter the ntfy server&#39;s base URL"},
 	} {
 		logs.Reset()
 		form := url.Values{urlField: {tc.server}, topicField: {"t"}, tokenModeField: {tokenReplace}, "token": {marker}}
@@ -131,6 +148,9 @@ func TestFailedPushTargetNamesTheCause(t *testing.T) {
 		if !strings.Contains(logs.String(), "push target rejected") {
 			t.Errorf("%s: nothing in the log", name)
 		}
+	}
+	if published.Load() != 1 || notPublished.Load() != 0 {
+		t.Errorf("%d messages to the healthy server, %d after a failed check", published.Load(), notPublished.Load())
 	}
 }
 
@@ -148,10 +168,70 @@ func TestBlockedAddressIsNotNamed(t *testing.T) {
 	}
 }
 
+// oddTokenServer refuses every request with a reason phrase and a body of its
+// own.
+func oddTokenServer(t *testing.T) string {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = fmt.Fprintf(conn, "HTTP/1.1 400 %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+			marker, len(marker), marker)
+	}))
+	t.Cleanup(ts.Close)
+	return ts.URL
+}
+
+func TestFailedLinkRepeatsNoProviderText(t *testing.T) {
+	tokenURL := oddTokenServer(t)
+	st, ts, _, ui := newTestWebUI(t, func(c *config.Config) {
+		c.Upstreams = append(c.Upstreams, config.UpstreamConfig{Name: garmin, URL: "https://g.example/mcp",
+			OAuth: &config.UpstreamOAuthConfig{AuthorizeURL: "https://idp.example/authorize", TokenURL: tokenURL,
+				ClientID: "cid"}})
+	})
+	logs := &bytes.Buffer{}
+	ui.logger = slog.New(slog.NewJSONHandler(logs, nil))
+	seedUser(t, st, testAlice, linkPw)
+	cookie := login(t, ts, testAlice, linkPw)
+	for name, tc := range map[string]struct {
+		answer url.Values
+		page   string
+		log    []string
+	}{
+		"refused code": {url.Values{"code": {"c"}}, "Linking garmin failed. Try again later.",
+			[]string{`"upstream":"garmin"`, "it answered 400 Bad Request"}},
+		"known error": {url.Values{errorField: {"access_denied"}}, "for garmin failed: access_denied", nil},
+		"unknown error": {url.Values{errorField: {strings.ToLower(marker)}},
+			"for garmin failed: unknown error", nil},
+	} {
+		logs.Reset()
+		authorize, err := url.Parse(postLink(t, ts, cookie, garmin))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tc.answer.Set("state", authorize.Query().Get("state"))
+		_, body := bodyOf(t, ts, cookie, "/portal/upstream/callback?"+tc.answer.Encode())
+		if !strings.Contains(body, tc.page) {
+			t.Errorf("%s: the page does not say %q", name, tc.page)
+		}
+		for _, want := range tc.log {
+			if !strings.Contains(logs.String(), want) {
+				t.Errorf("%s: the log does not have %q", name, want)
+			}
+		}
+		wantNoMarker(t, name+": the page", strings.ToUpper(body))
+		wantNoMarker(t, name+": the log", strings.ToUpper(logs.String()))
+	}
+}
+
 func TestLinkErrorKeepsOnlyACode(t *testing.T) {
 	const unknown = "unknown error"
-	for in, want := range map[string]string{"access_denied": "access_denied", marker + " text": unknown,
-		"": unknown, strings.Repeat("a", 41): unknown} {
+	for in, want := range map[string]string{"invalid_scope": "invalid_scope", "server_error": "server_error",
+		marker + " text": unknown, "synthetic_marker": unknown, "": unknown} {
 		if got := linkError(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}

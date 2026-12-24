@@ -48,6 +48,9 @@ func TestKeyCreateListRevoke(t *testing.T) {
 	if !strings.HasPrefix(m["token"], "mak_") {
 		t.Fatalf("token prefix: %q", m["token"])
 	}
+	if strings.Contains(m["token"], strings.TrimPrefix(m["id"], "k_")) {
+		t.Fatal("the public key ID repeats part of the token")
+	}
 	if !strings.Contains(m["mcp_url"], "/mcp/"+m["token"]) {
 		t.Fatalf("mcp url: %q", m["mcp_url"])
 	}

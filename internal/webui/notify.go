@@ -100,10 +100,15 @@ func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, d *view.Por
 		ui.logger.Error("list pending requests", "user", user.Username, "error", err)
 		return
 	}
+	ttls := make(map[string]string, len(d.Keys))
+	for _, k := range d.Keys {
+		ttls[k.ID] = k.SessionTTL
+	}
 	for _, p := range pending {
 		code, _ := ui.approvals.PendingCode(p.ID)
 		d.Pending = append(d.Pending, view.Pending{
-			ID: p.ID, Key: p.KeyLabel, Tool: p.ToolName, Expires: p.ExpiresAt, Code: code,
+			ID: p.ID, Key: p.KeyLabel, KeyID: p.KeyID, SessionTTL: ttls[p.KeyID],
+			Tool: p.ToolName, Expires: p.ExpiresAt, Code: code,
 			ApproveURL: ui.approvals.ApproveURL(p.ID), DenyURL: ui.approvals.DenyURL(p.ID),
 		})
 	}

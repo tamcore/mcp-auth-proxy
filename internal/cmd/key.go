@@ -78,8 +78,12 @@ func runKeyCreate(cmd *cobra.Command, label, ups string, ttl time.Duration, user
 		return err
 	}
 	token := identity.StaticPrefix + hex.EncodeToString(raw)
+	id := make([]byte, 8) // the ID is public, so it must not repeat token bytes
+	if _, err := rand.Read(id); err != nil {
+		return err
+	}
 	key := &store.Key{
-		ID:         "k_" + hex.EncodeToString(raw[:8]),
+		ID:         "k_" + hex.EncodeToString(id),
 		Kind:       store.KeyKindStatic,
 		Label:      label,
 		SecretHash: store.HashSecret(token),

@@ -68,9 +68,12 @@ type PortalData struct {
 // Pending is an open authorization request on one of the user's keys. Code
 // is empty after a restart (the code then lives only in the notification).
 type Pending struct {
-	ID         string
-	Key        string
-	Tool       string
+	ID    string
+	Key   string
+	KeyID string
+	Tool  string
+	// SessionTTL is how long an approval authorizes the key.
+	SessionTTL string
 	Expires    time.Time
 	Code       string
 	ApproveURL string

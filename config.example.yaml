@@ -54,7 +54,9 @@ admins: [alice]
 # Audit log: every proxied tool call is recorded per user (tool, arguments, and
 # optionally the response). Entries older than `retention` are never shown or
 # counted, and are removed on start and then every hour (every `retention` for
-# one below an hour, at most once a minute). Default retention is 30 days.
+# one below an hour, at most once a minute). Default retention is 30 days. It is
+# also the period of the authorization counts on the admin page and of unused
+# OAuth keys, also with `enabled: false`.
 audit:
   enabled: true
   log_responses: false

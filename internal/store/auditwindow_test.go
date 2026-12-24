@@ -75,7 +75,7 @@ func TestPurgeRemovesMoreThanOneBatch(t *testing.T) {
 	st := openTest(t)
 	now := nowUTC()
 	auditUsers(t, st, now)
-	const old = 2*auditPurgeBatch + 1
+	const old = 2*cleanupBatch + 1
 	if _, err := st.db.ExecContext(t.Context(), `
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
 INSERT INTO audit_log (id, user_id, key_id, key_label, tool_name, arguments, created_at)

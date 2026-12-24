@@ -3,12 +3,15 @@
 package scrub
 
 import (
+	"fmt"
 	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 )
 
 const maxLoggedError = 512
@@ -27,6 +30,9 @@ func Error(err error) string {
 		return ""
 	}
 	s := err.Error()
+	for _, e := range rpcErrors(err, nil) { // the message is text of the server
+		s = strings.ReplaceAll(s, e.Message, fmt.Sprintf("RPC error %d", e.Code))
+	}
 	urls := errorURLs(err, nil)
 	slices.SortFunc(urls, func(a, b string) int { return len(b) - len(a) })
 	for _, u := range urls {
@@ -39,6 +45,27 @@ func Error(err error) string {
 	return truncate(s, maxLoggedError)
 }
 
+func rpcErrors(err error, acc []*jsonrpc.Error) []*jsonrpc.Error {
+	if e, ok := err.(*jsonrpc.Error); ok && e.Message != "" { //nolint:errorlint // walking the tree by hand
+		return append(acc, e)
+	}
+	for _, inner := range unwrapped(err) {
+		acc = rpcErrors(inner, acc)
+	}
+	return acc
+}
+
+// unwrapped returns the errors that err wraps directly.
+func unwrapped(err error) []error {
+	switch e := err.(type) { //nolint:errorlint // walking the tree by hand
+	case interface{ Unwrap() []error }:
+		return e.Unwrap()
+	case interface{ Unwrap() error }:
+		return []error{e.Unwrap()}
+	}
+	return nil
+}
+
 // errorURLs collects the URL of every *url.Error in err's tree; schemeless
 // ones escape the URL pattern.
 func errorURLs(err error, acc []string) []string {
@@ -48,13 +75,8 @@ func errorURLs(err error, acc []string) []string {
 	if uerr, ok := err.(*url.Error); ok && uerr.URL != "" {
 		acc = append(acc, uerr.URL)
 	}
-	switch e := err.(type) { //nolint:errorlint // walking the tree by hand
-	case interface{ Unwrap() []error }:
-		for _, inner := range e.Unwrap() {
-			acc = errorURLs(inner, acc)
-		}
-	case interface{ Unwrap() error }:
-		acc = errorURLs(e.Unwrap(), acc)
+	for _, inner := range unwrapped(err) {
+		acc = errorURLs(inner, acc)
 	}
 	return acc
 }

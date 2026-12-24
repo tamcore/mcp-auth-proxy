@@ -196,3 +196,28 @@ func TestPayloadsAreRecordedAsConfigured(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditedResponseIsTheContentOnly(t *testing.T) {
+	const content, structured = "content-marker", "structured-marker"
+	res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: content}},
+		StructuredContent: map[string]any{"value": structured}}
+	for _, responses := range []bool{false, true} {
+		p, key := hookProxy(t, func(context.Context) {})
+		var logs bytes.Buffer
+		p.logger, p.logResponses = slog.New(slog.NewJSONHandler(&logs, nil)), responses
+		p.audit(t.Context(), key, "echo__"+echoToolName, nil, res, store.AuditSuccess)
+		entries, err := p.store.ListAuditForUser(t.Context(), *key.UserID, store.AuditQuery{})
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("%d entries, %v", len(entries), err)
+		}
+		var stored string
+		if entries[0].Response != nil {
+			stored = *entries[0].Response
+		}
+		for where, text := range map[string]string{"database": stored, "log": logs.String()} {
+			if strings.Contains(text, content) != responses || strings.Contains(text, structured) {
+				t.Errorf("log_responses %v: the %s has: %s", responses, where, text)
+			}
+		}
+	}
+}

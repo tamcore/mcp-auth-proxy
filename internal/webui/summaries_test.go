@@ -124,6 +124,8 @@ func TestFailedPushTargetNamesTheCause(t *testing.T) {
 	closed, notPublished := ntfyAnswering(t, http.StatusForbidden, marker)
 	down, _ := ntfyAnswering(t, http.StatusServiceUnavailable, healthy)
 	malformed, _ := ntfyAnswering(t, http.StatusOK, marker)
+	gone404 := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(gone404.Close)
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
 	st, ts, logs := newSummaryUI(t, refusing)
@@ -133,12 +135,13 @@ func TestFailedPushTargetNamesTheCause(t *testing.T) {
 		"refused message": {refusing, "test push failed: it answered 403 Forbidden."},
 		"refused check":   {closed, closed + " failed its health check: it answered 403 Forbidden."},
 		"server down":     {down, down + " failed its health check: it answered 503 Service Unavailable."},
+		"no health page":  {gone404.URL, "is not an ntfy server (no healthy /v1/health): it answered 404 Not Found"},
 		"malformed check": {malformed, malformed + " is not an ntfy server"},
 		"no server":       {gone.URL, "could not reach " + gone.URL + ": it refused the connection."},
 		"credentials":     {markedURL(refusing), "enter the ntfy server&#39;s base URL"},
 	} {
 		logs.Reset()
-		form := url.Values{urlField: {tc.server}, topicField: {"t"}, tokenModeField: {tokenReplace}, "token": {marker}}
+		form := url.Values{urlField: {tc.server}, topicField: {"t"}, tokenModeField: {tokenReplace}, tokenField: {marker}}
 		code, body := postForm(t, ts, cookie, "/portal/notify", form)
 		if code != http.StatusBadRequest || !strings.Contains(body, tc.want) {
 			t.Errorf("%s: status %d, or the page does not say %q", name, code, tc.want)

@@ -93,9 +93,9 @@ Failed requests to upstreams, ntfy and push services are logged with the server 
 |---------|-----------------------------------|
 | `audit.enabled: false` | nothing |
 | `audit.enabled: true` | tool, outcome and the **full arguments** of each call |
-| `audit.enabled: true`, `audit.log_responses: true` | also the **full result** |
+| `audit.enabled: true`, `audit.log_responses: true` | also the `content` of the result, in full (not `structuredContent`) |
 
-This is intended and not redacted: a secret that a client passes as an argument, or that a tool returns, is recorded. `audit.retention` removes old entries only from the database. How long the service log keeps its copy depends on your log collection. Calls of keys without an owner are not recorded.
+This is intended and not redacted: a secret that a client passes as an argument, or that a tool returns in `content`, is recorded. `audit.retention` removes old entries only from the database. How long the service log keeps its copy depends on your log collection. Calls of keys without an owner are not recorded.
 
 ## Upgrades and backups
 

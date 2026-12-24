@@ -252,7 +252,7 @@ func checkHealth(ctx context.Context, client *http.Client, base string) error {
 		Healthy bool `json:"healthy"`
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		return notNtfy
+		return fmt.Errorf("%w: %w", notNtfy, scrub.StatusError(resp.StatusCode))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s failed its health check: %w", scrub.URL(base), scrub.StatusError(resp.StatusCode))

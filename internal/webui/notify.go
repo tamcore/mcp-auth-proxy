@@ -111,7 +111,7 @@ func (ui *WebUI) handleNotifySave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not save push target", http.StatusInternalServerError)
 		return
 	}
-	ui.logger.Info("push target saved", "user", user.Username, "url", base)
+	ui.logger.Info("push target saved", "user", user.Username, "server", scrub.URL(base))
 	http.Redirect(w, r, "/settings?done=notify", http.StatusSeeOther)
 }
 

@@ -12,6 +12,8 @@ type LoginData struct {
 	Error string
 	// Expired explains that a submitted form was dropped with the session.
 	Expired bool
+	// Passkeys is false when the server's base_url cannot have any.
+	Passkeys bool
 }
 
 // InviteData feeds invite.tmpl.

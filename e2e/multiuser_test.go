@@ -42,10 +42,15 @@ func (b *lockedBuffer) String() string {
 // invite links.
 func startMultiUserEnv(t *testing.T) (*env, *lockedBuffer) {
 	t.Helper()
+	return startMultiUserEnvAt(t, "localhost") // passkeys need a host name, not an IP
+}
+
+func startMultiUserEnvAt(t *testing.T, host string) (*env, *lockedBuffer) {
+	t.Helper()
 	dir := t.TempDir()
 	port := freePort(t)
 	ntfy := newFakeNtfy(t)
-	base := fmt.Sprintf("http://localhost:%d", port) // passkeys need a host name, not an IP
+	base := fmt.Sprintf("http://%s:%d", host, port)
 	cfgPath := filepath.Join(dir, "config.yaml")
 	cfg := fmt.Sprintf(`base_url: %s
 listen_addr: 127.0.0.1:%d

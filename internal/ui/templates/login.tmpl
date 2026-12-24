@@ -3,6 +3,7 @@
   <div class="card">
     <h1 class="mb-1 text-xl font-semibold text-slate-900 dark:text-white">Welcome back</h1>
     <p class="muted mb-5">Log in to manage your MCP keys.</p>
+    {{if .Expired}}<p class="mb-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="status" data-testid="login-expired">Your session ended before the form was submitted, so nothing was saved. Log in, then submit it again.</p>{{end}}
     <form method="post" action="/login" class="space-y-4">
       <input type="hidden" name="next" value="{{.Next}}">
       <div>

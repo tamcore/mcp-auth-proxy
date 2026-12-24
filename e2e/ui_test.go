@@ -84,6 +84,8 @@ func attr(t *testing.T, page playwright.Page, selector, name string) string {
 	return v
 }
 
+const passkeyButton = "Sign in with a passkey"
+
 const browserZone = "Asia/Kathmandu" // +05:45: every local minute differs from UTC
 
 func assertBrowserTime(t *testing.T, loc playwright.Locator) {
@@ -329,7 +331,7 @@ func TestUISettingsPasswordAndPasskeys(t *testing.T) {
 	must(t, expect.Locator(page.GetByText("Password changed.")).ToBeVisible())
 
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Log out"}).Click())
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Sign in with a passkey"}).Click())
+	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: passkeyButton}).Click())
 	must(t, expect.Locator(page.GetByTestId("username")).ToHaveText("alice"))
 
 	gotoPath(t, page, "/settings")
@@ -349,7 +351,7 @@ func TestUIPasskeysUnavailable(t *testing.T) {
 	must(t, page.AddInitScript(playwright.Script{Content: playwright.String(
 		`Object.defineProperty(navigator, "credentials", {value: undefined}); delete window.PublicKeyCredential;`)}))
 	gotoPath(t, page, "/login")
-	button := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Sign in with a passkey"})
+	button := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: passkeyButton})
 	must(t, expect.Locator(button).ToBeDisabled())
 	must(t, expect.Locator(page.GetByText("This browser does not offer passkeys")).ToBeVisible())
 }

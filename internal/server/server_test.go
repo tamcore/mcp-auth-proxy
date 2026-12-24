@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -162,9 +161,7 @@ func TestConsentRequiresWebLogin(t *testing.T) {
 	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	form := url.Values{"response_type": {"code"}, "client_id": {"c"}, "redirect_uri": {"https://x/cb"},
-		"code_challenge": {"x"}, "code_challenge_method": {"S256"}}
-	resp, err := client.PostForm(ts.URL+"/oauth/consent", form)
+	resp, err := client.PostForm(ts.URL+"/oauth/consent", authorizeForm())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -305,11 +305,16 @@ func allowCrossOrigin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// requireLogin redirects browser requests without a web session to /login.
+// requireLogin redirects browser requests without a web session to /login. An
+// expired consent form restarts at the authorize step it came from.
 func (s *Server) requireLogin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.webui.Sessions().User(r, s.webuiStore()); !ok {
-			http.Redirect(w, r, "/login?next="+r.URL.Path+"?"+r.URL.RawQuery, http.StatusFound)
+			target := webui.LoginURL(r.URL.RequestURI(), false)
+			if r.Method == http.MethodPost {
+				target = webui.LoginURL(oauthserver.AuthorizeURI(r), true)
+			}
+			http.Redirect(w, r, target, http.StatusFound)
 			return
 		}
 		next(w, r)

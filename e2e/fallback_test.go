@@ -9,6 +9,9 @@ import (
 	"github.com/mxschmitt/playwright-go"
 )
 
+// copyNames are the values of a new key, in the order of their copy buttons.
+func copyNames() []string { return []string{"Token", "Endpoint", "Header", "Claude Code", "URL"} }
+
 // failOnPageError fails the test on an uncaught script error.
 func failOnPageError(t *testing.T, page playwright.Page) {
 	t.Helper()
@@ -83,7 +86,7 @@ func TestUICopyWithoutClipboardAccess(t *testing.T) {
 		must(t, page.Locator("#label").Fill(name))
 		must(t, page.Locator("form[action='/portal/key'] button[type=submit]").Click())
 		card := page.GetByTestId("new-key")
-		for _, what := range []string{"Token", "Endpoint", "Header", "Claude Code", "URL"} {
+		for _, what := range copyNames() {
 			button := card.GetByRole("button", playwright.LocatorGetByRoleOptions{
 				Name: "Copy " + what, Exact: playwright.Bool(true)})
 			must(t, button.Click())
@@ -113,5 +116,42 @@ func TestUICopyAnnouncesSuccess(t *testing.T) {
 	for _, what := range []string{"Endpoint", "Token"} {
 		must(t, clickButton(page, "Copy "+what))
 		must(t, expect.Locator(status).ToHaveText(what+" copied."))
+	}
+}
+
+// TestUICopyByKeyboardOnPhoneAndDesktop presses every copy button of a new
+// key without clipboard access and checks that the hint is on the screen.
+func TestUICopyByKeyboardOnPhoneAndDesktop(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	failOnPageError(t, page)
+	uiAcceptInvite(t, page, logs, "alice")
+	must(t, page.AddInitScript(playwright.Script{Content: playwright.String(
+		`Object.defineProperty(navigator, "clipboard", {value: undefined});`)}))
+	for _, width := range []int{375, 1280} {
+		must(t, page.SetViewportSize(width, 800))
+		gotoPath(t, page, "/")
+		must(t, page.Locator("#label").Fill("notebook"))
+		must(t, page.Locator("form[action='/portal/key'] button[type=submit]").Click())
+		card := page.GetByTestId("new-key")
+		buttons := card.Locator("[data-copy]")
+		must(t, buttons.First().Focus())
+		for i, what := range copyNames() {
+			must(t, expect.Locator(buttons.Nth(i)).ToBeFocused())
+			must(t, page.Keyboard().Press("Enter"))
+			must(t, expect.Locator(card.GetByRole("status")).ToContainText(what+" is selected"))
+			must(t, expect.Locator(buttons.Nth(i)).ToBeFocused())
+			got, err := page.Evaluate("() => getSelection().toString().trim()")
+			must(t, err)
+			if want, err := buttons.Nth(i).GetAttribute("data-copy"); err != nil || got != want {
+				t.Errorf("%dpx: %s is not what is selected", width, what)
+			}
+			must(t, page.Keyboard().Press("Tab"))
+		}
+		fits, err := page.Evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+		must(t, err)
+		if fits != true {
+			t.Errorf("%dpx: the page scrolls sideways", width)
+		}
 	}
 }

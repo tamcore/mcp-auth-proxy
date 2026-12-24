@@ -154,3 +154,49 @@ func TestPendingListTellsASignedOutBrowser(t *testing.T) {
 		t.Fatalf("status %d, type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
 }
+
+func TestFailedLoginCheckIsNotASignOut(t *testing.T) {
+	st, ts := newTestUI(t)
+	seedUser(t, st, testAlice, linkPw)
+	cookie := login(t, ts, testAlice, linkPw)
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/portal/pending", "/"} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.AddCookie(cookie)
+		resp, err := noRedirectClient().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusServiceUnavailable || strings.Contains(string(body), "ids") {
+			t.Errorf("%s: status %d, %v", path, resp.StatusCode, err)
+		}
+	}
+}
+
+func TestViewChangesWithTheLogin(t *testing.T) {
+	now := time.Now().UTC()
+	s := NewSessions([]byte("secret"), func() time.Time { return now })
+	view := func(value string) string {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.AddCookie(&http.Cookie{Name: SessionCookie, Value: value})
+		return s.View(r)
+	}
+	alice := s.Issue("alice")
+	if again := s.Issue("alice"); view(alice) != view(again) || view(alice) == view(s.Issue("bob")) {
+		t.Error("the view does not follow the user")
+	}
+	if strings.Contains(alice, view(alice)) {
+		t.Error("the view repeats a part of the cookie")
+	}
+	now = now.Add(time.Second)
+	if view(alice) == view(s.Issue("alice")) {
+		t.Error("the view does not follow the login")
+	}
+}

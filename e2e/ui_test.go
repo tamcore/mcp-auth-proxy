@@ -182,7 +182,7 @@ func TestUIPortalFlow(t *testing.T) {
 	must(t, expect.Locator(page.GetByTestId("audit-row").First()).ToContainText("echo__echo"))
 
 	gotoPath(t, page, "/admin")
-	bob := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: "bob"})
+	bob := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: bobName})
 	must(t, bob.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "New invite link"}).Click())
 	must(t, expect.Locator(page.GetByTestId("new-invite")).ToContainText("/invite/"))
 }

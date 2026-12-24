@@ -87,7 +87,8 @@ func TestUISignOutElsewhereEndsAStalePage(t *testing.T) {
 func TestUIPendingPollSurvivesFailures(t *testing.T) {
 	e, page, tokens := uiPortalWithKeys(t, "one")
 	offline := page.Locator("[data-pending-offline]")
-	must(t, page.Locator("#label").Fill("draft"))
+	draft := page.Locator("#label")
+	must(t, draft.Fill("draft"))
 	for name, answer := range map[string]func(playwright.Route) error{
 		"no connection": func(r playwright.Route) error { return r.Abort() },
 		"server error":  func(r playwright.Route) error { return fulfill(r, 500, `{"error":"x"}`) },
@@ -98,6 +99,7 @@ func TestUIPendingPollSurvivesFailures(t *testing.T) {
 		must(t, page.Unroute(pendingPoll))
 		onePoll(t, page)
 		must(t, expect.Locator(offline).ToBeHidden())
+		must(t, expect.Locator(draft).ToBeFocused())
 		if t.Failed() {
 			t.Fatal(name)
 		}
@@ -105,7 +107,13 @@ func TestUIPendingPollSurvivesFailures(t *testing.T) {
 	blockCall(t, e, tokens[0])
 	onePoll(t, page)
 	must(t, expect.Locator(page.Locator("[data-pending-id]")).ToHaveCount(1))
-	must(t, expect.Locator(page.Locator("#label")).ToHaveValue("draft"))
+	must(t, expect.Locator(draft).ToHaveValue("draft"))
+}
+
+// emptyList is the answer for the page's own login without open requests.
+func emptyList(t *testing.T, page playwright.Page) string {
+	t.Helper()
+	return `{"ids":[],"view":"` + attr(t, page, "[data-pending-region]", "data-view") + `"}`
 }
 
 func TestUIPendingPollNeverOverlapsAndRestsWhileHidden(t *testing.T) {
@@ -118,7 +126,7 @@ func TestUIPendingPollNeverOverlapsAndRestsWhileHidden(t *testing.T) {
 	if n := len(polls); n != 0 {
 		t.Fatalf("%d checks started beside a running one", n)
 	}
-	must(t, fulfill(first, 200, `{"ids":[]}`))
+	must(t, fulfill(first, 200, emptyList(t, page)))
 
 	setHidden := func(hidden bool) {
 		t.Helper()
@@ -134,5 +142,5 @@ func TestUIPendingPollNeverOverlapsAndRestsWhileHidden(t *testing.T) {
 		t.Fatalf("%d checks while the tab was hidden", n)
 	}
 	setHidden(false) // checks at once, without waiting for the interval
-	must(t, fulfill(<-polls, 200, `{"ids":[]}`))
+	must(t, fulfill(<-polls, 200, emptyList(t, page)))
 }

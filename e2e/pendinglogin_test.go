@@ -1,0 +1,120 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"fmt"
+	"regexp"
+	"testing"
+
+	"github.com/mxschmitt/playwright-go"
+)
+
+const bobName, bobPassword = "bob", "bob-password-1"
+
+// twoUserPortal shows alice's portal with a new token that she did not copy
+// yet. bob has a key as well. With requests, both have an open one.
+func twoUserPortal(t *testing.T, withRequests bool) (alice playwright.Page) {
+	t.Helper()
+	e, logs := startMultiUserEnv(t)
+	bob := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, bob, logs, bobName)
+	bobToken := uiNewToken(t, bob, "key-of-bob")
+	alice = newPage(t, e, playwright.BrowserNewContextOptions{})
+	must(t, alice.Clock().Install())
+	uiAcceptInvite(t, alice, logs, "alice")
+	aliceToken := uiNewToken(t, alice, "key-of-alice")
+	if withRequests {
+		blockCall(t, e, aliceToken)
+		onePoll(t, alice)
+		must(t, expect.Locator(alice.Locator("[data-pending-id]")).ToHaveCount(1))
+		blockCall(t, e, bobToken)
+	}
+	must(t, expect.Locator(alice.GetByTestId("new-key")).ToBeVisible())
+	return alice
+}
+
+// switchLogin replaces the login of the browser in another tab. An empty user
+// only signs out.
+func switchLogin(t *testing.T, page playwright.Page, user string) {
+	t.Helper()
+	must(t, page.Context().ClearCookies())
+	if user == "" {
+		return
+	}
+	other, err := page.Context().NewPage()
+	must(t, err)
+	gotoPath(t, other, "/login")
+	must(t, other.Locator("#username").Fill(user))
+	must(t, other.Locator("#password").Fill(bobPassword))
+	must(t, clickButton(other, "Log in"))
+	must(t, expect.Locator(other.GetByTestId("username")).ToHaveText(user))
+	must(t, other.Close())
+}
+
+func wantOnlyBob(t *testing.T, page playwright.Page) {
+	t.Helper()
+	must(t, expect.Locator(page.GetByTestId("username")).ToHaveText(bobName))
+	must(t, expect.Page(page).ToHaveURL(regexp.MustCompile("/$")))
+	must(t, expect.Locator(page.GetByText("key-of-alice")).ToHaveCount(0))
+	must(t, expect.Locator(page.GetByTestId("new-key")).ToHaveCount(0))
+}
+
+func TestUIAnotherLoginReplacesTheStalePage(t *testing.T) {
+	for _, withRequests := range []bool{false, true} {
+		t.Run(fmt.Sprintf("open requests %v", withRequests), func(t *testing.T) {
+			page := twoUserPortal(t, withRequests)
+			switchLogin(t, page, bobName)
+			onePoll(t, page)
+			wantOnlyBob(t, page)
+		})
+	}
+}
+
+// TestUILoginChangeBetweenTheTwoRequests holds the second request of a check,
+// which fetches the new cards, until the login has changed.
+func TestUILoginChangeBetweenTheTwoRequests(t *testing.T) {
+	for _, user := range []string{bobName, ""} {
+		t.Run("login "+user, func(t *testing.T) {
+			page := twoUserPortal(t, true)
+			must(t, page.Route(pendingPoll, func(r playwright.Route) { // a changed list for the same login
+				view, _ := page.Locator("[data-pending-region]").GetAttribute("data-view")
+				_ = fulfill(r, 200, `{"ids":[],"view":"`+view+`"}`)
+			}))
+			held := make(chan playwright.Route, 1)
+			must(t, page.Route(regexp.MustCompile(`:\d+/$`), func(r playwright.Route) {
+				if r.Request().ResourceType() != "fetch" {
+					_ = r.Continue()
+					return
+				}
+				held <- r
+			}))
+			onePoll(t, page)
+			region := <-held
+			switchLogin(t, page, user)
+			must(t, region.Continue())
+			if user == "" {
+				must(t, expect.Locator(page.Locator("form[action='/login']")).ToBeVisible())
+				must(t, expect.Locator(page.GetByText("key-of-alice")).ToHaveCount(0))
+				return
+			}
+			wantOnlyBob(t, page)
+		})
+	}
+}
+
+func TestUIPopulatedPortalFitsWithTheLogoutButton(t *testing.T) {
+	page := twoUserPortal(t, true)
+	for _, width := range []int{375, 1280} {
+		must(t, page.SetViewportSize(width, 800))
+		overflow, err := page.Evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+		must(t, err)
+		if overflow != 0 {
+			t.Errorf("%dpx: the page is %v px wider than the window", width, overflow)
+		}
+		logout := page.GetByRole("button", playwright.PageGetByRoleOptions{Name: logoutButton})
+		must(t, logout.Focus())
+		must(t, expect.Locator(logout).ToBeInViewport(playwright.LocatorAssertionsToBeInViewportOptions{
+			Ratio: playwright.Float(1)}))
+	}
+}

@@ -241,65 +241,6 @@
         : err.message,
     );
 
-  const POLL_MS = 5000;
-  const POLL_TIMEOUT_MS = 10000;
-
-  // Swap in the server's current pending region; the rest of the page, with a
-  // new token or a half-filled form, stays as it is.
-  const updatePending = async (region) => {
-    const res = await fetch("/", { redirect: "manual", signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-    if (!res.ok) throw new Error(`portal answered ${res.status}`);
-    const page = new DOMParser().parseFromString(await res.text(), "text/html");
-    const next = page.querySelector("[data-pending-region]");
-    if (!next) throw new Error("no pending region");
-    const focused = region.contains(document.activeElement) && document.activeElement.closest("form")?.action;
-    region.replaceChildren(...next.childNodes);
-    region.hidden = next.hidden;
-    localTimes();
-    if (focused) [...region.querySelectorAll("form")].find((f) => f.action === focused)?.querySelector("button").focus();
-  };
-
-  // Keeps the pending list current while the page is visible, also during
-  // editing. One check at a time; a signed-out page goes to the login.
-  const watchPending = () => {
-    const region = document.querySelector("[data-pending-region]");
-    if (!region) return;
-    const news = document.querySelector("[data-pending-news]");
-    const offline = document.querySelector("[data-pending-offline]");
-    const shown = () => [...region.querySelectorAll("[data-pending-id]")].map((e) => e.dataset.pendingId);
-    let checking = false;
-    const check = async () => {
-      if (checking || document.hidden) return;
-      checking = true;
-      try {
-        const res = await fetch("/portal/pending", { signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
-        if (res.status === 401) {
-          location.replace("/login?next=%2F");
-          return;
-        }
-        if (!res.ok) throw new Error(`pending list answered ${res.status}`);
-        const { ids } = await res.json();
-        const before = shown();
-        if ([...ids].sort().join() !== [...before].sort().join()) {
-          await updatePending(region);
-          const now = shown();
-          const added = now.filter((id) => !before.includes(id)).length;
-          const open = now.length ? `${now.length} open.` : "None open.";
-          news.textContent = added
-            ? `${added} new authorization ${added === 1 ? "request" : "requests"}. ${open}`
-            : `Authorization requests changed. ${open}`;
-        }
-        offline.hidden = true;
-      } catch {
-        offline.hidden = false;
-      } finally {
-        checking = false;
-      }
-    };
-    setInterval(check, POLL_MS);
-    document.addEventListener("visibilitychange", check);
-  };
-
   // Passkeys need a secure context and the WebAuthn API; say why when absent.
   const checkPasskeys = () => {
     const buttons = document.querySelectorAll("[data-passkey-login], [data-passkey-add]");
@@ -324,12 +265,13 @@
     }
   };
 
+  window.proxyUI = { localTimes }; // for the other scripts
+
   apply();
   system.addEventListener("change", apply);
   document.addEventListener("DOMContentLoaded", checkPasskeys);
   window.addEventListener("pageshow", () => document.querySelectorAll("[data-sent]").forEach((f) => delete f.dataset.sent));
   document.addEventListener("DOMContentLoaded", copyStatus);
-  document.addEventListener("DOMContentLoaded", watchPending);
   document.addEventListener("DOMContentLoaded", apply);
   document.addEventListener("DOMContentLoaded", iosHint);
   document.addEventListener("DOMContentLoaded", localTimes);

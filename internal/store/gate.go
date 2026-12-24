@@ -224,11 +224,18 @@ func (s *Store) ChallengeByID(ctx context.Context, id string) (*Challenge, error
 }
 
 func (s *Store) challengeWhere(ctx context.Context, where string, args []any) (*Challenge, error) {
+	return getChallenge(ctx, s.db, where, args)
+}
+
+func getChallenge(ctx context.Context, q rowQuerier, where string, args []any) (*Challenge, error) {
 	var ch Challenge
 	var created, expires string
-	err := scanOne(ctx, s, `SELECT id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at
-FROM challenges WHERE `+where, args,
+	err := q.QueryRowContext(ctx, `SELECT id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at
+FROM challenges WHERE `+where, args...).Scan(
 		&ch.ID, &ch.KeyID, &ch.OTPHash, &ch.ToolName, &ch.Status, &ch.Attempts, &created, &expires)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -247,17 +254,40 @@ FROM challenges WHERE `+where, args,
 // needs none: the call returns ErrSessionLive. A revoked or unknown key returns
 // ErrNotFound.
 func (s *Store) CreateChallenge(ctx context.Context, ch *Challenge) error {
+	_, err := s.OpenChallenge(ctx, ch, 0)
+	return err
+}
+
+// OpenChallenge is CreateChallenge, but keeps a pending challenge that is
+// younger than recent and returns it. Otherwise it returns ch. Parallel calls
+// for one key therefore get the same challenge.
+func (s *Store) OpenChallenge(ctx context.Context, ch *Challenge, recent time.Duration) (*Challenge, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin create challenge: %w", err)
+		return nil, fmt.Errorf("store: begin create challenge: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	switch _, err := getSession(ctx, tx, ch.KeyID, ch.CreatedAt); {
 	case err == nil:
-		return ErrSessionLive
+		return nil, ErrSessionLive
 	case !errors.Is(err, ErrNotFound):
-		return err
+		return nil, err
 	}
+	open, err := getChallenge(ctx, tx, `key_id = ? AND status = ?`, []any{ch.KeyID, ChallengePending})
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	isRecent := err == nil && ch.CreatedAt.Before(open.ExpiresAt) && ch.CreatedAt.Sub(open.CreatedAt) < recent
+	if recent > 0 && isRecent {
+		return open, nil
+	}
+	if err := insertChallenge(ctx, tx, ch); err != nil {
+		return nil, err
+	}
+	return ch, tx.Commit()
+}
+
+func insertChallenge(ctx context.Context, tx *sql.Tx, ch *Challenge) error {
 	if err := supersedePending(ctx, tx, ch.KeyID, ch.CreatedAt); err != nil {
 		return err
 	}
@@ -271,7 +301,7 @@ SELECT ?, id, ?, ?, ?, ?, ?, ? FROM keys WHERE id = ? AND revoked_at IS NULL`,
 	if rows, err := res.RowsAffected(); err != nil || rows == 0 {
 		return cmp.Or(err, ErrNotFound)
 	}
-	return tx.Commit()
+	return nil
 }
 
 // ReserveAttempt counts one OTP attempt on a pending challenge before the code

@@ -3,9 +3,11 @@ package gate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,7 +74,7 @@ func newTestEnvAt(t *testing.T, path string) *testEnv {
 		t.Fatal(err)
 	}
 	ntf := &fakeNotifier{}
-	idCounter := 0
+	var idCounter atomic.Int64
 	g := New(Options{
 		Store:         st,
 		Digits:        5,
@@ -85,8 +87,7 @@ func newTestEnvAt(t *testing.T, path string) *testEnv {
 		Notifier:      ntf,
 		Now:           func() time.Time { return now },
 		NewID: func() string {
-			idCounter++
-			return "c" + string(rune('0'+idCounter))
+			return fmt.Sprintf("c%d", idCounter.Add(1))
 		},
 	})
 	return &testEnv{gate: g, st: st, key: key, ntf: ntf, now: now}

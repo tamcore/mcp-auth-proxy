@@ -137,6 +137,40 @@ func TestUsedFormStaysUsedAfterItsKeyIsGone(t *testing.T) {
 	}
 }
 
+func TestUnopenedResultOfADeadKeyShowsNoToken(t *testing.T) {
+	for name, remove := range map[string]bool{"revoked": false, "removed": true} {
+		t.Run(name, func(t *testing.T) {
+			st, ts := newTestUI(t)
+			seedUser(t, st, testAlice, linkPw)
+			cookie := login(t, ts, testAlice, linkPw)
+			form := url.Values{labelField: {testClaude}, upstreamField: {testEcho}, submissionField: {"one-form"}}
+			result := createKey(t, ts, cookie, form)
+			left := 0
+			if remove {
+				removeOnlyKey(t, st)
+			} else {
+				left = 1
+				keys, err := st.ListKeys(t.Context())
+				if err != nil || len(keys) != 1 {
+					t.Fatalf("keys: %d, %v", len(keys), err)
+				}
+				if err := st.RevokeKey(t.Context(), keys[0].ID, time.Now().UTC()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for step, path := range []string{result, createKey(t, ts, cookie, form)} {
+				body := getBody(t, ts, cookie, path)
+				if tokenRE.MatchString(body) || !strings.Contains(body, "This form was already used") {
+					t.Errorf("step %d: the page shows a dead token or no explanation", step)
+				}
+			}
+			if keys, err := st.ListKeys(t.Context()); err != nil || len(keys) != left {
+				t.Errorf("%d keys, want %d, %v", len(keys), left, err)
+			}
+		})
+	}
+}
+
 func removeOnlyKey(t *testing.T, st *store.Store) {
 	t.Helper()
 	keys, err := st.ListKeys(t.Context())

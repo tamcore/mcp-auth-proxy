@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -67,19 +68,24 @@ func (s *Store) CreateKeyOnce(ctx context.Context, k *Key) (bool, error) {
 		return false, fmt.Errorf("store: begin create key: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO key_submissions (key_id, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING`,
-		k.ID, FormatTime(k.CreatedAt))
-	if err != nil {
-		return false, fmt.Errorf("store: record key submission: %w", err)
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
+	if isNew, err := useSubmission(ctx, tx, k.ID, k.CreatedAt); err != nil || !isNew {
 		return false, err
 	}
 	if err := createKey(ctx, tx, k); err != nil {
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+// useSubmission records a form submission; it reports false for a known ID.
+func useSubmission(ctx context.Context, tx *sql.Tx, id string, at time.Time) (bool, error) {
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO form_submissions (id, created_at) VALUES (?, ?) ON CONFLICT DO NOTHING`, id, FormatTime(at))
+	if err != nil {
+		return false, fmt.Errorf("store: record form submission: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	return rows > 0, err
 }
 
 func createKey(ctx context.Context, e execer, k *Key) error {

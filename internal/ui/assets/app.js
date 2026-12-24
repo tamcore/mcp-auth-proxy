@@ -305,7 +305,7 @@
   document.addEventListener("DOMContentLoaded", iosHint);
   document.addEventListener("DOMContentLoaded", localTimes);
   // Back must not bring a shown token back from the page cache.
-  window.addEventListener("pagehide", () => document.querySelector("[data-new-key]")?.remove());
+  window.addEventListener("pagehide", () => document.querySelector("[data-one-time]")?.remove());
   document.addEventListener("submit", (e) => {
     const form = e.target.closest("[data-one-off]");
     if (!form) return;

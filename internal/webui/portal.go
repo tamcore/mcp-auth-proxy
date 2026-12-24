@@ -58,6 +58,9 @@ func (ui *WebUI) handlePortal(w http.ResponseWriter, r *http.Request) {
 	created, token := r.URL.Query().Get(createdParam), ""
 	if created != "" {
 		token = ui.newTokens.take(created, user.ID)
+		if k, err := ui.store.KeyByID(r.Context(), created); err != nil || k.Revoked() {
+			token = "" // revoked or removed before the result was opened
+		}
 	}
 	ui.renderPortalStatus(w, r, user, http.StatusOK, token, "")
 }

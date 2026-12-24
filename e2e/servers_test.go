@@ -3,6 +3,9 @@
 package e2e
 
 import (
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -72,4 +75,55 @@ func TestUIOwnServerOverridesAndFallsBack(t *testing.T) {
 	must(t, expect.Locator(key.GetByTestId("missing-servers")).ToContainText("Unavailable: extra."))
 	must(t, key.GetByText("Save servers").Click())
 	must(t, expect.Locator(key).Not().ToContainText("extra"))
+}
+
+// TestUIServerChoiceByKeyboardOnPhoneAndDesktop selects servers of a key with
+// the keyboard beside an override and a server that does not answer any more.
+func TestUIServerChoiceByKeyboardOnPhoneAndDesktop(t *testing.T) {
+	const override, gone = "echo", "gone"
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "bob")
+	uiAddServer(t, page, override, httpMCPUpstream(t))
+	stopping := httptest.NewServer(httputil.NewSingleHostReverseProxy(mustURL(t, httpMCPUpstream(t))))
+	uiAddServer(t, page, gone, stopping.URL)
+	stopping.Close()
+	must(t, page.Locator("#label").Fill("notebook"))
+	must(t, page.Locator("form[action='/portal/key'] button[type=submit]").Click())
+	key := page.GetByTestId("key")
+	badge := func(name string) playwright.Locator {
+		return key.Locator("span.badge", playwright.LocatorLocatorOptions{HasText: name})
+	}
+	for _, width := range []int{375, 1280} {
+		must(t, page.SetViewportSize(width, 800))
+		gotoPath(t, page, "/")
+		for _, want := range []int{0, 1} { // off, then on again
+			must(t, key.GetByText("Edit servers").Focus())
+			must(t, page.Keyboard().Press("Enter"))
+			box := key.Locator("input[name=upstream][value=" + gone + "]")
+			must(t, box.Focus())
+			must(t, page.Keyboard().Press("Space"))
+			must(t, key.GetByText("Save servers").Focus())
+			must(t, page.Keyboard().Press("Enter"))
+			must(t, expect.Locator(badge(gone)).ToHaveCount(want))
+			must(t, expect.Locator(badge(override)).ToHaveCount(1))
+		}
+		must(t, page.Locator("[data-tools="+gone+"]").Focus())
+		must(t, page.Keyboard().Press("Enter"))
+		must(t, expect.Locator(page.Locator("[data-tools-status]")).ToHaveText("Could not reach "+gone+"."))
+		must(t, page.Keyboard().Press("Escape"))
+		must(t, expect.Locator(page.GetByTestId("server-note").First()).ToContainText("your keys use the global one"))
+		fits, err := page.Evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+		must(t, err)
+		if fits != true {
+			t.Errorf("the page scrolls sideways at %dpx", width)
+		}
+	}
+}
+
+func mustURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	must(t, err)
+	return u
 }

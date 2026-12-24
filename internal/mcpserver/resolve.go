@@ -32,14 +32,18 @@ func (p *Proxy) useUpstream(ctx context.Context, key *store.Key, name string, fn
 }
 
 // resolveUpstream finds a named upstream for a key: the key owner's own
-// database upstreams win over same-named global ones, and a global OAuth
-// upstream runs with the key owner's own token. A cache that ForgetUser
+// database upstreams win over same-named configured ones, a configured one must
+// be available to the owner, and an OAuth one runs with the owner's own token. A cache that ForgetUser
 // dropped meanwhile is never used.
 func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string) (*upstream.Upstream, error) {
 	if key.UserID == nil {
 		return p.pool.Get(name)
 	}
 	userID := *key.UserID
+	user, err := p.store.UserByID(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("mcpserver: load key owner: %w", err)
+	}
 	for {
 		cache, gen, err := p.userCache(ctx, userID)
 		if err != nil {
@@ -50,21 +54,22 @@ func (p *Proxy) resolveUpstream(ctx context.Context, key *store.Key, name string
 			p.mu.Unlock()
 			continue
 		}
-		u, err := p.resolveLocked(cache, userID, name)
+		u, err := p.resolveLocked(cache, user, name)
 		p.mu.Unlock()
 		return u, err
 	}
 }
 
-func (p *Proxy) resolveLocked(cache map[string]*upstream.Upstream, userID, name string) (*upstream.Upstream, error) {
+func (p *Proxy) resolveLocked(cache map[string]*upstream.Upstream, user *store.User,
+	name string) (*upstream.Upstream, error) {
 	if u, ok := cache[name]; ok {
 		return u, nil
 	}
-	u, err := p.pool.Get(name)
+	u, err := p.pool.GetFor(user.Username, name)
 	if err != nil || !u.OAuth() {
 		return u, err
 	}
-	owned := u.WithOwner(userID)
+	owned := u.WithOwner(user.ID)
 	cache[name] = owned
 	return owned, nil
 }

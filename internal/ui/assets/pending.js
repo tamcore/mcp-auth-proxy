@@ -13,9 +13,9 @@
   const shown = () => [...region.querySelectorAll("[data-pending-id]")].map((e) => e.dataset.pendingId);
   const get = (url) => fetch(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
 
-  // Where each decision is, and where the rest of the page starts.
+  // Where each decision is.
   const places = () => {
-    const at = new Map([["rest", region.getBoundingClientRect().bottom]]);
+    const at = new Map();
     for (const f of region.querySelectorAll("form")) {
       const { left, top } = f.getBoundingClientRect();
       at.set(f.action, `${left} ${top}`);
@@ -39,9 +39,8 @@
   // A click that was aimed at what was there before the list changed must not
   // send what is there now. The keyboard keeps its focus, and a dialog its place.
   const holdMisplacedClick = (e) => {
-    const button = e.target.closest("main button");
-    if (button?.type !== "submit" || !e.detail || settled() || button.closest("dialog, [popover]")) return;
-    if (still.has(region.contains(button) ? button.form.action : "rest")) return;
+    const button = e.target.closest("[data-pending-region] button");
+    if (button?.type !== "submit" || !e.detail || settled() || still.has(button.form.action)) return;
     e.preventDefault();
     moved.hidden = false;
   };

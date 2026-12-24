@@ -222,7 +222,8 @@ func uiApproveFromPhone(t *testing.T, e *env, page playwright.Page, token string
 	// No navigation: the portal's poll must reload the page by itself.
 	must(t, expect.Locator(pending.GetByTestId("pending-code")).ToHaveText(lastCode(t, e.ntfy),
 		playwright.LocatorAssertionsToHaveTextOptions{Timeout: playwright.Float(12000)}))
-	must(t, pending.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Approve"}).Click())
+	// By keyboard: a click on what has just appeared is held for a second.
+	must(t, pending.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Approve"}).Press("Enter"))
 	must(t, expect.Locator(page.GetByTestId("result")).ToHaveAttribute("data-tone", "ok"))
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); res.IsError {
 		t.Fatalf("after approve: %q", textOf(res))

@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
@@ -65,16 +64,8 @@ func (ui *WebUI) handleInviteSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (ui *WebUI) validInvite(r *http.Request, token string) bool {
-	// Peek without consuming: a token is valid if a pending, unexpired row exists.
-	hash := store.HashSecret(token)
-	var expires, used any
-	err := ui.store.DB().QueryRowContext(r.Context(),
-		`SELECT expires_at, used_at FROM invites WHERE token_hash = ?`, hash).Scan(&expires, &used)
-	if err != nil || used != nil {
-		return false
-	}
-	exp, perr := store.ParseTime(expires.(string))
-	return perr == nil && time.Now().UTC().Before(exp)
+	_, err := ui.store.InviteUser(r.Context(), token, time.Now().UTC())
+	return err == nil
 }
 
 func (ui *WebUI) renderInvite(w http.ResponseWriter, status int, token, errMsg string) {

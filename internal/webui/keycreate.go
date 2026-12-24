@@ -58,8 +58,12 @@ func newSubmission() string { return rand.Text() }
 // submissionKeyID derives the key ID from the form's submission ID, so the
 // store recognizes a repeated submission by the ID.
 func submissionKeyID(userID, submission string) string {
-	sum := sha256.Sum256([]byte("key-submission\x00" + userID + "\x00" + submission))
-	return "k_" + hex.EncodeToString(sum[:8])
+	return "k_" + submissionHash("key-submission", userID, submission)
+}
+
+func submissionHash(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:8])
 }
 
 func (ui *WebUI) handleCreateKey(w http.ResponseWriter, r *http.Request) {

@@ -131,8 +131,15 @@ type AuditData struct {
 // AdminData feeds admin.tmpl. Invite is set once, right after minting.
 type AdminData struct {
 	Invite string
-	Error  string
-	Users  []*store.User
+	// InviteFor is the user of Invite; InviteResets marks one who already has
+	// a password.
+	InviteFor    string
+	InviteResets bool
+	// Notice explains an invite result that has no link.
+	Notice string
+	// Submission makes the invite forms single-use.
+	Submission string
+	Users      []*store.User
 	// Activity is keyed by user ID; a missing user has no activity.
 	Activity map[string]store.ActivityStat
 	Total    store.ActivityStat

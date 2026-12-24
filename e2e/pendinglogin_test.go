@@ -13,18 +13,25 @@ import (
 
 const bobName, bobPassword = "bob", "bob-password-1"
 
-// twoUserPortal shows alice's portal with a new token that she did not copy
-// yet. bob has a key as well. With requests, both have an open one.
-func twoUserPortal(t *testing.T, withRequests bool) (alice playwright.Page) {
+// twoUsers gives alice and bob a key each. The page shows alice's portal with
+// her new token, which she did not copy yet.
+func twoUsers(t *testing.T) (e *env, alice playwright.Page, aliceToken, bobToken string) {
 	t.Helper()
 	e, logs := startMultiUserEnv(t)
 	bob := newPage(t, e, playwright.BrowserNewContextOptions{})
 	uiAcceptInvite(t, bob, logs, bobName)
-	bobToken := uiNewToken(t, bob, "key-of-bob")
+	bobToken = uiNewToken(t, bob, "key-of-bob")
 	alice = newPage(t, e, playwright.BrowserNewContextOptions{})
 	must(t, alice.Clock().Install())
 	uiAcceptInvite(t, alice, logs, "alice")
-	aliceToken := uiNewToken(t, alice, "key-of-alice")
+	return e, alice, uiNewToken(t, alice, "key-of-alice"), bobToken
+}
+
+// twoUserPortal returns alice's page. With requests, both users have an open
+// one.
+func twoUserPortal(t *testing.T, withRequests bool) playwright.Page {
+	t.Helper()
+	e, alice, aliceToken, bobToken := twoUsers(t)
 	if withRequests {
 		blockCall(t, e, aliceToken)
 		onePoll(t, alice)
@@ -172,4 +179,28 @@ func TestUIReturnDuringACheckIsNotLost(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestUIRefusedFormBelongsToItsLogin polls on the page that shows a refused
+// form, which is the answer to a POST.
+func TestUIRefusedFormBelongsToItsLogin(t *testing.T) {
+	e, page, token, _ := twoUsers(t)
+	must(t, page.Locator("#label").Fill("draft-of-alice"))
+	ttl := page.Locator("#ttl")
+	must(t, ttl.Fill("30s"))
+	must(t, page.Keyboard().Press("Enter"))
+	wantFieldError(t, page, "#ttl", ttlError)
+
+	blockCall(t, e, token)
+	onePoll(t, page)
+	must(t, expect.Locator(page.Locator("[data-pending-id]")).ToHaveCount(1))
+	wantFieldError(t, page, "#ttl", ttlError)
+	must(t, expect.Locator(ttl).ToHaveValue("30s"))
+	must(t, expect.Locator(page.Locator("#label")).ToHaveValue("draft-of-alice"))
+
+	switchLogin(t, page, bobName)
+	onePoll(t, page)
+	wantOnlyBob(t, page)
+	must(t, expect.Locator(page.Locator("#label")).ToHaveValue(""))
+	must(t, expect.Locator(page.Locator("#form-error")).ToHaveCount(0))
 }

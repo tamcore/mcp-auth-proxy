@@ -68,10 +68,11 @@ func (ui *WebUI) handleAddUpstream(w http.ResponseWriter, r *http.Request) {
 		invalid = ui.checkOwnServer(r, user, up)
 	}
 	if invalid != nil {
-		if r.PostForm.Get(bearerField) != "" && invalid.field != bearerField {
-			invalid.message += " Enter the bearer token again, too."
+		values, omitted := repeatableServer(r.PostForm)
+		if len(omitted) > 0 {
+			invalid.message += " Enter again what can have a secret: " + strings.Join(omitted, ", ") + "."
 		}
-		ui.refuseForm(w, r, user, serverForm, "", *invalid)
+		ui.refuseForm(w, r, user, serverForm, "", *invalid, values)
 		return
 	}
 	id := make([]byte, 8)
@@ -84,6 +85,39 @@ func (ui *WebUI) handleAddUpstream(w http.ResponseWriter, r *http.Request) {
 	}
 	ui.upstreamsChanged(user.ID)
 	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+// maxPlainSegment is the longest part of a URL path that does not look like a
+// token.
+const maxPlainSegment = 24
+
+// repeatableServer returns the input that a refused form may show again, and
+// the names of the fields that it leaves out because they can have a secret.
+func repeatableServer(f url.Values) (values url.Values, omitted []string) {
+	values = url.Values{nameField: f[nameField]}
+	if address := strings.TrimSpace(f.Get(urlField)); isPlainURL(address) {
+		values.Set(urlField, address)
+	} else if address != "" {
+		omitted = append(omitted, "the URL")
+	}
+	if command := strings.Fields(f.Get(commandField)); len(command) == 1 {
+		values.Set(commandField, command[0])
+	} else if len(command) > 1 {
+		omitted = append(omitted, "the command")
+	}
+	if f.Get(bearerField) != "" {
+		omitted = append(omitted, "the bearer token")
+	}
+	return values, omitted
+}
+
+func isPlainURL(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	isLong := func(segment string) bool { return len(segment) > maxPlainSegment }
+	return !slices.ContainsFunc(strings.Split(u.EscapedPath(), "/"), isLong)
 }
 
 // checkOwnServer refuses a name that the user already has and an address that

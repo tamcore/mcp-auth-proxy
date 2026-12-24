@@ -58,7 +58,7 @@ func (ui *WebUI) handleKeyTTL(w http.ResponseWriter, r *http.Request) {
 	}
 	ttl, err := parseKeyTTL(r.PostForm.Get(ttlField))
 	if err != nil {
-		ui.refuseForm(w, r, user, ttlField, key.ID, fieldError{ttlField, err.Error()})
+		ui.refuseForm(w, r, user, ttlField, key.ID, fieldError{ttlField, err.Error()}, r.PostForm)
 		return
 	}
 	if err := ui.store.UpdateKeyTTL(r.Context(), key.ID, user.ID, ttl); err != nil {

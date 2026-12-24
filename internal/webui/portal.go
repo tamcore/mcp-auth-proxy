@@ -2,7 +2,6 @@ package webui
 
 import (
 	"context"
-	"maps"
 	"net/http"
 	"net/url"
 	"time"
@@ -62,12 +61,10 @@ func (ui *WebUI) handlePortal(w http.ResponseWriter, r *http.Request) {
 	ui.renderPortal(w, r, user, http.StatusOK, view.PortalData{NewToken: token})
 }
 
-// refuseForm shows the portal again with the input of the form and the error at
-// its field.
+// refuseForm shows the portal again with the error at its field. The values are
+// repeated in the page, so they must not have a secret.
 func (ui *WebUI) refuseForm(w http.ResponseWriter, r *http.Request, user *store.User,
-	form, id string, invalid fieldError) {
-	values := maps.Clone(r.PostForm)
-	delete(values, bearerField)
+	form, id string, invalid fieldError, values url.Values) {
 	ui.renderPortal(w, r, user, http.StatusBadRequest, view.PortalData{Form: view.FormState{
 		Name: form, ID: id, Field: invalid.field, Message: invalid.message, Values: values}})
 }
@@ -186,7 +183,7 @@ func (ui *WebUI) handleKeyUpstreams(w http.ResponseWriter, r *http.Request) {
 	}
 	names, err := ui.validateChosenUpstreams(r.Context(), user, r.PostForm[upstreamField])
 	if err != nil {
-		ui.refuseForm(w, r, user, "upstreams", key.ID, fieldError{upstreamField, err.Error()})
+		ui.refuseForm(w, r, user, "upstreams", key.ID, fieldError{upstreamField, err.Error()}, r.PostForm)
 		return
 	}
 	if err := ui.store.UpdateKeyUpstreams(r.Context(), key.ID, user.ID, names); err != nil {

@@ -86,7 +86,7 @@ func (ui *WebUI) handleAuthorizeKey(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errOneOffUntil) {
 			field = fieldUntil
 		}
-		ui.refuseForm(w, r, user, "one_off", key.ID, fieldError{field, err.Error()})
+		ui.refuseForm(w, r, user, "one_off", key.ID, fieldError{field, err.Error()}, r.PostForm)
 		return
 	}
 	expires, err := ui.approvals.Authorize(r.Context(), key, until)

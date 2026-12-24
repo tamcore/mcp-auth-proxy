@@ -49,12 +49,12 @@ func (ui *WebUI) handleKeyNetworks(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed, err := parseNetworks(r.PostForm.Get("allowed"))
 	if err != nil {
-		ui.refuseForm(w, r, user, networksForm, key.ID, fieldError{"allowed", err.Error()})
+		ui.refuseForm(w, r, user, networksForm, key.ID, fieldError{"allowed", err.Error()}, r.PostForm)
 		return
 	}
 	trusted, err := parseNetworks(r.PostForm.Get("trusted"))
 	if err != nil {
-		ui.refuseForm(w, r, user, networksForm, key.ID, fieldError{"trusted", err.Error()})
+		ui.refuseForm(w, r, user, networksForm, key.ID, fieldError{"trusted", err.Error()}, r.PostForm)
 		return
 	}
 	if err := ui.store.UpdateKeyNetworks(r.Context(), key.ID, user.ID, allowed, trusted); err != nil {

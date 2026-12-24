@@ -299,15 +299,7 @@
   apply();
   system.addEventListener("change", apply);
   document.addEventListener("DOMContentLoaded", checkPasskeys);
-  // A confirmed action is sent once, also after a double click.
-  document.addEventListener("submit", (e) => {
-    if (!e.target.matches("[data-once]")) return;
-    if (e.target.dataset.sent) e.preventDefault();
-    e.target.dataset.sent = "1";
-  });
-  window.addEventListener("pageshow", () => {
-    for (const form of document.querySelectorAll("[data-sent]")) delete form.dataset.sent;
-  });
+  window.addEventListener("pageshow", () => document.querySelectorAll("[data-sent]").forEach((f) => delete f.dataset.sent));
   document.addEventListener("DOMContentLoaded", copyStatus);
   document.addEventListener("DOMContentLoaded", watchPending);
   document.addEventListener("DOMContentLoaded", apply);
@@ -316,6 +308,8 @@
   // Back must not bring a shown token back from the page cache.
   window.addEventListener("pagehide", () => document.querySelector("[data-one-time]")?.remove());
   document.addEventListener("submit", (e) => {
+    if (e.target.dataset.sent) e.preventDefault(); // a confirmed action is sent once
+    if (e.target.matches("[data-once]")) e.target.dataset.sent = "1";
     const form = e.target.closest("[data-one-off]");
     if (!form) return;
     form.elements.until_at.value = "";

@@ -6,6 +6,20 @@ The instance is multi-user. Usernames are declared in the config (`users:`); adm
 
 Admins (`/admin`) can temporarily disable users (their keys stop working immediately), see which users still have an invite pending, and mint new invite links. The page also shows activity for the instance and per user: last active, last successful tool call, last granted and denied authorization, tool calls (audit log entries, so within `audit.retention`), granted/denied/expired authorization counts, pending requests, and active/revoked keys. The values come from the database and survive restarts.
 
+### Account lifecycle
+
+The proxy compares the stored accounts with the config on every start:
+
+| Config change | Effect on the next start |
+|---|---|
+| name added to `users` | the account is created, with an invite link |
+| name added to `admins` (it must also be in `users`) | the account gets the admin role |
+| name removed from `admins` | the account loses the admin role and keeps its access as a normal user |
+| name removed from `users` and `admins` | the account loses the admin role; **login, keys and history stay** |
+| name added again | the same account continues: same password, keys and history; the admin role follows `admins` |
+
+The `admins` list is the only source of the admin role, for every stored account. The disabled state is separate: a start never sets or clears it. To offboard someone, disable the account in `/admin`, then remove the name from the config. To restore it, add the name again and enable the account in `/admin`. Keep at least one enabled account in `admins`; the config cannot enable a disabled account.
+
 ## Web portal
 
 At `{base_url}/login` a user logs in with username and password, or with a passkey, and reaches a self-contained portal (same-origin CSS and JS only, no external assets; light, dark, or auto theme, auto follows the system and is the default) to:

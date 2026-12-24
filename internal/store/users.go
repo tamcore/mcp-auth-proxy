@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -162,52 +165,44 @@ func (s *Store) ListUsers(ctx context.Context) ([]*User, error) {
 	return out, rows.Err()
 }
 
-// EnsureConfigUsers makes sure every configured username exists. Missing users
-// are created without a password plus a single-use invite token; admin flags
-// come from the config admins list. It returns username -> invite token for
-// newly created users so the caller can hand over the link exactly once.
+// reconcileAdmins makes the stored admin role match the configured set in one
+// statement, for every account: also for those no longer configured. The
+// disabled flag and all history stay as they are.
+func (s *Store) reconcileAdmins(ctx context.Context, admins []string) error {
+	names, err := json.Marshal(append([]string{}, admins...))
+	if err != nil {
+		return fmt.Errorf("store: marshal admins: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE users SET admin = username IN (SELECT value FROM json_each(?))`, string(names)); err != nil {
+		return fmt.Errorf("store: reconcile admins: %w", err)
+	}
+	return nil
+}
+
+// EnsureConfigUsers makes sure every configured username exists and that the
+// admin role matches the admins list. Missing users are created without a
+// password; every configured user without one gets a new single-use invite. It
+// returns username -> invite token so the caller can hand over the link once.
 func (s *Store) EnsureConfigUsers(ctx context.Context, usernames, admins []string,
 	now time.Time) (map[string]string, error) {
-	adminSet := map[string]bool{}
-	for _, a := range admins {
-		adminSet[a] = true
+	if err := s.reconcileAdmins(ctx, admins); err != nil {
+		return nil, err
 	}
 	invites := map[string]string{}
 	for _, name := range usernames {
 		u, err := s.UserByName(ctx, name)
-		if err == nil {
-			if u.Admin != adminSet[name] {
-				d := 0
-				if adminSet[name] {
-					d = 1
-				}
-				q := `UPDATE users SET admin = ? WHERE id = ?`
-				if _, err := s.db.ExecContext(ctx, q, d, u.ID); err != nil {
-					return nil, err
-				}
-			}
-			if u.PasswordHash == "" {
-				// No password set yet: re-mint an invite on every start so the
-				// bootstrap link stays visible in the logs until used.
-				token, err := s.CreateInvite(ctx, u.ID, now)
-				if err != nil {
-					return nil, err
-				}
-				invites[name] = token
-			}
+		if errors.Is(err, ErrNotFound) {
+			u, err = s.createConfigUser(ctx, name, slices.Contains(admins, name), now)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if u.PasswordHash != "" {
 			continue
 		}
-		if err != ErrNotFound {
-			return nil, err
-		}
-		id := make([]byte, 8)
-		if _, err := rand.Read(id); err != nil {
-			return nil, err
-		}
-		u = &User{ID: "u_" + hex.EncodeToString(id), Username: name, Admin: adminSet[name], CreatedAt: now}
-		if err := s.CreateUser(ctx, u); err != nil {
-			return nil, err
-		}
+		// Re-minted on every start, so the bootstrap link stays visible in the
+		// logs until used.
 		token, err := s.CreateInvite(ctx, u.ID, now)
 		if err != nil {
 			return nil, err
@@ -215,6 +210,18 @@ func (s *Store) EnsureConfigUsers(ctx context.Context, usernames, admins []strin
 		invites[name] = token
 	}
 	return invites, nil
+}
+
+func (s *Store) createConfigUser(ctx context.Context, name string, admin bool, now time.Time) (*User, error) {
+	id := make([]byte, 8)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	u := &User{ID: "u_" + hex.EncodeToString(id), Username: name, Admin: admin, CreatedAt: now}
+	if err := s.CreateUser(ctx, u); err != nil {
+		return nil, err
+	}
+	return u, nil
 }
 
 // inviteTTL is how long an invite link stays valid.

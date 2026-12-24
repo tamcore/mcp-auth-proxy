@@ -147,8 +147,8 @@ func TestPushEncryptsForEveryDeviceAndDropsGoneOnes(t *testing.T) {
 	msg := Payload{Title: "MCP auth request", Body: "code 12345", Approve: "https://proxy.example/approve/c1?sig=x"}
 
 	sent, err := s.Push(ctx, "u_1", msg)
-	if sent != 1 || err == nil {
-		t.Fatalf("want 1 delivered and an error for /broken, got %d, %v", sent, err)
+	if sent != (Report{Sent: 1, Failed: 2}) || err == nil {
+		t.Fatalf("want 1 delivered, 2 failed and an error for /broken, got %+v, %v", sent, err)
 	}
 	var got Payload
 	if err := json.Unmarshal(devs["/a"].decrypt(t, ps.bodies["/a"]), &got); err != nil || got != msg {

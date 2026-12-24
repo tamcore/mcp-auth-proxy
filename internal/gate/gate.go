@@ -35,11 +35,6 @@ var (
 	ErrAuthorized = errors.New("gate: key is already authorized")
 )
 
-// Notifier pushes a challenge to the owner's phone.
-type Notifier interface {
-	Notify(ctx context.Context, ch *store.Challenge, keyLabel string) error
-}
-
 // Gate is the OTP challenge/session state machine.
 type Gate struct {
 	store         *store.Store
@@ -134,7 +129,8 @@ func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (stri
 	now := g.now()
 	if ch, err := g.store.PendingChallenge(ctx, key.ID, now); err == nil {
 		if now.Sub(ch.CreatedAt) < g.renotifyFloor {
-			return blockedMessage(key.Label, toolName, g.digits, ch.ExpiresAt, false), nil
+			d, known := g.Delivery(ch.ID)
+			return blockedMessage(key.Label, toolName, g.digits, ch.ExpiresAt, known && len(d.Sent) == 0), nil
 		}
 	}
 	ch, err := g.newChallenge(ctx, key, toolName, now)
@@ -149,9 +145,9 @@ func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (stri
 	}
 	pushFailed := false
 	if g.notifier != nil {
-		if err := g.notifier.Notify(ctx, ch, key.Label); err != nil {
-			pushFailed = true
-		}
+		d, err := g.notifier.Notify(ctx, ch, key.Label)
+		pushFailed = err != nil
+		g.setDelivery(ch.ID, d)
 	}
 	return blockedMessage(key.Label, toolName, g.digits, ch.ExpiresAt, pushFailed), nil
 }
@@ -178,34 +174,6 @@ func (g *Gate) newChallenge(ctx context.Context, key *store.Key,
 	}
 	g.rememberCode(ch.ID, otp, ch.ExpiresAt, now)
 	return ch, nil
-}
-
-type pendingCode struct {
-	otp     string
-	expires time.Time
-}
-
-func (g *Gate) rememberCode(id, otp string, expires, now time.Time) {
-	g.codesMu.Lock()
-	defer g.codesMu.Unlock()
-	for k, c := range g.codes {
-		if !now.Before(c.expires) {
-			delete(g.codes, k)
-		}
-	}
-	g.codes[id] = pendingCode{otp: otp, expires: expires}
-}
-
-// PendingCode returns the plaintext code of an open challenge, if this
-// process created it and it has not expired.
-func (g *Gate) PendingCode(id string) (string, bool) {
-	g.codesMu.Lock()
-	defer g.codesMu.Unlock()
-	c, ok := g.codes[id]
-	if !ok || !g.now().Before(c.expires) {
-		return "", false
-	}
-	return c.otp, true
 }
 
 // Verify checks an OTP against the key's pending challenge and, on success,

@@ -52,7 +52,7 @@ func TestNotifySettings(t *testing.T) {
 	ctx := context.Background()
 	ntfy := fakeNtfy(t)
 	bob := login(t, ts, testBob, linkPw)
-	if !strings.Contains(portalBody(t, ts, bob), "No push target") {
+	if !strings.Contains(portalBody(t, ts, bob), "No notifications are set up") {
 		t.Fatal("portal must say that no push target is set")
 	}
 	code, body := postForm(t, ts, bob, "/portal/notify", url.Values{urlField: {"https://example.invalid"}, "topic": {"t"}})
@@ -75,7 +75,7 @@ func TestNotifySettings(t *testing.T) {
 		strings.Contains(page, secretToken) {
 		t.Fatal("settings must show server and topic but never the token")
 	}
-	if strings.Contains(portalBody(t, ts, bob), "No push target") {
+	if strings.Contains(portalBody(t, ts, bob), "No notifications are set up") {
 		t.Fatal("portal hint must disappear once a target is set")
 	}
 	assertNotifyKeepAndRemove(t, st, ts, bob, ntfy.URL)

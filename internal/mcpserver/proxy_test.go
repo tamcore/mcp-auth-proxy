@@ -36,11 +36,11 @@ type fakeNotifier struct {
 	calls []*store.Challenge
 }
 
-func (f *fakeNotifier) Notify(_ context.Context, ch *store.Challenge, _ string) error {
+func (f *fakeNotifier) Notify(_ context.Context, ch *store.Challenge, _ string) (gate.Delivery, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, ch)
-	return nil
+	return gate.Delivery{Sent: []string{"test"}}, nil
 }
 
 func (f *fakeNotifier) last() *store.Challenge {

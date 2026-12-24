@@ -62,8 +62,9 @@ func TestSlowDeviceDoesNotHoldUpTheOthers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 	sent, err := s.Push(ctx, firstUser, Payload{Body: "x"})
-	if sent != 1 || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "ps_00") {
-		t.Fatalf("delivered %d, %v; want 1 and a deadline error for the slow device", sent, err)
+	if sent != (Report{Sent: 1, Failed: 2}) || !errors.Is(err, context.DeadlineExceeded) ||
+		!strings.Contains(err.Error(), "ps_00") {
+		t.Fatalf("delivered %+v, %v; want 1, 2 failed and a deadline error for the slow device", sent, err)
 	}
 	if strings.Contains(err.Error(), "push.example") || strings.Contains(err.Error(), "secret-path") {
 		t.Fatalf("the error names the device's endpoint: %v", err)
@@ -150,7 +151,7 @@ func ownersAfterLateCleanup(t *testing.T, newOwner string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan int, 1)
+	done := make(chan Report, 1)
 	go func() {
 		sent, _ := s.Push(t.Context(), firstUser, Payload{})
 		done <- sent
@@ -164,8 +165,8 @@ func ownersAfterLateCleanup(t *testing.T, newOwner string) []string {
 		}
 	}
 	close(release)
-	if sent := <-done; sent != 1 {
-		t.Fatalf("delivered %d, want 1", sent)
+	if sent := <-done; sent != (Report{Sent: 1, Failed: 1}) {
+		t.Fatalf("delivered %+v, want 1 and 1 failed", sent)
 	}
 	s.Wait()
 	return ownersOfGoneEndpoint(t, st)
@@ -218,8 +219,8 @@ func TestBlockedStoreDoesNotDelayPush(t *testing.T) {
 	})
 	start := time.Now()
 	sent, err := s.Push(t.Context(), firstUser, Payload{})
-	if took := time.Since(start); sent != 1 || err != nil || took > forgetTimeout/2 {
-		t.Errorf("delivered %d after %v, %v; Push must not wait for the store", sent, took, err)
+	if took := time.Since(start); sent != (Report{Sent: 1, Failed: devices - 1}) || err != nil || took > forgetTimeout/2 {
+		t.Errorf("delivered %+v after %v, %v; Push must not wait for the store", sent, took, err)
 	}
 	release()
 	s.Wait()

@@ -12,17 +12,22 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
+const testChannel = "test"
+
 type fakeNotifier struct {
 	mu    sync.Mutex
 	calls []*store.Challenge
 	err   error
 }
 
-func (f *fakeNotifier) Notify(_ context.Context, ch *store.Challenge, _ string) error {
+func (f *fakeNotifier) Notify(_ context.Context, ch *store.Challenge, _ string) (Delivery, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, ch)
-	return f.err
+	if f.err != nil {
+		return Delivery{Failed: []string{testChannel}}, f.err
+	}
+	return Delivery{Sent: []string{testChannel}}, nil
 }
 
 func (f *fakeNotifier) count() int {

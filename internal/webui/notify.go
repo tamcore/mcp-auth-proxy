@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/ntfy"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
@@ -15,6 +17,7 @@ import (
 // Approvals is what the portal needs from the gate to show pending requests.
 type Approvals interface {
 	PendingCode(id string) (string, bool)
+	Delivery(id string) (gate.Delivery, bool)
 	ApproveURL(id string) string
 	DenyURL(id string) string
 	Authorize(ctx context.Context, key *store.Key, until time.Time) (time.Time, error)
@@ -167,14 +170,36 @@ func (ui *WebUI) handlePendingIDs(w http.ResponseWriter, r *http.Request) {
 	for _, p := range pending {
 		ids = append(ids, p.ID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ids": ids, "view": ui.sessions.View(r)})
+	writeJSON(w, http.StatusOK, map[string]any{"ids": ids, "rev": ui.pendingRev(ids), "view": ui.sessions.View(r)})
+}
+
+// pendingRev changes when a request comes or goes, and when the result of its
+// notification is known.
+func (ui *WebUI) pendingRev(ids []string) string {
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		parts = append(parts, id+" "+ui.deliveryOf(id))
+	}
+	slices.Sort(parts)
+	return submissionHash(parts...)
+}
+
+// deliveryOf says how the notification of a request went, empty after a
+// restart.
+func (ui *WebUI) deliveryOf(id string) string {
+	if ui.approvals == nil {
+		return ""
+	}
+	if _, known := ui.approvals.PendingCode(id); !known {
+		return ""
+	}
+	return deliveryText(ui.approvals.Delivery(id))
 }
 
 // notifyAndPending fills the push target status and the pending requests.
 func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, d *view.PortalData) {
-	if _, err := ui.store.GetUserNotify(r.Context(), user.ID); errors.Is(err, store.ErrNotFound) {
-		d.NoPushTarget = true
-	}
+	d.NoChannel = !ui.hasChannel(r.Context(), user)
+	d.PendingRev = ui.pendingRev(nil)
 	if ui.approvals == nil {
 		return
 	}
@@ -187,12 +212,48 @@ func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, d *view.Por
 	for _, k := range d.Keys {
 		keys[k.ID] = k
 	}
+	ids := make([]string, 0, len(pending))
+	for _, p := range pending {
+		ids = append(ids, p.ID)
+	}
+	rev := ui.pendingRev(ids)
 	for _, p := range pending {
 		code, _ := ui.approvals.PendingCode(p.ID)
 		d.Pending = append(d.Pending, view.Pending{
 			ID: p.ID, Key: p.KeyLabel, KeyRef: keys[p.KeyID].Ref, SessionTTL: keys[p.KeyID].SessionTTL,
-			Tool: p.ToolName, Expires: p.ExpiresAt, Code: code,
+			Tool: p.ToolName, Expires: p.ExpiresAt, Code: code, Delivery: ui.deliveryOf(p.ID),
 			ApproveURL: ui.approvals.ApproveURL(p.ID), DenyURL: ui.approvals.DenyURL(p.ID),
 		})
 	}
+	// Taken before the cards: a result that arrives in between is fetched again.
+	d.PendingRev = rev
+}
+
+// hasChannel reports whether the user has an ntfy target or a device. If that
+// cannot be read, the page does not claim that there is none.
+func (ui *WebUI) hasChannel(ctx context.Context, user *store.User) bool {
+	if _, err := ui.store.GetUserNotify(ctx, user.ID); !errors.Is(err, store.ErrNotFound) {
+		return true
+	}
+	if ui.Devices == nil {
+		return false
+	}
+	devices, err := ui.store.ListPushSubscriptions(ctx, user.ID)
+	return err != nil || len(devices) > 0
+}
+
+// deliveryText says what is known about the notification of a request.
+func deliveryText(d gate.Delivery, known bool) string {
+	sent, failed := strings.Join(d.Sent, " and "), strings.Join(d.Failed, " and ")
+	switch {
+	case !known:
+		return "The notification is not confirmed yet."
+	case sent == "" && failed == "":
+		return "No notifications are set up, so the code is only here."
+	case sent == "":
+		return "The notification failed (" + failed + "), so the code is only here."
+	case failed == "":
+		return "Notification handed over to " + sent + "."
+	}
+	return "Notification handed over to " + sent + ", but not to " + failed + "."
 }

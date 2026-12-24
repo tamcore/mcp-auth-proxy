@@ -38,6 +38,7 @@
     const focused = region.contains(document.activeElement) && document.activeElement.closest("form")?.action;
     region.replaceChildren(...next.childNodes);
     region.hidden = next.hidden;
+    region.dataset.rev = next.dataset.rev;
     window.proxyUI.localTimes();
     if (focused) [...region.querySelectorAll("form")].find((f) => f.action === focused)?.querySelector("button").focus();
     return true;
@@ -66,15 +67,15 @@
         return;
       }
       if (!res.ok) throw new Error(`pending list answered ${res.status}`);
-      const { ids, view } = await res.json();
+      const { rev, view } = await res.json();
       if (view !== region.dataset.view) {
         leave("/");
         return;
       }
-      const before = shown();
-      if ([...ids].sort().join() !== [...before].sort().join()) {
+      if (rev !== region.dataset.rev) {
+        const before = shown();
         if (!(await update())) return;
-        announce(before);
+        if (shown().sort().join() !== before.sort().join()) announce(before);
       }
       offline.hidden = true;
     } catch {

@@ -77,7 +77,7 @@ func TestUIHeadingsLinksAndContrastInBothThemes(t *testing.T) {
 			wantOneHeading(t, page, path)
 		}
 		gotoPath(t, page, "/")
-		link := page.GetByRole("link", playwright.PageGetByRoleOptions{Name: "Set one in Settings"})
+		link := page.GetByRole("link", playwright.PageGetByRoleOptions{Name: settingsLink})
 		wantContrast(t, "link in the text", link)
 		must(t, expect.Locator(link).ToHaveCSS("text-decoration-line", "underline"))
 	}

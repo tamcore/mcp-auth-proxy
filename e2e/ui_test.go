@@ -94,6 +94,10 @@ const logoutButton = "Log out everywhere"
 
 const auditPath = "/portal/audit"
 
+const savePushButton = "Save and send test push"
+
+const settingsLink = "Set them up in Settings"
+
 const passkeyButton = "Sign in with a passkey"
 
 const browserZone = "Asia/Kathmandu" // +05:45: every local minute differs from UTC
@@ -192,11 +196,11 @@ func TestUIPortalFlow(t *testing.T) {
 // uiSetPushTarget saves the fake ntfy as push target through the portal form.
 func uiSetPushTarget(t *testing.T, e *env, page playwright.Page) {
 	t.Helper()
-	must(t, expect.Locator(page.GetByText("No push target set")).ToBeVisible())
-	must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: "Set one in Settings"}).Click())
+	must(t, expect.Locator(page.GetByText("No notifications are set up")).ToBeVisible())
+	must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: settingsLink}).Click())
 	must(t, page.Locator("#ntfy-url").Fill(e.ntfy.srv.URL))
 	must(t, page.Locator("#ntfy-topic").Fill("e2etopic"))
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Save and send test push"}).Click())
+	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: savePushButton}).Click())
 	must(t, expect.Locator(page.GetByText("Codes for your keys go to")).ToBeVisible())
 	gotoPath(t, page, "/")
 }

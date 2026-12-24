@@ -25,7 +25,8 @@ var launchBrowser = sync.OnceValues(func() (playwright.Browser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pw.Chromium.Launch()
+	return pw.Chromium.Launch(playwright.BrowserTypeLaunchOptions{
+		Args: []string{"--host-resolver-rules=MAP " + plainHost + " 127.0.0.1"}})
 })
 
 var expect = playwright.NewPlaywrightAssertions()

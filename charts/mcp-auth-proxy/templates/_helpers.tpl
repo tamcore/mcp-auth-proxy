@@ -80,6 +80,7 @@ listen_addr: {{ .Values.config.listenAddr | quote }}
 ops_listen_addr: "0.0.0.0:9090"
 state_dir: /data
 session_ttl: {{ .Values.config.sessionTTL | quote }}
+otp: {{ .Values.config.otp | toJson }}
 egress_restrict: {{ .Values.config.egressRestrict }}
 egress_allow: {{ .Values.config.egressAllow | toJson }}
 trusted_proxies: {{ .Values.config.trustedProxies | toJson }}
@@ -89,5 +90,7 @@ admins: {{ .Values.config.admins | toJson }}
 audit: {{ .Values.config.audit | toJson }}
 upstreams: {{ .Values.config.upstreams | toJson }}
 oauth:
+  token_ttl: {{ .Values.config.oauthTokenTTL | quote }}
+  authorize_code_ttl: {{ .Values.config.oauthAuthorizeCodeTTL | quote }}
   clients: {{ .Values.config.oauthClients | toJson }}
 {{- end }}

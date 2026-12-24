@@ -40,6 +40,13 @@ config:
   # The container port follows it; service.port is independent.
   listenAddr: "0.0.0.0:8080"
   sessionTTL: 8h
+  # One-time codes: length, lifetime, wrong attempts before a code is used up,
+  # and the time in which a new blocked call does not send another push.
+  otp:
+    digits: 5
+    expiry: 3m
+    attempts: 3
+    renotify_floor: 30s
   # true: users' own upstreams, ntfy servers and Web Push endpoints must
   # resolve to public addresses unless listed in egressAllow (CIDR prefixes or
   # exact host names, e.g. ["192.168.1.0/24", "ntfy.example.com"]).
@@ -64,6 +71,10 @@ config:
   upstreams: []
   #   - name: echo
   #     command: ["mcp-auth-proxy", "dev-echo"]
+  # Lifetimes of the access tokens and the authorization codes that the proxy
+  # gives to OAuth clients.
+  oauthTokenTTL: 24h
+  oauthAuthorizeCodeTTL: 10m
   # Client-facing OAuth clients of the proxy's authorization server.
   oauthClients: []
   #   - client_id: claude
@@ -124,6 +135,13 @@ httpRoute:
 # Extra CA certificates (PEM) trusted for outgoing TLS to users' ntfy servers and upstreams,
 # e.g. a private root CA. Added to the system roots, not replacing them.
 extraCACerts: ""
+
+# More environment variables of the container, as Kubernetes EnvVar entries.
+# Upstreams with a command get them too. MCP_PROXY_* variables take precedence
+# over config.
+extraEnv: []
+#   - name: EXAMPLE_API_TOKEN
+#     valueFrom: {secretKeyRef: {name: example, key: token}}
 
 resources: {}
 #   requests: {cpu: 10m, memory: 32Mi}

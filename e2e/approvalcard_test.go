@@ -48,7 +48,7 @@ func TestUIApprovalCardIsReadable(t *testing.T) {
 	uiAcceptInvite(t, page, logs, "alice")
 	must(t, page.Locator("#up-name").Fill("weather"))
 	must(t, page.Locator("#up-url").Fill(weatherUpstream(t)))
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Add server"}).Click())
+	must(t, page.Locator("form[action='/portal/upstream'] button").Click())
 	must(t, expect.Locator(page.Locator("[data-tools=weather]")).ToBeVisible())
 	longLabel := strings.Repeat("notebook", 10)
 	for label, tool := range map[string]string{"Notebook": forecastTool, longLabel: longTool} {
@@ -101,7 +101,7 @@ func assertDecisionFocusOrder(t *testing.T, page playwright.Page, cards playwrig
 
 func weatherUpstream(t *testing.T) string {
 	t.Helper()
-	srv := mcp.NewServer(&mcp.Implementation{Name: "weather", Version: "dev"}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "weather", Version: "test"}, nil)
 	for _, name := range []string{forecastTool, longTool} {
 		srv.AddTool(&mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}},
 			func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {

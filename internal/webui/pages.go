@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
@@ -13,11 +14,13 @@ func navUser(u *store.User) *view.User {
 	return &view.User{Name: u.Username, Admin: u.Admin}
 }
 
+// source names where a server is, without the parts of its address or command
+// that can carry a credential.
 func source(url string, command []string) string {
 	if url != "" {
-		return url
+		return scrub.URL(url)
 	}
-	return "command: " + strings.Join(command, " ")
+	return "command: " + scrub.Command(command)
 }
 
 func portalData(globals []config.UpstreamConfig, own []*store.UserUpstream,

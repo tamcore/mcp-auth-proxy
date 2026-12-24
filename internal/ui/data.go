@@ -140,6 +140,7 @@ type SettingsData struct {
 	Error          string
 	Flash          string
 	NotifyURL      string
+	NotifyServer   string // NotifyURL without its path
 	NotifyTopic    string
 	NotifyHasToken bool
 	// FormURL and FormTopic prefill the push target form: the saved target, or

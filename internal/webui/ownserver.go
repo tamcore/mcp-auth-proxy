@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
-	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 const (
@@ -133,7 +133,7 @@ func (ui *WebUI) checkOwnServer(r *http.Request, user *store.User, up *store.Use
 	}
 	if err := ui.probeMCP(r.Context(), up); err != nil {
 		ui.logger.Warn("own upstream is not an MCP server", "user", user.Username, "upstream", up.Name,
-			"error", upstream.ScrubError(err))
+			"error", scrub.Error(err))
 		return &fieldError{urlField, "This address did not answer as an MCP server."}
 	}
 	return nil

@@ -14,7 +14,7 @@
 | `trusted_proxies` | `[]` | CIDRs of the HTTP reverse proxies in front of the app. When the TCP peer is one of them, the client address for per-key networks is the rightmost `X-Forwarded-For` entry (the address that connected to that proxy); entries further left are client-controlled and ignored. One proxy layer only. Empty: the peer address is the client. Every peer in these ranges is trusted to name the client, so no other workload in them may reach the app port directly: list only the proxies, or isolate the app (chart `networkPolicy`). A TCP tunnel that ends at the proxy cannot forge an address, because the proxy appends the tunnel's own address; all of the tunnel's clients then share that address, so never pre-authorize it. |
 | `otp.digits` / `expiry` / `attempts` / `renotify_floor` | `5` / `3m` / `3` / `30s` | OTP gate tuning |
 | `users` / `admins` | – | user names (at most 64 bytes, unique case-insensitively); the admin role is set only here, for all stored accounts, on every start (see [account lifecycle](usage.md#account-lifecycle)) |
-| `audit.enabled` / `log_responses` / `retention` | `true` / `false` / `720h` | per-user audit log of tool calls |
+| `audit.enabled` / `log_responses` / `retention` | `true` / `false` / `720h` | per-user audit log of tool calls; `retention` covers the database, not the service log (see [What the audit log records](deployment.md#what-the-audit-log-records)) |
 | `upstreams[]` | – | `name` + exactly one of `url` / `command`, optional `users`, `headers`, `oauth` |
 | `oauth.token_ttl` | `24h` | `map_` access token lifetime (no refresh tokens in v1) |
 | `oauth.authorize_code_ttl` | `10m` | single-use authorization code lifetime |

@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/version"
 )
 
@@ -278,7 +279,7 @@ func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callSt
 		perr = pstatus.wrap(ctx, perr)
 	}
 	u.logger.Info("upstream session lost, reconnecting", "upstream", u.cfg.Name,
-		"reason", FailureReason(perr), "status", code, "error", ScrubError(perr))
+		"reason", FailureReason(perr), "status", code, "error", scrub.Error(perr))
 	u.drop(sess)
 	rctx, status := withCallStatus(ctx)
 	sess, _, _, err = u.connect(rctx)

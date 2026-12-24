@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 	"github.com/tamcore/mcp-auth-proxy/internal/webpush"
@@ -96,8 +97,9 @@ func (ui *WebUI) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 		P256dh: req.Keys.P256dh, Auth: req.Keys.Auth, Label: deviceLabel(req.Label), CreatedAt: time.Now().UTC()}
 	test := webpush.Payload{Title: "mcp-auth-proxy", Body: "Push notifications are on for this device."}
 	if err := ui.Devices.Send(r.Context(), sub, test); err != nil {
-		ui.logger.Warn("push subscription rejected: test push failed", "user", user.Username, "error", err)
-		writeJSON(w, http.StatusBadRequest, map[string]string{errorField: "test push failed: " + err.Error()})
+		ui.logger.Warn("push subscription rejected: test push failed", "user", user.Username,
+			"server", scrub.URL(sub.Endpoint), "error", scrub.Error(err))
+		writeJSON(w, http.StatusBadRequest, map[string]string{errorField: "test push failed: " + scrub.Cause(err)})
 		return
 	}
 	if err := ui.store.SavePushSubscription(r.Context(), sub); err != nil {

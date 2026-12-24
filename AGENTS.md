@@ -34,6 +34,7 @@ internal/
   ntfy/                  per-user push (validate, publish) + log-only fallback; fans out to webpush
   egress/                SSRF guard for user-controlled destinations (own upstreams, ntfy, Web Push)
   clientip/              client address behind trusted proxies; CIDR parsing and matching
+  scrub/                 addresses and errors without credentials, for pages and logs
   webpush/               Web Push to subscribed browsers/devices (VAPID keys, RFC 8291 via webpush-go)
   mcpserver/             per-key MCP server, namespaced tools, auth tool
   ui/                    HTML templates, Tailwind CSS, theme JS; /static/ handler

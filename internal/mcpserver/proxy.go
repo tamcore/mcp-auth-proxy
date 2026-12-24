@@ -19,6 +19,7 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/metrics"
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
@@ -148,7 +149,7 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 	}
 	if err != nil {
 		p.logger.Error("upstream call failed", "upstream", upstreamName, "tool", toolName,
-			"error", upstream.ScrubError(err))
+			"error", scrub.Error(err))
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, took)
 		p.audit(rctx, key, fullName, args, nil, store.AuditFailed)
 		msg := fmt.Sprintf("Tool %q failed on upstream %q: %s.", fullName, upstreamName, upstream.FailureReason(err))

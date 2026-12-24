@@ -85,6 +85,18 @@ The `mcp_proxy_key_*` gauges are read from the database on every scrape, so they
 
 `serve` logs JSON to stdout: one `http request` line per request (credential path segments redacted, no query string) and one `tool call` line per audit entry, with its `outcome` (`success`, `tool_error`, or `failed` when the server gave no answer). Every other command logs to stderr.
 
+Failed requests to upstreams, ntfy and push services are logged with the server (scheme and host only) and the reason, without paths, queries, tokens or session IDs. Pages name one of a few causes, for example "it refused the connection" or "it answered 403 Forbidden", and show a server as scheme and host or as the name of its program.
+
+### What the audit log records
+
+| Setting | Database and `tool call` log line |
+|---------|-----------------------------------|
+| `audit.enabled: false` | nothing |
+| `audit.enabled: true` | tool, outcome and the **full arguments** of each call |
+| `audit.enabled: true`, `audit.log_responses: true` | also the **full result** |
+
+This is intended and not redacted: a secret that a client passes as an argument, or that a tool returns, is recorded. `audit.retention` removes old entries only from the database. How long the service log keeps its copy depends on your log collection. Calls of keys without an owner are not recorded.
+
 ## Upgrades and backups
 
 Schema migrations run on start and are forward-only. Before it migrates an existing database, the proxy writes a snapshot `proxy.db.pre-v<N>.bak` next to it; prune old snapshots by hand. A build refuses a database newer than itself, and one whose recorded migrations (name and checksum) differ from its own. A leftover snapshot is reused only if it is a valid database at the expected version. Back up `proxy.db`, `sign.secret` and `vapid.json` together.

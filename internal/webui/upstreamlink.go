@@ -2,11 +2,13 @@ package webui
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
@@ -80,7 +82,7 @@ func (ui *WebUI) handleUpstreamLink(w http.ResponseWriter, r *http.Request) {
 	up := upstream.NewFromConfig(c, ui.store, nil, ui.logger).WithOwner(user.ID)
 	req, err := up.BeginLink(ui.linkCallbackURL())
 	if err != nil {
-		ui.logger.Error("begin upstream link", "upstream", c.Name, "error", upstream.ScrubError(err))
+		ui.logger.Error("begin upstream link", "upstream", c.Name, "error", scrub.Error(err))
 		http.Error(w, "could not start link", http.StatusInternalServerError)
 		return
 	}
@@ -105,7 +107,7 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 	}
 	if e := q.Get("error"); e != "" {
 		ui.renderPortal(w, r, user, http.StatusBadRequest,
-			view.PortalData{Error: "Authorization for " + l.name + " failed: " + e})
+			view.PortalData{Error: "Authorization for " + l.name + " failed: " + linkError(e)})
 		return
 	}
 	c, ok := ui.oauthUpstream(l.name, user.Username)
@@ -116,7 +118,7 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 	up := upstream.NewFromConfig(c, ui.store, nil, ui.logger).WithOwner(user.ID)
 	if err := up.FinishLink(r.Context(), l.req, q.Get("code")); err != nil {
 		ui.logger.Error("finish upstream link", "upstream", l.name, "user", user.Username,
-			"error", upstream.ScrubError(err))
+			"error", scrub.Error(err))
 		ui.renderPortal(w, r, user, http.StatusBadGateway,
 			view.PortalData{Error: "Linking " + l.name + " failed. Try again later."})
 		return
@@ -124,4 +126,13 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 	ui.upstreamsChanged(user.ID)
 	ui.logger.Info("upstream linked", "upstream", l.name, "user", user.Username)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// linkError returns the error code of an authorization server if it looks like
+// one of the OAuth codes, for example access_denied. It drops any other text.
+func linkError(code string) string {
+	if regexp.MustCompile(`^[a-z_]{1,40}$`).MatchString(code) {
+		return code
+	}
+	return "unknown error"
 }

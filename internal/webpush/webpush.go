@@ -19,6 +19,7 @@ import (
 
 	wp "github.com/SherClockHolmes/webpush-go"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
@@ -124,7 +125,7 @@ func (s *Sender) Send(ctx context.Context, sub *store.PushSubscription, p Payloa
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return errGone
 	case resp.StatusCode/100 != 2:
-		return fmt.Errorf("webpush: push service answered %d", resp.StatusCode)
+		return fmt.Errorf("webpush: push service: %w", scrub.StatusError(resp.StatusCode))
 	}
 	return nil
 }

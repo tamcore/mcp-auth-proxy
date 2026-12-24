@@ -1,11 +1,15 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,6 +155,44 @@ func TestCancelledCallIsRecordedOnce(t *testing.T) {
 		}
 		if tc.audit && (entries[0].Outcome != store.AuditFailed || entries[0].Response != nil) {
 			t.Errorf("%+v: entry %+v", tc, entries[0])
+		}
+	}
+}
+
+// TestPayloadsAreRecordedAsConfigured checks the intended record of arguments
+// and results, in the database and in the service log.
+func TestPayloadsAreRecordedAsConfigured(t *testing.T) {
+	const argument, result = "ARGUMENT-MARKER", "RESULT-MARKER"
+	for name, tc := range map[string]struct{ audit, responses, wantArgument, wantResult bool }{
+		"audit off":               {false, false, false, false},
+		"audit off, responses on": {false, true, false, false},
+		"audit on":                {true, false, true, false},
+		"audit on, responses on":  {true, true, true, true},
+	} {
+		p, _, key := newTestProxy(t, echoUpstream(t).URL)
+		p.auditEnabled, p.logResponses = tc.audit, tc.responses
+		var logs bytes.Buffer
+		p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+		uid := "u_payload"
+		if err := p.store.CreateUser(t.Context(), &store.User{ID: uid, Username: "p", CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		key.UserID = &uid
+		p.audit(t.Context(), key, "echo__echo", json.RawMessage(`{"text":"`+argument+`"}`),
+			&mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: result}}}, store.AuditSuccess)
+		entries, err := p.store.ListAuditForUser(t.Context(), uid, store.AuditQuery{Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := json.Marshal(entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for where, text := range map[string]string{"database": string(stored), "log": logs.String()} {
+			if strings.Contains(text, argument) != tc.wantArgument || strings.Contains(text, result) != tc.wantResult {
+				t.Errorf("%s: the %s has arguments %v, results %v", name, where,
+					strings.Contains(text, argument), strings.Contains(text, result))
+			}
 		}
 	}
 }

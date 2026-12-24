@@ -136,7 +136,11 @@ func (s *Sessions) Clear(w http.ResponseWriter) {
 func (s *Sessions) Require(w http.ResponseWriter, r *http.Request, st *store.Store) (*store.User, bool) {
 	u, ok := s.User(r, st)
 	if !ok {
-		http.Redirect(w, r, "/login?next="+r.URL.Path, http.StatusFound)
+		target := LoginURL(r.URL.RequestURI(), false)
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			target = LoginURL("/", true) // form actions have no GET page
+		}
+		http.Redirect(w, r, target, http.StatusFound)
 		return nil, false
 	}
 	return u, true

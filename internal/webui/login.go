@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -15,8 +16,20 @@ func (ui *WebUI) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
-	next := safeNext(r.URL.Query().Get("next"))
-	ui.pages.Render(w, http.StatusOK, "login", page("Log in", nil, view.LoginData{Next: next}))
+	q := r.URL.Query()
+	ui.pages.Render(w, http.StatusOK, "login", page("Log in", nil, view.LoginData{
+		Next: safeNext(q.Get("next")), Expired: q.Has("expired"),
+	}))
+}
+
+// LoginURL is the login page that returns to the local request URI next.
+// expired explains that a form was not submitted because the session ended.
+func LoginURL(next string, expired bool) string {
+	q := url.Values{"next": {next}}
+	if expired {
+		q.Set("expired", "1")
+	}
+	return "/login?" + q.Encode()
 }
 
 func (ui *WebUI) handleLogin(w http.ResponseWriter, r *http.Request) {

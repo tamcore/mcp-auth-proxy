@@ -10,6 +10,8 @@ import (
 type LoginData struct {
 	Next  string
 	Error string
+	// Expired explains that a submitted form was dropped with the session.
+	Expired bool
 }
 
 // InviteData feeds invite.tmpl.

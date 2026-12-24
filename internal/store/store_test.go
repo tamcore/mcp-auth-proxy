@@ -139,13 +139,15 @@ func TestChallengeReserveAndResolveOnlyWhilePending(t *testing.T) {
 	if err := st.CreateKey(ctx, newTestKey(testKeyID, "h", now)); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateChallenge(ctx, newTestChallenge("c1", "h1", "t", now, now.Add(time.Minute))); err != nil {
+	ch := newTestChallenge("c1", "h1", "t", now, now.Add(time.Minute))
+	if err := st.CreateChallenge(ctx, ch); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := st.ReserveAttempt(ctx, "c1", 1); err != nil || n != 1 {
+	noWait := func(int) time.Duration { return 0 }
+	if n, err := st.ReserveAttempt(ctx, ch, 1, now, noWait); err != nil || n != 1 {
 		t.Fatalf("reserve: %d %v", n, err)
 	}
-	if _, err := st.ReserveAttempt(ctx, "c1", 1); !errors.Is(err, ErrNotPending) {
+	if _, err := st.ReserveAttempt(ctx, ch, 1, now, noWait); !errors.Is(err, ErrNotPending) {
 		t.Fatalf("no attempt left must be ErrNotPending, got %v", err)
 	}
 	if err := st.ResolveChallenge(ctx, "c1", ChallengeApproved); err != nil {

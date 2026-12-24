@@ -38,12 +38,14 @@ type Key struct {
 	// tool calls from TrustedCIDRs skip the one-time code.
 	AllowedCIDRs []netip.Prefix
 	TrustedCIDRs []netip.Prefix
+	// CodeWaitUntil is set after too many wrong codes: no code is accepted before.
+	CodeWaitUntil *time.Time
 	// row is the key's database row; 0 for a key that was not loaded.
 	row int64
 }
 
 const keyColumns = `rowid, id, kind, label, secret_hash, upstreams, ttl_seconds, created_at, revoked_at, user_id,
-    last_used_at, last_success_at, allowed_cidrs, trusted_cidrs`
+    last_used_at, last_success_at, allowed_cidrs, trusted_cidrs, code_wait_until`
 
 // Revoked reports whether the key has been revoked.
 func (k *Key) Revoked() bool { return k.RevokedAt != nil }
@@ -268,9 +270,9 @@ func (s *Store) setKeyTime(ctx context.Context, column, id string, at time.Time)
 func scanKeyRow(sc scanner) (*Key, error) {
 	var k Key
 	var ups, created, allowed, trusted string
-	var revoked, userID, used, success any
+	var revoked, userID, used, success, wait any
 	cols := []any{&k.row, &k.ID, &k.Kind, &k.Label, &k.SecretHash, &ups, &k.TTLSeconds, &created, &revoked, &userID,
-		&used, &success, &allowed, &trusted}
+		&used, &success, &allowed, &trusted, &wait}
 	if err := sc.Scan(cols...); err != nil {
 		if isNoRows(err) {
 			return nil, ErrNotFound
@@ -293,7 +295,7 @@ func scanKeyRow(sc scanner) (*Key, error) {
 	for _, f := range []struct {
 		raw any
 		dst **time.Time
-	}{{revoked, &k.RevokedAt}, {used, &k.LastUsedAt}, {success, &k.LastSuccessAt}} {
+	}{{revoked, &k.RevokedAt}, {used, &k.LastUsedAt}, {success, &k.LastSuccessAt}, {wait, &k.CodeWaitUntil}} {
 		if *f.dst, err = optionalTime(f.raw); err != nil {
 			return nil, err
 		}

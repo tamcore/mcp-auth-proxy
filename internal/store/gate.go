@@ -84,10 +84,14 @@ func (s *Store) GrantSession(ctx context.Context, sess *Session, challengeID str
 
 // GrantSessionByCode is GrantSession after a right code. It uses an attempt of
 // the challenge in the same transaction: without one left it returns
-// ErrNotPending, and after a failure the attempt is still there.
+// ErrNotPending, while the key must wait a WaitError, and after a failure the
+// attempt is still there.
 func (s *Store) GrantSessionByCode(ctx context.Context, sess *Session, challengeID string, maxAttempts int) error {
 	return s.grantSession(ctx, sess, func(tx *sql.Tx) error {
-		if _, err := reserveAttempt(ctx, tx, challengeID, maxAttempts); err != nil {
+		if _, err := codeWait(ctx, tx, sess.KeyID, sess.CreatedAt); err != nil {
+			return err
+		}
+		if _, err := useAttempt(ctx, tx, challengeID, maxAttempts); err != nil {
 			return err
 		}
 		return approveChallenge(ctx, tx, challengeID, sess.KeyID)
@@ -120,6 +124,9 @@ ON CONFLICT (key_id) DO UPDATE SET created_at = excluded.created_at,
 		return ErrNotFound
 	}
 	if err := supersedePending(ctx, tx, sess.KeyID, sess.CreatedAt); err != nil {
+		return err
+	}
+	if err := forgetWrongCodes(ctx, tx, sess.KeyID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -279,7 +286,8 @@ func (s *Store) CreateChallenge(ctx context.Context, ch *Challenge) error {
 
 // OpenChallenge is CreateChallenge, but keeps a pending challenge that is
 // younger than recent and returns it. Otherwise it returns ch. Parallel calls
-// for one key therefore get the same challenge.
+// for one key therefore get the same challenge. It returns a WaitError after
+// wrong codes, or if a request younger than recent was denied or used up.
 func (s *Store) OpenChallenge(ctx context.Context, ch *Challenge, recent time.Duration) (*Challenge, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -292,6 +300,9 @@ func (s *Store) OpenChallenge(ctx context.Context, ch *Challenge, recent time.Du
 	case !errors.Is(err, ErrNotFound):
 		return nil, err
 	}
+	if _, err := codeWait(ctx, tx, ch.KeyID, ch.CreatedAt); err != nil {
+		return nil, err
+	}
 	open, err := getChallenge(ctx, tx, `key_id = ? AND status = ?`, []any{ch.KeyID, ChallengePending})
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
@@ -299,6 +310,9 @@ func (s *Store) OpenChallenge(ctx context.Context, ch *Challenge, recent time.Du
 	isRecent := err == nil && ch.CreatedAt.Before(open.ExpiresAt) && ch.CreatedAt.Sub(open.CreatedAt) < recent
 	if recent > 0 && isRecent {
 		return open, nil
+	}
+	if err := afterClosed(ctx, tx, ch.KeyID, ch.CreatedAt, recent); err != nil {
+		return nil, err
 	}
 	if err := insertChallenge(ctx, tx, ch); err != nil {
 		return nil, err
@@ -321,27 +335,6 @@ SELECT ?, id, ?, ?, ?, ?, ?, ? FROM keys WHERE id = ? AND revoked_at IS NULL`,
 		return cmp.Or(err, ErrNotFound)
 	}
 	return nil
-}
-
-// ReserveAttempt counts one wrong OTP attempt on a pending challenge before the
-// client hears about it, so parallel guesses never exceed max; it returns the
-// new count, or ErrNotPending when no attempt is left.
-func (s *Store) ReserveAttempt(ctx context.Context, id string, maxAttempts int) (int, error) {
-	return reserveAttempt(ctx, s.db, id, maxAttempts)
-}
-
-func reserveAttempt(ctx context.Context, q rowQuerier, id string, maxAttempts int) (int, error) {
-	var n int
-	err := q.QueryRowContext(ctx,
-		`UPDATE challenges SET attempts = attempts + 1 WHERE id = ? AND status = ? AND attempts < ? RETURNING attempts`,
-		id, ChallengePending, maxAttempts).Scan(&n)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotPending
-	}
-	if err != nil {
-		return 0, fmt.Errorf("store: reserve attempt: %w", err)
-	}
-	return n, nil
 }
 
 // ResolveChallenge moves a pending challenge to status, or returns

@@ -35,7 +35,8 @@ const (
 	AuthExpired     = "expired"
 	AuthExhausted   = "exhausted"
 	AuthNoChallenge = "no_challenge"
-	AuthError       = "error" // the gate failed, e.g. a database error
+	AuthWaiting     = "waiting" // too many wrong codes; the code was not checked
+	AuthError       = "error"   // the gate failed, e.g. a database error
 )
 
 const (

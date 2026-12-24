@@ -218,6 +218,11 @@ func (p *Proxy) callAuth(ctx context.Context, key *store.Key, otp string) (*mcp.
 		p.metrics.Auth(who, metrics.AuthGranted)
 		return textResult(gate.AuthorizedMessage(expiry)), nil
 	}
+	if wait, ok := errors.AsType[*store.WaitError](err); ok {
+		p.logger.Warn("one-time code not checked: too many wrong codes", "key", key.ID, "until", wait.Until)
+		p.metrics.Auth(who, metrics.AuthWaiting)
+		return errorResult(gate.WaitMessage(wait)), nil
+	}
 	result := metrics.AuthError
 	switch {
 	case errors.Is(err, gate.ErrNoChallenge), errors.Is(err, gate.ErrNotPending):
@@ -241,7 +246,8 @@ func authFailureMessage(err error) string {
 		return "Wrong one-time code. Ask the owner for the current code (phone notification or web portal) " +
 			"and call `auth` again."
 	case errors.Is(err, gate.ErrExhausted):
-		return "No attempts left for this code. Retry the blocked tool call to receive a fresh code."
+		return "No attempts left for this code. Do not guess. " +
+			"Retry the blocked tool call; it says when a new code is possible."
 	case errors.Is(err, gate.ErrExpired):
 		return "The one-time code expired. Retry the blocked tool call to receive a fresh code."
 	case errors.Is(err, gate.ErrNoChallenge), errors.Is(err, gate.ErrNotPending):

@@ -83,13 +83,17 @@ func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *stor
 		data.Notice = spentForm(data.Keys, created)
 	}
 	ui.notifyAndPending(r, user, &data)
-	ends, err := ui.store.SessionEnds(r.Context(), user.ID, time.Now().UTC())
+	now := time.Now().UTC()
+	ends, err := ui.store.SessionEnds(r.Context(), user.ID, now)
 	if err != nil {
 		ui.logger.Error("list sessions", "error", err)
 	}
 	for i := range data.Keys {
 		if end, ok := ends[data.Keys[i].ID]; ok {
 			data.Keys[i].AuthorizedUntil = &end
+		}
+		if wait := data.Keys[i].CodeWaitUntil; wait != nil && !now.Before(*wait) {
+			data.Keys[i].CodeWaitUntil = nil
 		}
 	}
 	ui.pages.Render(w, status, "portal", page("mcp-auth-proxy", user, data))

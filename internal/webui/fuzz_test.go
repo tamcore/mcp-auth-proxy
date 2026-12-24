@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 	"unicode"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
 func FuzzSafeNext(f *testing.F) {
@@ -28,13 +30,15 @@ func FuzzSafeNext(f *testing.F) {
 
 func FuzzSessionVerify(f *testing.F) {
 	s := NewSessions([]byte("0123456789abcdef0123456789abcdef"), func() time.Time { return time.Unix(1_800_000_000, 0) })
-	f.Add(s.Issue("alice"))
+	issued := s.IssueFor(&store.User{Username: testAlice, PasswordHash: "h"})
+	f.Add(issued)
 	f.Add("YWxpY2U.1800086400.00")
+	f.Add("YWxpY2U.1800086400.00.00")
 	f.Add("..")
 	f.Fuzz(func(t *testing.T, cookie string) {
-		name, ok := s.Verify(cookie)
-		if ok && s.Issue(name) != cookie {
-			t.Fatalf("accepted a cookie the signer never issued: %q", cookie)
+		_, ok := s.verify(cookie)
+		if ok != (cookie == issued) {
+			t.Fatalf("accepted is %v for %q, issued was %q", ok, cookie, issued)
 		}
 	})
 }

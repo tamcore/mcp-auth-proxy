@@ -19,7 +19,7 @@ func TestEveryChangeMovesTheCutoff(t *testing.T) {
 		func() error { return st.SetUserDisabled(t.Context(), offUser, true, now) },
 		func() error { return st.SetUserDisabled(t.Context(), offUser, false, now) },
 		func() error { return st.SetSessionsSince(t.Context(), offUser, next) },
-		func() error { _, err := st.SetUserPassword(t.Context(), offUser, "h1", next); return err },
+		func() error { _, err := st.SetUserPassword(t.Context(), &User{ID: offUser}, "h1", next); return err },
 		func() error { _, err := st.ConsumeInvite(t.Context(), invite, "h2", now, next); return err },
 		func() error { return st.SetUserDisabled(t.Context(), offUser, true, now) },
 		func() error { return st.SetUserDisabled(t.Context(), offUser, false, now) },
@@ -51,7 +51,8 @@ func TestEveryChangeMovesTheCutoff(t *testing.T) {
 
 func TestCutoffFollowsTheClock(t *testing.T) {
 	st, later := seedDisable(t, nowUTC()), nowUTC().Add(time.Hour)
-	if cutoff, err := st.SetUserPassword(t.Context(), offUser, "h3", later); err != nil || !cutoff.Equal(later) {
+	cutoff, err := st.SetUserPassword(t.Context(), &User{ID: offUser}, "h3", later)
+	if err != nil || !cutoff.Equal(later) {
 		t.Errorf("the cutoff does not follow the clock: %v, %v", cutoff, err)
 	}
 	if err := st.SetSessionsSince(t.Context(), "u_none", later); !errors.Is(err, ErrNotFound) {

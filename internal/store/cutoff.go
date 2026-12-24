@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -60,13 +61,21 @@ func (s *Store) SetSessionsSince(ctx context.Context, userID string, t time.Time
 	return err
 }
 
-// SetUserPassword sets a user's password hash and, in the same write, logs out
-// every web session like SetSessionsSince. It returns the cutoff.
-func (s *Store) SetUserPassword(ctx context.Context, userID, hash string, sessionsSince time.Time) (time.Time, error) {
-	return s.withCutoff(ctx, userID, sessionsSince, func(tx *sql.Tx, cutoff string) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, sessions_since = ? WHERE id = ?`,
-			hash, cutoff, userID); err != nil {
+// SetUserPassword replaces the password hash of user and, in the same write, logs
+// out every web session like SetSessionsSince. It returns the cutoff. If the
+// stored hash is no longer the one in user, it changes nothing and returns
+// ErrNotFound.
+func (s *Store) SetUserPassword(ctx context.Context, user *User, hash string,
+	sessionsSince time.Time) (time.Time, error) {
+	return s.withCutoff(ctx, user.ID, sessionsSince, func(tx *sql.Tx, cutoff string) error {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE users SET password_hash = ?, sessions_since = ? WHERE id = ? AND password_hash = ?`,
+			hash, cutoff, user.ID, user.PasswordHash)
+		if err != nil {
 			return fmt.Errorf("store: set password: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return cmp.Or(err, ErrNotFound)
 		}
 		return nil
 	})

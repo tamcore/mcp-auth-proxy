@@ -77,7 +77,11 @@ func populatedPortal(tb testing.TB, keys, otherUsers int) (render func() string,
 		linkUpstream(tb, st, fmt.Sprintf("other%d", i), "oauth-b")
 	}
 	linkUpstream(tb, st, testAlice, "oauth-a")
-	cookie := &http.Cookie{Name: SessionCookie, Value: ui.sessions.Issue(testAlice)}
+	alice, err := st.UserByName(tb.Context(), testAlice)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: SessionCookie, Value: ui.sessions.IssueFor(alice)}
 	return func() string {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(tb.Context(), http.MethodGet, ts.URL+"/", nil)

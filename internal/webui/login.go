@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,10 +65,30 @@ func (ui *WebUI) handleLogin(w http.ResponseWriter, r *http.Request) {
 		ui.loginFailed(w, r, http.StatusUnauthorized, "Wrong username or password.")
 		return
 	}
+	session, ok := ui.completeLogin(w, r, user)
+	if !ok {
+		return
+	}
 	ui.logins.reset(username)
 	ui.logger.Info("login ok", "user", user.Username, "remote", r.RemoteAddr)
-	ui.sessions.Set(w, ui.sessions.IssueFor(user))
+	ui.sessions.Set(w, session)
 	http.Redirect(w, r, safeNext(r.PostForm.Get("next")), http.StatusFound)
+}
+
+// completeLogin issues a session, or answers the request if the account changed
+// since user was read, for example while the password check waited for a slot.
+func (ui *WebUI) completeLogin(w http.ResponseWriter, r *http.Request, user *store.User) (string, bool) {
+	session := ui.sessions.IssueFor(user)
+	_, err := ui.sessions.resolve(r.Context(), session, ui.store)
+	switch {
+	case errors.Is(err, errSignedOut):
+		ui.logger.Warn("login refused: account changed during the login", "user", user.Username, "remote", r.RemoteAddr)
+		ui.loginFailed(w, r, http.StatusUnauthorized, "Wrong username or password.")
+	case err != nil:
+		ui.logger.Error("login: check the account again", "user", user.Username, "error", err)
+		http.Error(w, "could not check your login, try again", http.StatusServiceUnavailable)
+	}
+	return session, err == nil
 }
 
 // checkPassword runs bcrypt in one of maxPasswordChecks slots, so a login flood

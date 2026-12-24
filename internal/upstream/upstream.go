@@ -142,7 +142,9 @@ func (u *Upstream) transport() (mcp.Transport, *child, error) {
 		hc := u.httpClientWithAuth()
 		// The proxy has no use for messages outside of its requests, and a server
 		// that does not answer the request for them would block the connection.
-		return &mcp.StreamableClientTransport{Endpoint: u.cfg.URL, HTTPClient: hc, DisableStandaloneSSE: true}, nil, nil
+		return &mcp.StreamableClientTransport{Endpoint: u.cfg.URL, HTTPClient: hc, DisableStandaloneSSE: true,
+			MaxEventSize: maxResponseBytes, // 0 means no limit in go-sdk 1.8.0, not the documented default
+		}, nil, nil
 	}
 	c, err := u.newChild()
 	if err != nil {
@@ -152,7 +154,7 @@ func (u *Upstream) transport() (mcp.Transport, *child, error) {
 }
 
 // maxResponseBytes caps one upstream JSON-RPC response (a tools/list or a
-// tools/call result), so a hostile upstream cannot exhaust memory.
+// tools/call result), also one event of a streamed answer, so a hostile upstream cannot exhaust memory.
 const maxResponseBytes = 16 << 20
 
 func (u *Upstream) httpClientWithAuth() *http.Client {

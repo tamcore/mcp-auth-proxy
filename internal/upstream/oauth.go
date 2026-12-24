@@ -90,8 +90,8 @@ func (rt *authRoundTripper) send(req *http.Request, token string) (*http.Respons
 	if err == nil {
 		noteStatus(req, resp.StatusCode)
 	}
-	if err == nil && !isEventStream(resp.Header.Get("Content-Type")) {
-		// One JSON-RPC answer; SSE streams (GET, or a streamed POST answer) stay uncapped.
+	if err == nil && (resp.StatusCode/100 != 2 || !isEventStream(resp.Header.Get("Content-Type"))) {
+		// One JSON-RPC answer. In a stream, MaxEventSize caps each event.
 		resp.Body = http.MaxBytesReader(nil, resp.Body, maxResponseBytes)
 	}
 	return resp, err

@@ -92,6 +92,8 @@ func attr(t *testing.T, page playwright.Page, selector, name string) string {
 
 const logoutButton = "Log out everywhere"
 
+const auditPath = "/portal/audit"
+
 const passkeyButton = "Sign in with a passkey"
 
 const browserZone = "Asia/Kathmandu" // +05:45: every local minute differs from UTC
@@ -178,7 +180,7 @@ func TestUIPortalFlow(t *testing.T) {
 	confirmAction(t, own, deleteButton)
 	must(t, expect.Locator(own).ToHaveCount(0))
 
-	gotoPath(t, page, "/portal/audit")
+	gotoPath(t, page, auditPath)
 	must(t, expect.Locator(page.GetByTestId("audit-row").First()).ToContainText("echo__echo"))
 
 	gotoPath(t, page, "/admin")
@@ -294,7 +296,7 @@ func TestUIMobileNoHorizontalScroll(t *testing.T) {
 	uiAcceptInvite(t, page, logs, "alice")
 	must(t, page.Locator("#label").Fill("phone"))
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: createKeyButton}).Click())
-	for _, path := range []string{"", "/portal/audit", "/admin"} {
+	for _, path := range []string{"", auditPath, "/admin"} {
 		if path != "" {
 			gotoPath(t, page, path)
 		}

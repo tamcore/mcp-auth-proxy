@@ -6,6 +6,7 @@
     </div>
 {{end}}
 {{define "content"}}{{with .Data}}
+<h1 class="text-xl font-semibold text-slate-900 dark:text-white">Your MCP access</h1>
 {{with .Error}}<p class="alert-error" role="alert">{{.}}</p>{{end}}
 {{if .NoPushTarget}}<p class="alert-error" role="note">No push target set: codes for your keys only appear on this page. <a href="/settings">Set one in Settings</a>.</p>{{end}}
 <p class="sr-only" role="status" data-pending-news></p>

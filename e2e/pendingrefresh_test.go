@@ -3,6 +3,11 @@
 package e2e
 
 import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/mxschmitt/playwright-go"
@@ -38,6 +43,33 @@ func onePoll(t *testing.T, page playwright.Page) {
 	must(t, page.Clock().RunFor(5100))
 }
 
+// postDecision sends a signed decision. Its error never has the link.
+func postDecision(page playwright.Page, link string) error {
+	resp, err := page.Request().Post(link)
+	if err != nil {
+		return errors.New("the decision was not sent")
+	}
+	defer func() { _ = resp.Dispose() }()
+	if !resp.Ok() {
+		return fmt.Errorf("the decision was answered with %d", resp.Status())
+	}
+	return nil
+}
+
+func TestFailedDecisionNeverShowsTheLink(t *testing.T) {
+	e, _ := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	gone := httptest.NewServer(http.NotFoundHandler())
+	refused := gone.URL + "/deny/c1?sig=synthetic-signature"
+	for range 2 { // answered with 404, then without a server
+		err := postDecision(page, refused)
+		if err == nil || strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "/deny/") {
+			t.Error("the error is missing or shows the link")
+		}
+		gone.Close()
+	}
+}
+
 func TestUIPendingListStaysCurrentDuringEditing(t *testing.T) {
 	e, page, tokens := uiPortalWithKeys(t, "one", "two")
 	cards, news := page.Locator("[data-pending-id]"), page.Locator("[data-pending-news]")
@@ -55,9 +87,7 @@ func TestUIPendingListStaysCurrentDuringEditing(t *testing.T) {
 
 	_, err := page.Evaluate("() => document.activeElement.blur()")
 	must(t, err)
-	resp, err := page.Request().Post(attr(t, page, "[data-pending-region] form[action*='/deny/']", "action"))
-	must(t, err)
-	must(t, resp.Dispose())
+	must(t, postDecision(page, attr(t, page, "[data-pending-region] form[action*='/deny/']", "action")))
 	onePoll(t, page)
 	must(t, expect.Locator(cards).ToHaveCount(0))
 	must(t, expect.Locator(news).ToHaveText("Authorization requests changed. None open."))
@@ -95,6 +125,7 @@ func TestUIPendingPollSurvivesFailures(t *testing.T) {
 	} {
 		must(t, page.Route(pendingPoll, func(r playwright.Route) { _ = answer(r) }))
 		onePoll(t, page)
+		must(t, expect.Locator(offline).ToBeVisible())
 		must(t, expect.Locator(offline).ToContainText("may be out of date"))
 		must(t, page.Unroute(pendingPoll))
 		onePoll(t, page)
@@ -128,19 +159,20 @@ func TestUIPendingPollNeverOverlapsAndRestsWhileHidden(t *testing.T) {
 	}
 	must(t, fulfill(first, 200, emptyList(t, page)))
 
-	setHidden := func(hidden bool) {
-		t.Helper()
-		_, err := page.Evaluate(`(hidden) => {
-  Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
-  document.dispatchEvent(new Event("visibilitychange"));
-}`, hidden)
-		must(t, err)
-	}
-	setHidden(true)
+	setHidden(t, page, true)
 	must(t, page.Clock().RunFor(60_000))
 	if n := len(polls); n != 0 {
 		t.Fatalf("%d checks while the tab was hidden", n)
 	}
-	setHidden(false) // checks at once, without waiting for the interval
+	setHidden(t, page, false) // checks at once, without waiting for the interval
 	must(t, fulfill(<-polls, 200, emptyList(t, page)))
+}
+
+func setHidden(t *testing.T, page playwright.Page, hidden bool) {
+	t.Helper()
+	_, err := page.Evaluate(`(hidden) => {
+  Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}`, hidden)
+	must(t, err)
 }

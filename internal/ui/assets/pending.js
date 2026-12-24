@@ -13,8 +13,8 @@
 
   // The page belongs to a login that ended: remove it at once and go on.
   const leave = (url) => {
+    left = true;
     clearInterval(timer);
-    document.removeEventListener("visibilitychange", check);
     document.body.replaceChildren();
     location.replace(url);
   };
@@ -53,9 +53,12 @@
   };
 
   let checking = false; // one check at a time
+  let again = false; // the user came back during a check, which may be outdated
+  let left = false;
   const check = async () => {
-    if (checking || document.hidden) return;
+    if (left || checking || document.hidden) return;
     checking = true;
+    again = false;
     try {
       const res = await get("/portal/pending");
       if (res.status === 401) {
@@ -78,8 +81,12 @@
       offline.hidden = false;
     } finally {
       checking = false;
+      if (again) check();
     }
   };
   const timer = setInterval(check, POLL_MS);
-  document.addEventListener("visibilitychange", check);
+  document.addEventListener("visibilitychange", () => {
+    again = checking && !document.hidden;
+    check();
+  });
 })();

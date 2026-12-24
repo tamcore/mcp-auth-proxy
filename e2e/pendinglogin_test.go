@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/mxschmitt/playwright-go"
 )
@@ -116,5 +117,47 @@ func TestUIPopulatedPortalFitsWithTheLogoutButton(t *testing.T) {
 		must(t, logout.Focus())
 		must(t, expect.Locator(logout).ToBeInViewport(playwright.LocatorAssertionsToBeInViewportOptions{
 			Ratio: playwright.Float(1)}))
+	}
+}
+
+// TestUIReturnDuringACheckIsNotLost hides and shows the page while a check
+// waits for its answer. The clock never reaches the next regular check.
+func TestUIReturnDuringACheckIsNotLost(t *testing.T) {
+	const unchanged = "unchanged"
+	for _, login := range []string{unchanged, bobName, ""} {
+		t.Run("login "+login, func(t *testing.T) {
+			page := twoUserPortal(t, false)
+			draft := page.Locator("#label")
+			must(t, draft.Fill("draft"))
+			outdated := emptyList(t, page)
+			must(t, page.Clock().PauseAt(time.Now().Add(time.Hour)))
+			polls := make(chan playwright.Route, 8)
+			must(t, page.Route(pendingPoll, func(r playwright.Route) { polls <- r }))
+			setHidden(t, page, false) // starts a check
+			first := <-polls
+			setHidden(t, page, true)
+			if login != unchanged {
+				switchLogin(t, page, login)
+			}
+			setHidden(t, page, false)
+			if len(polls) != 0 {
+				t.Fatal("a second check runs beside the first one")
+			}
+			must(t, fulfill(first, 200, outdated))
+			must(t, (<-polls).Continue())
+			switch login {
+			case unchanged:
+				must(t, expect.Locator(draft).ToHaveValue("draft"))
+				must(t, expect.Locator(draft).ToBeFocused())
+				must(t, expect.Locator(page.GetByTestId("new-key")).ToBeVisible())
+			case bobName:
+				wantOnlyBob(t, page)
+			default:
+				must(t, expect.Locator(page.Locator("form[action='/login']")).ToBeVisible())
+			}
+			if len(polls) != 0 {
+				t.Errorf("%d more checks", len(polls))
+			}
+		})
 	}
 }

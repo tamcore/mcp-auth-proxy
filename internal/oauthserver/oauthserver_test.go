@@ -251,6 +251,11 @@ func TestTokenEndpointFailClosed(t *testing.T) {
 	// Reuse of the consumed code must fail (single-use): use a fresh code though,
 	// because the wrong-verifier attempt consumed it.
 	code2 := consentAndGetCode(t, s, verifier)
+	withoutClient := tokenForm(code2, verifier)
+	withoutClient.Del("client_id")
+	if rec := post(withoutClient); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("a request without client_id: status %d", rec.Code) // it does not use up the code
+	}
 	if rec := post(tokenForm(code2, verifier)); rec.Code != http.StatusOK {
 		t.Fatalf("valid exchange failed: %s", rec.Body.String())
 	}

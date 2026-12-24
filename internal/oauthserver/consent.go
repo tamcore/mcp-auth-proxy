@@ -91,6 +91,7 @@ func (s *Server) redirectToClient(w http.ResponseWriter, r *http.Request, p *aut
 	}
 	q := loc.Query()
 	q.Set(name, value)
+	q.Set("iss", s.cfg.BaseURL)
 	if p.state != "" {
 		q.Set("state", p.state)
 	}

@@ -88,5 +88,6 @@ oauth:
     - client_id: claude
       name: Claude
       redirect_uris:
-        - https://claude.ai/api/mcp/callback
+        - https://claude.ai/api/mcp/auth_callback
+        - https://claude.com/api/mcp/auth_callback
       # Public client with PKCE; confidential clients (client secrets) are not supported.

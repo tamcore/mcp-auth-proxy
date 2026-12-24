@@ -62,7 +62,7 @@ Earlier chart versions exposed the ops port on the app Service. After upgrading,
 
 ## HTTP routes
 
-App listener (`listen_addr`): `POST|GET /mcp` (Bearer auth), `/mcp/{token}` (path auth), `/oauth/authorize`, `/oauth/consent`, `/oauth/token`, `/approve/{id}?sig=`, `/deny/{id}?sig=`, and the web UI.
+App listener (`listen_addr`): `POST|GET /mcp` (Bearer auth), `/mcp/{token}` (path auth), `/oauth/authorize`, `/oauth/consent`, `/oauth/token`, the OAuth metadata under `/.well-known/` (only with registered `oauth.clients`), `/approve/{id}?sig=`, `/deny/{id}?sig=`, and the web UI.
 
 Ops listener (`ops_listen_addr`): `/metrics`, `/healthz`, and `/readyz` (the database file can be read within a second) only. Never expose it.
 

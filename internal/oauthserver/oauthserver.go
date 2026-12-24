@@ -278,6 +278,10 @@ func (s *Server) HandleToken(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "invalid_request", "code_verifier must be 43-128 unreserved chars")
 		return
 	}
+	if f.Get("client_id") == "" { // some clients try the Authorization header first; the code must survive that
+		s.writeError(w, http.StatusUnauthorized, "invalid_client", "client_id is required in the form")
+		return
+	}
 	ac, ok := s.takeCode(f.Get("code"))
 	if !ok {
 		s.writeError(w, http.StatusBadRequest, "invalid_grant", "unknown, used, or expired code")

@@ -81,7 +81,9 @@ func New(logger *slog.Logger) *Renderer {
 			}
 			return string([]rune(name)[:1])
 		},
-		"navItems": navItems,
+		"navItems":   navItems,
+		"usedBy":     usedByNote,
+		"deleteNote": deleteNote,
 		"toolCallsLabel": func(retention string) string {
 			if retention == "" {
 				return "Tool calls"
@@ -204,4 +206,23 @@ func navItems(admin bool) []navItem {
 		items = append(items, navItem{"/admin", "Admin", "admin"})
 	}
 	return items
+}
+
+func usedByNote(keys string) string {
+	if keys == "" {
+		return "No key uses it."
+	}
+	return "Keys that use it: " + keys + "."
+}
+
+// deleteNote says what deleting an own server changes.
+func deleteNote(s Server) string {
+	const gone = "Its address and token are deleted. You cannot undo this. "
+	switch {
+	case s.Unusable:
+		return gone + "The proxy does not use this server, so nothing changes for your keys."
+	case s.Replaces != "" && s.UsedBy != "":
+		return gone + usedByNote(s.UsedBy) + " They then use the " + s.Replaces + " server of the same name."
+	}
+	return gone + usedByNote(s.UsedBy)
 }

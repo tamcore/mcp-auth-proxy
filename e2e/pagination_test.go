@@ -31,7 +31,7 @@ func TestUIAllToolPagesAreListed(t *testing.T) {
 	uiAcceptInvite(t, page, logs, "alice")
 	must(t, page.Locator("#up-name").Fill("weather"))
 	must(t, page.Locator("#up-url").Fill(ts.URL))
-	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: "Add server"}).Click())
+	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: addServerButton}).Click())
 	must(t, page.Locator("[data-tools=weather]").Click())
 	must(t, expect.Locator(page.Locator("[data-tools-list] code")).ToHaveText([]string{"forecast", "rainfall"}))
 	must(t, expect.Locator(page.Locator("[data-tools-status]")).ToHaveText("2 tools"))

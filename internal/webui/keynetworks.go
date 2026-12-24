@@ -10,7 +10,10 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/clientip"
 )
 
-const maxKeyNetworks = 32
+const (
+	maxKeyNetworks = 32
+	networksForm   = "networks"
+)
 
 // parseNetworks reads a comma- or space-separated list of CIDRs or addresses.
 func parseNetworks(s string) ([]netip.Prefix, error) {
@@ -46,12 +49,12 @@ func (ui *WebUI) handleKeyNetworks(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed, err := parseNetworks(r.PostForm.Get("allowed"))
 	if err != nil {
-		http.Error(w, "allowed networks: "+err.Error(), http.StatusBadRequest)
+		ui.refuseForm(w, r, user, networksForm, key.ID, fieldError{"allowed", err.Error()}, r.PostForm)
 		return
 	}
 	trusted, err := parseNetworks(r.PostForm.Get("trusted"))
 	if err != nil {
-		http.Error(w, "pre-authorized networks: "+err.Error(), http.StatusBadRequest)
+		ui.refuseForm(w, r, user, networksForm, key.ID, fieldError{"trusted", err.Error()}, r.PostForm)
 		return
 	}
 	if err := ui.store.UpdateKeyNetworks(r.Context(), key.ID, user.ID, allowed, trusted); err != nil {

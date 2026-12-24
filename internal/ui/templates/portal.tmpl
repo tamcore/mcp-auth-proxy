@@ -95,7 +95,7 @@
             </form>
             {{end}}
           </div>
-          <details class="mt-2" data-testid="one-off">
+          <details class="mt-2" data-testid="one-off"{{if $.Data.Form.Is "one_off" .ID}} open{{end}}>
             <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">{{if .AuthorizedUntil}}Renew{{else}}Authorize{{end}} for a custom time</summary>
             <form method="post" action="/portal/key/authorize" class="mt-2 flex flex-wrap items-end gap-2" data-one-off>
               <input type="hidden" name="id" value="{{.ID}}">
@@ -103,27 +103,29 @@
               <input type="hidden" name="until_at">
               <div>
                 <label class="field-label" for="for-{{.ID}}">For <span class="muted">(1m to 168h)</span></label>
-                <input class="field" id="for-{{.ID}}" type="text" name="for" placeholder="12h" pattern="[0-9hms. ]*" maxlength="16">
+                <input class="field" id="for-{{.ID}}" type="text" name="for" value="{{$.Data.Form.Value "one_off" .ID "for" ""}}" placeholder="12h" pattern="[0-9hms. ]*" maxlength="16"{{template "invalid" ($.Data.Form.Err "one_off" .ID "for")}}>
               </div>
               <div>
                 <label class="field-label" for="until-{{.ID}}">or until</label>
-                <input class="field" id="until-{{.ID}}" type="datetime-local" name="until">
+                <input class="field" id="until-{{.ID}}" type="datetime-local" name="until" value="{{$.Data.Form.Value "one_off" .ID "until" ""}}"{{template "invalid" ($.Data.Form.Err "one_off" .ID "until")}}>
               </div>
               <button class="btn-ghost text-xs">{{if .AuthorizedUntil}}Renew{{else}}Authorize{{end}}</button>
             </form>
+            {{template "fielderr" ($.Data.Form.Err "one_off" .ID "for")}}{{template "fielderr" ($.Data.Form.Err "one_off" .ID "until")}}
             <p class="muted mt-1 text-xs">One-off; the session TTL stays unchanged. The end time is your local time (UTC without JavaScript).</p>
           </details>
           {{end}}
           {{if not .Revoked}}
           {{$key := .}}
-          <details class="mt-2">
+          <details class="mt-2"{{if $.Data.Form.Is "upstreams" .ID}} open{{end}}>
             <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Edit servers</summary>
             <form method="post" action="/portal/key/upstreams" class="mt-2 space-y-2">
               <input type="hidden" name="id" value="{{.ID}}">
+              {{template "choiceerr" ($.Data.Form.Err "upstreams" .ID "upstream")}}
               <div class="flex flex-wrap gap-2">
                 {{range $.Data.Servers}}{{if not .Unusable}}
                 <label class="badge cursor-pointer has-checked:bg-teal-50 has-checked:text-teal-800 has-checked:ring-1 has-checked:ring-teal-300 dark:has-checked:bg-teal-400/10 dark:has-checked:text-teal-200 dark:has-checked:ring-teal-400/40">
-                  <input type="checkbox" name="upstream" value="{{.Name}}" {{if $key.Has .Name}}checked{{end}} class="accent-teal-700 dark:accent-teal-400"> {{.Name}} <span class="muted text-xs">{{.Kind}}</span>
+                  <input type="checkbox" name="upstream" value="{{.Name}}" {{if $.Data.Form.Checked "upstreams" $key.ID "upstream" .Name ($key.Has .Name)}}checked{{end}} class="accent-teal-700 dark:accent-teal-400"> {{.Name}} <span class="muted text-xs">{{.Kind}}</span>
                 </label>
                 {{end}}{{end}}
               </div>
@@ -131,28 +133,31 @@
               <button type="submit" class="btn-ghost">Save servers</button>
             </form>
           </details>
-          <details class="mt-2">
+          <details class="mt-2"{{if $.Data.Form.Is "ttl" .ID}} open{{end}}>
             <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Edit session TTL</summary>
             <form method="post" action="/portal/key/ttl" class="mt-2 flex flex-wrap items-end gap-2">
               <input type="hidden" name="id" value="{{.ID}}">
               <div>
                 <label class="field-label" for="ttl-{{.ID}}">Session TTL <span class="muted">(1m to 168h; empty uses the default; applies from the next authorization)</span></label>
-                <input class="field" id="ttl-{{.ID}}" type="text" name="ttl" value="{{.CustomTTL}}" placeholder="{{$.Data.DefaultTTL}}" pattern="[0-9hms. ]*" maxlength="16">
+                <input class="field" id="ttl-{{.ID}}" type="text" name="ttl" value="{{$.Data.Form.Value "ttl" .ID "ttl" .CustomTTL}}" placeholder="{{$.Data.DefaultTTL}}" pattern="[0-9hms. ]*" maxlength="16"{{template "invalid" ($.Data.Form.Err "ttl" .ID "ttl")}}>
+                {{template "fielderr" ($.Data.Form.Err "ttl" .ID "ttl")}}
               </div>
               <button type="submit" class="btn-ghost">Save TTL</button>
             </form>
           </details>
-          <details class="mt-2">
+          <details class="mt-2"{{if $.Data.Form.Is "networks" .ID}} open{{end}}>
             <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Edit networks</summary>
             <form method="post" action="/portal/key/networks" class="mt-2 space-y-2">
               <input type="hidden" name="id" value="{{.ID}}">
               <div>
                 <label class="field-label" for="allowed-{{.ID}}">Only allow from <span class="muted">(CIDRs or addresses, comma-separated; empty allows any network; requests from elsewhere are refused)</span></label>
-                <input class="field w-full" id="allowed-{{.ID}}" type="text" name="allowed" value="{{.AllowedNetworks}}" placeholder="192.168.69.0/24" maxlength="2048">
+                <input class="field w-full" id="allowed-{{.ID}}" type="text" name="allowed" value="{{$.Data.Form.Value "networks" .ID "allowed" .AllowedNetworks}}" placeholder="192.168.69.0/24" maxlength="2048"{{template "invalid" ($.Data.Form.Err "networks" .ID "allowed")}}>
+                {{template "fielderr" ($.Data.Form.Err "networks" .ID "allowed")}}
               </div>
               <div>
                 <label class="field-label" for="trusted-{{.ID}}">Pre-authorized from <span class="muted">(tool calls from these networks need no one-time code; others ask as usual)</span></label>
-                <input class="field w-full" id="trusted-{{.ID}}" type="text" name="trusted" value="{{.TrustedNetworks}}" placeholder="192.168.69.211" maxlength="2048">
+                <input class="field w-full" id="trusted-{{.ID}}" type="text" name="trusted" value="{{$.Data.Form.Value "networks" .ID "trusted" .TrustedNetworks}}" placeholder="192.168.69.211" maxlength="2048"{{template "invalid" ($.Data.Form.Err "networks" .ID "trusted")}}>
+                {{template "fielderr" ($.Data.Form.Err "networks" .ID "trusted")}}
               </div>
               <button type="submit" class="btn-ghost">Save networks</button>
             </form>
@@ -160,15 +165,9 @@
           {{end}}
         </div>
         {{if not .Revoked}}
-        <form method="post" action="/portal/key/revoke">
-          <input type="hidden" name="id" value="{{.ID}}">
-          <button class="btn-danger">Revoke</button>
-        </form>
+        <div>{{template "confirm" (list (printf "revoke-%s" .ID) "/portal/key/revoke" "id" .ID "Revoke" (printf "Revoke key %s #%s?" .Label .Ref) "Clients that use this key lose access at once. Its session and its open request end. You cannot undo this.")}}</div>
         {{else}}
-        <form method="post" action="/portal/key/delete">
-          <input type="hidden" name="id" value="{{.ID}}">
-          <button class="btn-ghost">Remove</button>
-        </form>
+        <div>{{template "confirm" (list (printf "remove-%s" .ID) "/portal/key/delete" "id" .ID "Remove" (printf "Remove key %s #%s from the list?" .Label .Ref) "The key does not work any more. Its audit entries stay. You cannot undo this.")}}</div>
         {{end}}
       </li>
       {{end}}
@@ -181,18 +180,20 @@
       <input type="hidden" name="submission" value="{{.Submission}}">
       <div>
         <label class="field-label" for="label">Label</label>
-        <input class="field" id="label" type="text" name="label" maxlength="80" placeholder="e.g. Claude on my laptop">
+        <input class="field" id="label" type="text" name="label" value="{{.Form.Value "create" "" "label" ""}}" maxlength="80" placeholder="e.g. Claude on my laptop">
       </div>
       <div>
         <label class="field-label" for="ttl">Session TTL <span class="muted">(optional, 1m to 168h, e.g. 4h or 90m)</span></label>
-        <input class="field" id="ttl" type="text" name="ttl" placeholder="{{.DefaultTTL}}" pattern="[0-9hms. ]*" maxlength="16">
+        <input class="field" id="ttl" type="text" name="ttl" value="{{.Form.Value "create" "" "ttl" ""}}" placeholder="{{.DefaultTTL}}" pattern="[0-9hms. ]*" maxlength="16"{{template "invalid" ($.Data.Form.Err "create" "" "ttl")}}>
+        {{template "fielderr" ($.Data.Form.Err "create" "" "ttl")}}
       </div>
       <fieldset>
         <legend class="field-label">MCP servers</legend>
+        {{template "choiceerr" (.Form.Err "create" "" "upstream")}}
         <div class="flex flex-wrap gap-2">
           {{range .Servers}}{{if not .Unusable}}
           <label class="badge cursor-pointer has-checked:bg-teal-50 has-checked:text-teal-800 has-checked:ring-1 has-checked:ring-teal-300 dark:has-checked:bg-teal-400/10 dark:has-checked:text-teal-200 dark:has-checked:ring-teal-400/40">
-            <input type="checkbox" name="upstream" value="{{.Name}}" checked class="accent-teal-700 dark:accent-teal-400"> {{.Name}} <span class="muted text-xs">{{.Kind}}</span>
+            <input type="checkbox" name="upstream" value="{{.Name}}" {{if $.Data.Form.Checked "create" "" "upstream" .Name true}}checked{{end}} class="accent-teal-700 dark:accent-teal-400"> {{.Name}} <span class="muted text-xs">{{.Kind}}</span>
           </label>
           {{end}}{{end}}
         </div>
@@ -219,17 +220,11 @@
         <button class="{{if .Linked}}btn-ghost{{else}}btn{{end}}">{{if .Linked}}Re-link{{else}}Link my account{{end}}</button>
       </form>
       {{if .Linked}}
-      <form method="post" action="/portal/upstream/unlink">
-        <input type="hidden" name="name" value="{{.Name}}">
-        <button class="btn-danger">Unlink</button>
-      </form>
+      {{template "confirm" (list (printf "unlink-%s" .Name) "/portal/upstream/unlink" "name" .Name "Unlink" (printf "Unlink your account from %s?" .Name) (printf "Your keys get no tools from it until you link it again. %s" (usedBy .UsedBy)))}}
       {{end}}
       {{end}}
       {{if .ID}}
-      <form method="post" action="/portal/upstream/delete">
-        <input type="hidden" name="id" value="{{.ID}}">
-        <button class="btn-danger">Delete</button>
-      </form>
+      {{template "confirm" (list (printf "delete-%s" .ID) "/portal/upstream/delete" "id" .ID "Delete" (printf "Delete your server %s?" .Name) (deleteNote .))}}
       <p class="muted w-full text-xs" data-testid="server-note">{{if .Unusable}}Not used: only admins may run commands.{{else if .Replaces}}Takes precedence over the {{.Replaces}} server of the same name. If you delete yours, your keys use the {{.Replaces}} one.{{else}}If you delete it, it becomes unavailable for the keys that have it.{{end}}</p>
       {{end}}
     </li>
@@ -239,20 +234,24 @@
     <h3 class="text-sm font-semibold sm:col-span-2">Add your own server</h3>
     <div>
       <label class="field-label" for="up-name">Name</label>
-      <input class="field" id="up-name" type="text" name="name" required maxlength="40">
+      <input class="field" id="up-name" type="text" name="name" value="{{.Form.Value "server" "" "name" ""}}" required maxlength="40"{{template "invalid" ($.Data.Form.Err "server" "" "name")}}>
+      {{template "fielderr" ($.Data.Form.Err "server" "" "name")}}
     </div>
     <div>
-      <label class="field-label" for="up-url">URL</label>
-      <input class="field" id="up-url" type="url" name="url" placeholder="https://…/mcp">
+      <label class="field-label" for="up-url">URL{{if $.User.Admin}} <span class="muted">(or a command, not both)</span>{{end}}</label>
+      <input class="field" id="up-url" type="url" name="url" value="{{.Form.Value "server" "" "url" ""}}" placeholder="https://…/mcp"{{if not $.User.Admin}} required{{end}}{{template "invalid" ($.Data.Form.Err "server" "" "url")}}>
+      {{template "fielderr" ($.Data.Form.Err "server" "" "url")}}
     </div>
     <div>
       <label class="field-label" for="up-bearer">Bearer token <span class="muted">(optional, for URL)</span></label>
-      <input class="field" id="up-bearer" type="password" name="bearer" autocomplete="off" placeholder="e.g. a long-lived access token">
+      <input class="field" id="up-bearer" type="password" name="bearer" autocomplete="off" placeholder="e.g. a long-lived access token"{{template "invalid" ($.Data.Form.Err "server" "" "bearer")}}>
+      {{template "fielderr" ($.Data.Form.Err "server" "" "bearer")}}
     </div>
     {{if $.User.Admin}}
     <div>
       <label class="field-label" for="up-cmd">or stdio command <span class="muted">(admins only; runs in the proxy)</span></label>
-      <input class="field" id="up-cmd" type="text" name="command" placeholder="binary arg…">
+      <input class="field" id="up-cmd" type="text" name="command" value="{{.Form.Value "server" "" "command" ""}}" placeholder="binary arg…"{{template "invalid" ($.Data.Form.Err "server" "" "command")}}>
+      {{template "fielderr" ($.Data.Form.Err "server" "" "command")}}
     </div>
     {{end}}
     <div class="sm:col-span-2"><button type="submit" class="btn">Add server</button></div>

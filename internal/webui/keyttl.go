@@ -13,9 +13,10 @@ import (
 const (
 	minKeyTTL = time.Minute
 	maxKeyTTL = 7 * 24 * time.Hour
+	ttlField  = "ttl"
 )
 
-var errKeyTTL = errors.New("session TTL must be a duration in whole seconds between 1m and 168h, e.g. 4h or 90m")
+var errKeyTTL = errors.New("enter a duration in whole seconds from 1m to 168h, for example 4h or 90m")
 
 // parseKeyTTL turns the optional form value into ttl_seconds; 0 follows
 // session_ttl. Fractions of a second are refused, because they are not stored.
@@ -55,9 +56,9 @@ func (ui *WebUI) handleKeyTTL(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	ttl, err := parseKeyTTL(r.PostForm.Get("ttl"))
+	ttl, err := parseKeyTTL(r.PostForm.Get(ttlField))
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		ui.refuseForm(w, r, user, ttlField, key.ID, fieldError{ttlField, err.Error()}, r.PostForm)
 		return
 	}
 	if err := ui.store.UpdateKeyTTL(r.Context(), key.ID, user.ID, ttl); err != nil {

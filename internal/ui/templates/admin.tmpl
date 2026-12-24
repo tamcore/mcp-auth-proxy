@@ -31,14 +31,14 @@
           <td class="px-5 py-3">{{if .Disabled}}<span class="badge">disabled</span>{{else if not .PasswordHash}}<span class="badge">invite pending</span>{{else}}<span class="badge-accent">active</span>{{end}}</td>
           <td class="px-5 py-3">
             <div class="flex flex-wrap justify-end gap-2">
+              {{if .Disabled}}
               <form method="post" action="/admin/disable">
                 <input type="hidden" name="id" value="{{.ID}}">
-                {{if .Disabled}}
                 <input type="hidden" name="disabled" value="0"><button class="btn-ghost">Enable</button>
-                {{else}}
-                <input type="hidden" name="disabled" value="1"><button class="btn-danger">Disable</button>
-                {{end}}
               </form>
+              {{else if ne .Username $.User.Name}}
+              {{template "confirm" (list (printf "disable-%s" .ID) "/admin/disable" "id" .ID "Disable" (printf "Disable user %s?" .Username) "The user cannot log in, and their API keys stop working at once. You can enable the user again.")}}
+              {{end}}
               <form method="post" action="/admin/invite">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <input type="hidden" name="submission" value="{{$.Data.Submission}}">

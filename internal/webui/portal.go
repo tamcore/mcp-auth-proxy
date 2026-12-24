@@ -2,17 +2,13 @@ package webui
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
-	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // allowedUpstreams returns the global config upstreams the user may use.
@@ -62,13 +58,21 @@ func (ui *WebUI) handlePortal(w http.ResponseWriter, r *http.Request) {
 			token = "" // revoked or removed before the result was opened
 		}
 	}
-	ui.renderPortalStatus(w, r, user, http.StatusOK, token, "")
+	ui.renderPortal(w, r, user, http.StatusOK, view.PortalData{NewToken: token})
 }
 
-// renderPortalStatus renders the portal with an HTTP status and an optional
-// one-off error banner.
-func (ui *WebUI) renderPortalStatus(w http.ResponseWriter, r *http.Request, user *store.User,
-	status int, newToken, errMsg string) {
+// refuseForm shows the portal again with the error at its field. The values are
+// repeated in the page, so they must not have a secret.
+func (ui *WebUI) refuseForm(w http.ResponseWriter, r *http.Request, user *store.User,
+	form, id string, invalid fieldError, values url.Values) {
+	ui.renderPortal(w, r, user, http.StatusBadRequest, view.PortalData{Form: view.FormState{
+		Name: form, ID: id, Field: invalid.field, Message: invalid.message, Values: values}})
+}
+
+// renderPortal shows the portal with a new token, an error or a refused form
+// from the result.
+func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *store.User,
+	status int, result view.PortalData) {
 	globals := ui.allowedUpstreams(user.Username)
 	linked := map[string]bool{}
 	for _, u := range globals {
@@ -77,10 +81,11 @@ func (ui *WebUI) renderPortalStatus(w http.ResponseWriter, r *http.Request, user
 			linked[u.Name] = err == nil
 		}
 	}
-	data := portalData(globals, ui.ownUpstreams(r, user.ID), ui.ownKeys(r, user.ID), ui.cfg, newToken, linked, user.Admin)
-	data.Error = errMsg
+	data := portalData(globals, ui.ownUpstreams(r, user.ID), ui.ownKeys(r, user.ID), ui.cfg,
+		result.NewToken, linked, user.Admin)
+	data.Error, data.Form = result.Error, result.Form
 	data.Submission = newSubmission()
-	if created := r.URL.Query().Get(createdParam); created != "" && newToken == "" {
+	if created := r.URL.Query().Get(createdParam); created != "" && result.NewToken == "" {
 		data.Notice = spentForm(data.Keys, created)
 	}
 	ui.notifyAndPending(r, user, &data)
@@ -178,7 +183,7 @@ func (ui *WebUI) handleKeyUpstreams(w http.ResponseWriter, r *http.Request) {
 	}
 	names, err := ui.validateChosenUpstreams(r.Context(), user, r.PostForm[upstreamField])
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		ui.refuseForm(w, r, user, "upstreams", key.ID, fieldError{upstreamField, err.Error()}, r.PostForm)
 		return
 	}
 	if err := ui.store.UpdateKeyUpstreams(r.Context(), key.ID, user.ID, names); err != nil {
@@ -188,73 +193,6 @@ func (ui *WebUI) handleKeyUpstreams(w http.ResponseWriter, r *http.Request) {
 	}
 	ui.logger.Info("key upstreams updated", "key", key.ID, "user", user.Username, "upstreams", names)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-func (ui *WebUI) handleAddUpstream(w http.ResponseWriter, r *http.Request) {
-	user, ok := ui.sessions.Require(w, r, ui.store)
-	if !ok {
-		return
-	}
-	_ = r.ParseForm()
-	name := strings.TrimSpace(r.PostForm.Get("name"))
-	url := strings.TrimSpace(r.PostForm.Get("url"))
-	command := strings.TrimSpace(r.PostForm.Get("command"))
-	bearer := strings.TrimSpace(r.PostForm.Get("bearer"))
-	if name == "" || (url == "") == (command == "") {
-		http.Error(w, "name and exactly one of url/command required", http.StatusBadRequest)
-		return
-	}
-	if command != "" && !user.Admin {
-		http.Error(w, "only admins may add stdio command servers", http.StatusForbidden)
-		return
-	}
-	if bearer != "" && url == "" {
-		http.Error(w, "a bearer token needs a url", http.StatusBadRequest)
-		return
-	}
-	id := make([]byte, 8)
-	_, _ = rand.Read(id)
-	up := &store.UserUpstream{
-		ID:        "us_" + hex.EncodeToString(id),
-		UserID:    user.ID,
-		Name:      name,
-		URL:       url,
-		CreatedAt: time.Now().UTC(),
-	}
-	if command != "" {
-		up.Command = strings.Fields(command)
-	}
-	if bearer != "" {
-		up.Headers = map[string]string{"Authorization": "Bearer " + bearer}
-	}
-	if url != "" {
-		if err := ui.probeMCP(r.Context(), up); err != nil {
-			ui.logger.Warn("own upstream is not an MCP server", "user", user.Username, "upstream", name,
-				"error", upstream.ScrubError(err))
-			http.Error(w, url+" did not answer as an MCP server", http.StatusBadRequest)
-			return
-		}
-	}
-	if err := ui.store.CreateUserUpstream(r.Context(), up); err != nil {
-		http.Error(w, "could not save upstream (name taken?)", http.StatusBadRequest)
-		return
-	}
-	ui.upstreamsChanged(user.ID)
-	http.Redirect(w, r, "/", http.StatusFound)
-}
-
-func (ui *WebUI) handleDeleteUpstream(w http.ResponseWriter, r *http.Request) {
-	user, ok := ui.sessions.Require(w, r, ui.store)
-	if !ok {
-		return
-	}
-	_ = r.ParseForm()
-	if err := ui.store.DeleteUserUpstream(r.Context(), user.ID, r.PostForm.Get("id")); err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
-	ui.upstreamsChanged(user.ID)
-	http.Redirect(w, r, "/", http.StatusFound)
 }
 
 func (ui *WebUI) handleAudit(w http.ResponseWriter, r *http.Request) {

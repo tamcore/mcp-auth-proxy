@@ -1,3 +1,22 @@
+{{define "invalid"}}{{if .}} aria-invalid="true" aria-describedby="form-error" autofocus{{end}}{{end}}
+{{define "fielderr"}}{{with .}}<p class="alert-error mt-2" id="form-error">{{.}}</p>{{end}}{{end}}
+{{define "choiceerr"}}{{with .}}<p class="alert-error" role="alert" tabindex="-1" autofocus>{{.}}</p>{{end}}{{end}}
+{{define "confirm"}}{{/* id, action, field, value, button, title, consequence */}}
+{{$id := index . 0}}
+<button type="button" class="btn-danger" popovertarget="{{$id}}" aria-haspopup="dialog">{{index . 4}}</button>
+<div popover id="{{$id}}" role="alertdialog" aria-labelledby="{{$id}}-title" aria-describedby="{{$id}}-text" class="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-5 text-left whitespace-normal text-slate-800 shadow-xl backdrop:bg-slate-900/50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+  <p id="{{$id}}-title" class="card-title wrap-anywhere">{{index . 5}}</p>
+  <p id="{{$id}}-text" class="mb-5 text-sm wrap-anywhere">{{index . 6}}</p>
+  <div class="flex flex-wrap justify-end gap-2">
+    <button type="button" class="btn-ghost" popovertarget="{{$id}}" popovertargetaction="hide" autofocus>Cancel</button>
+    <form method="post" action="{{index . 1}}" data-once>
+      <input type="hidden" name="{{index . 2}}" value="{{index . 3}}">
+      {{if eq (index . 1) "/admin/disable"}}<input type="hidden" name="disabled" value="1">{{end}}
+      <button class="btn-danger">{{index . 4}}</button>
+    </form>
+  </div>
+</div>
+{{end}}
 {{define "layout"}}<!doctype html>
 <html lang="en">
 <head>

@@ -93,6 +93,9 @@ func TestLoginDuringAnAccountChange(t *testing.T) {
 				t.Fatalf("status %d, cookie %v; want %d", resp.StatusCode, cookie != nil, tc.want)
 			}
 			if cookie == nil {
+				if len(resp.Cookies()) != 0 {
+					t.Errorf("a refused login sets %v", resp.Cookies())
+				}
 				return
 			}
 			if code, _ := settingsBody(t, ts, cookie); code != http.StatusOK {

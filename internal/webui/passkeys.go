@@ -288,6 +288,6 @@ func (ui *WebUI) handleLoginPasskeyFinish(w http.ResponseWriter, r *http.Request
 		return
 	}
 	ui.logger.Info("login ok", "user", user.Username, "method", "passkey", "remote", r.RemoteAddr)
-	ui.sessions.Set(w, ui.sessions.IssueFor(user))
+	ui.sessions.logIn(w, user, ui.sessions.IssueFor(user))
 	writeJSON(w, http.StatusOK, map[string]string{"redirect": safeNext(r.URL.Query().Get("next"))})
 }

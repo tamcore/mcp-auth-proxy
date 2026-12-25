@@ -134,6 +134,6 @@ func (ui *WebUI) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	ui.logger.Info("password changed", "user", user.Username)
 	changed := *user
 	changed.PasswordHash, changed.SessionsSince = hash, &cutoff
-	ui.sessions.Set(w, ui.sessions.IssueFor(&changed))
+	ui.sessions.logIn(w, &changed, ui.sessions.IssueFor(&changed))
 	http.Redirect(w, r, "/settings?done=password", http.StatusSeeOther)
 }

@@ -106,6 +106,9 @@ FROM challenges c JOIN keys k ON k.id = c.key_id WHERE c.expires_at >= ?`,
 			if err != nil {
 				return fmt.Errorf("store: decode challenge time: %w", err)
 			}
+			if exp.Before(since) { // the query compares whole seconds
+				return nil
+			}
 			for _, st := range []*ActivityStat{a.of(user), &a.Total} {
 				switch {
 				case status == ChallengeApproved:

@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"testing"
 	"time"
 )
@@ -152,6 +154,50 @@ func TestRequestCountsAndCleanupShareTheCutoff(t *testing.T) {
 	}
 	if n := countRows(t, st, "challenges"); n != 3 {
 		t.Errorf("%d requests left, want 3", n)
+	}
+}
+
+// TestRequestCountsUseTheExactCutoff has requests of two users in the second of
+// the cutoff.
+func TestRequestCountsUseTheExactCutoff(t *testing.T) {
+	const first, second = "u_first", "u_second"
+	st := openTest(t)
+	now := time.Date(2026, 3, 1, 12, 0, 0, int(800*time.Millisecond), time.UTC)
+	since := now.Add(-time.Hour)
+	for _, user := range []string{first, second} {
+		key := newTestKey("k_"+user, "h_"+user, now)
+		key.UserID = &user
+		if err := errors.Join(st.CreateUser(t.Context(), &User{ID: user, Username: user, CreatedAt: now}),
+			st.CreateKey(t.Context(), key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	created := func(expires time.Time) time.Time { return expires.Add(-time.Minute) } // insertChallenges adds it
+	exact, later := created(since), created(since.Add(100*time.Millisecond))
+	insertChallenges(t, st, []seedChallenge{
+		{"c_before", "k_" + first, ChallengeApproved, created(since.Add(-700 * time.Millisecond))},
+		{"c_exact", "k_" + first, ChallengeDenied, exact},
+		{"c_after", "k_" + second, ChallengeApproved, later},
+	})
+	text := func(granted, denied int, lastGranted, lastDenied *time.Time) string {
+		return fmt.Sprintf("%d granted, %d denied, last %v and %v", granted, denied, lastGranted, lastDenied)
+	}
+	want := map[string]string{first: text(0, 1, nil, &exact), second: text(1, 0, &later, nil),
+		"": text(1, 1, &later, &exact)}
+	for _, cleaned := range []bool{false, true} {
+		stats, err := st.ActivityStats(t.Context(), now, since)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for user, a := range stats.Users {
+			got[user] = text(a.Granted, a.Denied, a.LastGranted, a.LastDenied)
+		}
+		all := stats.Total
+		if got[""] = text(all.Granted, all.Denied, all.LastGranted, all.LastDenied); !maps.Equal(got, want) {
+			t.Errorf("after a cleanup %t: %v, want %v", cleaned, got, want)
+		}
+		removeExpired(t, st, now, since)
 	}
 }
 

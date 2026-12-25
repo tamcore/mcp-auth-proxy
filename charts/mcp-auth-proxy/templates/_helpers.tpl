@@ -15,9 +15,15 @@
 {{- end }}
 {{- end }}
 
-{{/* A Service name has at most 63 characters. */}}
+{{/* A Service name has at most 63 characters. A long name that ends in -ops
+would give the name of the app Service again, so that one gets another suffix. */}}
 {{- define "mcp-auth-proxy.opsServiceName" -}}
-{{- printf "%s-ops" (include "mcp-auth-proxy.fullname" . | trunc 59 | trimSuffix "-") }}
+{{- $app := include "mcp-auth-proxy.fullname" . }}
+{{- $ops := printf "%s-ops" ($app | trunc 59 | trimSuffix "-") }}
+{{- if eq $ops $app }}
+{{- $ops = printf "%s-metrics" ($app | trunc 55 | trimSuffix "-") }}
+{{- end }}
+{{- $ops }}
 {{- end }}
 
 {{- define "mcp-auth-proxy.chart" -}}

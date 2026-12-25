@@ -2,6 +2,8 @@
 
 [config.example.yaml](../config.example.yaml) documents every key. Every scalar key has an environment override prefixed `MCP_PROXY_` (dots become underscores), e.g. `MCP_PROXY_SESSION_TTL=4h` or `MCP_PROXY_OTP_DIGITS=6`. `users` and `admins` take a space-separated list (`MCP_PROXY_USERS="alice bob"`). `upstreams` and `oauth.clients` are set in the file only.
 
+A duration needs a unit, for example `90s`, `30m` or `720h`. There is no unit for days. The proxy does not start with a plain number, also not with `0`, or with a value below the minimum: one minute for `audit.retention`, one second for `session_ttl`, `otp.expiry`, `oauth.token_ttl` and `oauth.authorize_code_ttl`, and `0s` for `otp.renotify_floor`. Check these six settings before you upgrade from a version that accepted other values: `0` for `otp.renotify_floor` becomes `0s`.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `base_url` | `http://127.0.0.1:8080` | canonical public URL (button URLs, MCP URL, passkey RP ID) |

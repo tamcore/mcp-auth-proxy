@@ -145,29 +145,33 @@ func Load(path string) (*Config, error) {
 			return nil, fmt.Errorf("config: read %s: %w", env, err)
 		}
 	}
+	durations, err := readDurations(v)
+	if err != nil {
+		return nil, err
+	}
 	cfg := &Config{
 		BaseURL:       normalizeBaseURL(v.GetString("base_url")),
 		ListenAddr:    v.GetString("listen_addr"),
 		OpsListenAddr: v.GetString("ops_listen_addr"),
 		StateDir:      v.GetString("state_dir"),
-		SessionTTL:    v.GetDuration("session_ttl"),
+		SessionTTL:    durations["session_ttl"],
 		OTP: OTPConfig{
 			Digits:        v.GetInt("otp.digits"),
-			Expiry:        v.GetDuration("otp.expiry"),
+			Expiry:        durations["otp.expiry"],
 			Attempts:      v.GetInt("otp.attempts"),
-			RenotifyFloor: v.GetDuration("otp.renotify_floor"),
+			RenotifyFloor: durations["otp.renotify_floor"],
 		},
 		LegacyNtfy: v.IsSet("ntfy.url") || v.IsSet("ntfy.topic") || v.IsSet("ntfy.enabled"),
 		Audit: AuditConfig{
 			Enabled:      v.GetBool("audit.enabled"),
 			LogResponses: v.GetBool("audit.log_responses"),
-			Retention:    v.GetDuration("audit.retention"),
+			Retention:    durations["audit.retention"],
 		},
 		Users:  v.GetStringSlice("users"),
 		Admins: v.GetStringSlice("admins"),
 		OAuth: OAuthConfig{
-			TokenTTL:         v.GetDuration("oauth.token_ttl"),
-			AuthorizeCodeTTL: v.GetDuration("oauth.authorize_code_ttl"),
+			TokenTTL:         durations["oauth.token_ttl"],
+			AuthorizeCodeTTL: durations["oauth.authorize_code_ttl"],
 		},
 	}
 	allow, err := egress.Parse(v.GetStringSlice("egress_allow"))

@@ -140,7 +140,9 @@ func (u *Upstream) Connect(ctx context.Context) error {
 func (u *Upstream) transport() (mcp.Transport, *child, error) {
 	if u.cfg.URL != "" {
 		hc := u.httpClientWithAuth()
-		return &mcp.StreamableClientTransport{Endpoint: u.cfg.URL, HTTPClient: hc}, nil, nil
+		// The proxy has no use for messages outside of its requests, and a server
+		// that does not answer the request for them would block the connection.
+		return &mcp.StreamableClientTransport{Endpoint: u.cfg.URL, HTTPClient: hc, DisableStandaloneSSE: true}, nil, nil
 	}
 	c, err := u.newChild()
 	if err != nil {
@@ -164,8 +166,8 @@ func (u *Upstream) httpClientWithAuth() *http.Client {
 	for k, v := range u.cfg.Headers {
 		rt.header.Set(k, v)
 	}
-	// No client timeout: it would cut the SDK's long-lived SSE streams; the
-	// caller's request context bounds each call.
+	// No client timeout: it would cut long streamed answers; the caller's request
+	// context bounds each call.
 	return &http.Client{Transport: rt, CheckRedirect: refuseRedirect}
 }
 

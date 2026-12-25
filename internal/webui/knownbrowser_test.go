@@ -111,11 +111,7 @@ func TestKnownBrowserLogsInWhileTheNameIsUnderAttack(t *testing.T) {
 	}
 
 	hash := "changed"
-<<<<<<< HEAD
 	if _, err := st.SetUserPassword(t.Context(), alice, hash, time.Now().UTC()); err != nil {
-=======
-	if _, err := st.SetUserPassword(t.Context(), alice.ID, hash, time.Now().UTC()); err != nil {
->>>>>>> 0db25c0 (test: follow the changes on master (#127) (#127))
 		t.Fatal(err)
 	}
 	if code := postLogin(t, ts, "pw", ownerAddress, mark).StatusCode; code != http.StatusTooManyRequests {
@@ -146,6 +142,9 @@ func TestPasswordChangeKeepsTheBrowserKnown(t *testing.T) {
 	r.AddCookie(markOf(t, resp))
 	if _, known := ui.sessions.knownBrowser(r, alice); !known {
 		t.Fatal("this browser is not known after the password change")
+	}
+	if code, _ := settingsBody(t, ts, sessionCookie(resp)); code != http.StatusOK {
+		t.Fatalf("this browser is logged out after the password change: %d", code)
 	}
 }
 
@@ -206,26 +205,5 @@ func TestExpiredMarkDoesNotStopALogin(t *testing.T) {
 	}
 	if code := postLogin(t, ts, "pw", badAddress, mark).StatusCode; code != http.StatusTooManyRequests {
 		t.Errorf("an expired mark has its own limit: %d, want 429", code)
-	}
-}
-
-func TestPasswordChangeKeepsThisBrowserKnown(t *testing.T) {
-	st, ts, _, ui := newTestWebUI(t)
-	alice := seedUser(t, st, testAlice, "old-password")
-	cookie := login(t, ts, testAlice, "old-password")
-	form := url.Values{currentField: {"old-password"}, pwField: {newPw}, pw2Field: {newPw}}
-	resp := duringPasswordCheck(t, ui, ui.handlePasswordChange, form, cookie, func() {})
-	_ = resp.Body.Close()
-	if code, _ := settingsBody(t, ts, sessionCookie(resp)); code != http.StatusOK {
-		t.Fatalf("this browser after the change: %d", code)
-	}
-	changed, err := st.UserByID(t.Context(), alice.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/login", nil)
-	r.AddCookie(markOf(t, resp))
-	if _, known := ui.sessions.knownBrowser(r, changed); !known {
-		t.Error("the browser that changed the password is not known any more")
 	}
 }

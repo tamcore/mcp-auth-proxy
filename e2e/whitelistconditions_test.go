@@ -85,9 +85,9 @@ func TestUIWhitelistConditionsLifecycle(t *testing.T) {
 	card, summary := fillConditions(t, page), page.Locator(ruleSummary)
 	must(t, expect.Locator(page.GetByTestId("scope-warning")).ToContainText("does not prove what a call affects"))
 	must(t, expect.Locator(card.GetByTestId("other-fields")).ToHaveText("Not compared: method, threadId"))
-	must(t, expect.Locator(summary).ToHaveText("1 client · 3 with conditions · Until removed"))
+	must(t, expect.Locator(summary).ToHaveText("1 client · 3 tools with conditions · Until removed"))
 	must(t, withConditions(page, reviewTool).Uncheck())
-	must(t, expect.Locator(summary).ToHaveText("1 client · 2 with conditions · Until removed"))
+	must(t, expect.Locator(summary).ToHaveText("1 client · 2 tools with conditions · Until removed"))
 
 	must(t, expect.Locator(page.Locator("#sample-arguments")).ToHaveValue(
 		"{\n  \"owner\": \"tamcore\",\n  \"repo\": \"mcp-example\"\n}"))
@@ -104,7 +104,7 @@ func TestUIWhitelistConditionsLifecycle(t *testing.T) {
 	must(t, expect.Locator(overlap).ToBeHidden())
 	must(t, exact.Check())
 	must(t, expect.Locator(overlap).ToBeVisible())
-	must(t, expect.Locator(summary).ToHaveText("1 client · 1 tool + 2 with conditions · Until removed"))
+	must(t, expect.Locator(summary).ToHaveText("1 client · 1 tool + 2 tools with conditions · Until removed"))
 	must(t, exact.Uncheck())
 	must(t, page.Locator("[data-rule-save]").Click())
 
@@ -145,6 +145,47 @@ func wantAlwaysAllowBeyondConditions(t *testing.T, page playwright.Page, client 
 	must(t, expect.Locator(page.GetByTestId("rule")).ToHaveCount(1))
 	repoCall(t, client, pullTool, "containerfoo", false)
 	repoCall(t, client, pullTool, "mcp-auth-proxy", true)
+}
+
+// The footer counts tools, not boxes, and each row names what still allows it.
+func TestUIWhitelistConditionsCountCoveredTools(t *testing.T) {
+	page, clients := forgePortal(t, playwright.BrowserNewContextOptions{}, repoForge(t), "ChatGPT")
+	fillConditions(t, page)
+	must(t, page.Locator("#new-pattern").Fill(strings.Replace(repoSelector, "*", "pull_*", 1)))
+	must(t, clickButton(page, selectMatches))
+	row := page.Locator("[data-rule-limited=" + forgeServer + "__" + pullTool + "]")
+	marks := row.Locator("[data-rule-by]:visible")
+	all, pulls := page.GetByLabel("Include future tools that match github__*"), page.GetByLabel(
+		"Include future tools that match github__pull_*")
+	want := func(tools string, by ...string) {
+		t.Helper()
+		must(t, expect.Locator(page.Locator(ruleSummary)).ToHaveText("1 client · "+tools+" · Until removed"))
+		must(t, expect.Locator(marks).ToHaveCount(len(by)))
+		for i, name := range by {
+			must(t, expect.Locator(marks.Nth(i)).ToHaveText("allowed by "+name+" with these conditions"))
+		}
+	}
+	want("3 tools with conditions")
+	must(t, all.Check())
+	must(t, pulls.Check())
+	want("3 tools with conditions and future matches", "github__*", "github__pull_*")
+	for _, tool := range []string{pullTool, reviewTool, "search_issues"} {
+		must(t, withConditions(page, tool).Uncheck())
+	}
+	want("3 tools with conditions and future matches", "github__*", "github__pull_*")
+	must(t, clickButton(page, addRule))
+	edit := page.GetByRole("link", playwright.PageGetByRoleOptions{Name: "Edit " + digestName})
+	must(t, edit.Click())
+	want("3 tools with conditions and future matches", "github__*", "github__pull_*")
+	must(t, all.Uncheck())
+	want("2 tools with conditions and future matches", "github__pull_*")
+	must(t, clickButton(page, saveRule))
+	repoCall(t, clients[0], pullTool, "mcp-auth-proxy", true)
+	repoCall(t, clients[0], "search_issues", "mcp-auth-proxy", false)
+	must(t, edit.Click())
+	want("2 tools with conditions and future matches", "github__pull_*")
+	must(t, pulls.Uncheck())
+	must(t, expect.Locator(page.Locator(ruleSummary)).ToHaveText("Choose at least one tool."))
 }
 
 func TestUIWhitelistConditionsWithoutScript(t *testing.T) {

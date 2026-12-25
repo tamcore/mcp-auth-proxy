@@ -11,6 +11,7 @@ const (
 	ownerRepo = `(owner="tamcore", repo="mcp-auth-proxy")`
 	anyRepo   = `(repo~="*")`
 	notText   = "is not a text field"
+	neverHas  = "never has this value"
 )
 
 func parse(t *testing.T, text string) Conditions {
@@ -126,8 +127,10 @@ func TestConditionsNeedATextFieldOfTheTool(t *testing.T) {
 		`(owner="x")`: "", `(ref="x")`: "", `(branch="x")`: "", `(method~="*diff")`: "",
 		`(missing="x")`: "no field missing", `(number="1")`: notText, `(labels="x")`: notText,
 		`(any="x")`: notText, `(other="x")`: notText, `(mixed="x")`: notText,
-		`(two="x")`: notText, `(method="delete")`: "never has this value", `(kind="pull")`: "never has",
+		`(two="x")`: notText, `(method="delete")`: neverHas, `(kind="pull")`: neverHas,
 		`(owner="x", number="1")`: notText,
+		`(caseType="x")`:          notText, `(badEnum="read")`: notText, `(caseEnum="write")`: "", `(narrow~="*")`: "",
+		`(narrow="write")`: neverHas, `(never~="*")`: neverHas,
 	} {
 		_, got := parse(t, text).Fits(schema)
 		if (got == "") != (problem == "") || !strings.Contains(got, problem) {
@@ -138,12 +141,14 @@ func TestConditionsNeedATextFieldOfTheTool(t *testing.T) {
 		t.Errorf("optional fields %q", optional)
 	}
 	all, required := schema.TextFields()
-	if strings.Join(all, " ") != "branch kind method owner ref repo" || strings.Join(required, " ") != "owner repo" {
+	if strings.Join(all, " ") != "branch caseEnum kind method narrow never owner ref repo" ||
+		strings.Join(required, " ") != "owner repo" {
 		t.Errorf("text fields %q, required %q", all, required)
 	}
 	args := json.RawMessage(`{"owner":"x"}`)
 	for name, unknown := range map[string]any{"none": nil, "empty": map[string]any{}, "raw": json.RawMessage(`{"type":`),
-		"text": "x", "changed type": object(t, `{"properties":{"owner":{"type":"integer"}}}`)} {
+		"text": "x", "other spelling": object(t, `{"Properties":{"owner":{"type":"string"}}}`),
+		"changed type": object(t, `{"properties":{"owner":{"type":"integer"}}}`)} {
 		if ok, _ := parse(t, `(owner="x")`).Hold(args, ReadSchema(unknown)); ok {
 			t.Errorf("a condition holds with the schema %s", name)
 		}

@@ -178,10 +178,17 @@ func (e *forgeUI) previewed2(text string) url.Values {
 
 func TestConditionsThatFitNoToolAreRefused(t *testing.T) {
 	e := newRepoUI(t)
+	e.offer("cased", true, `{"type":"object","Properties":{"ref":{"type":"string"}}}`)
+	e.offer("cased_type", true, `{"type":"object","properties":{"ref":{"Type":"string"}}}`)
+	e.offer("narrow", true, `{"type":"object","properties":{"ref":{"type":"string",
+		"enum":["read","write"],"const":"read"}}}`)
 	for text, want := range map[string]string{
 		`github__search_code(repo="x")`:           "it has no field repo. Text fields of the matching tools: query (1 of 1,",
 		`github__pull_request_read(method="all")`: "method never has this value",
-		`github__*(branch="x")`:                   "4 more do not fit either",
+		`github__cased_type(ref="x")`:             "ref is not a text field",
+		`github__cased(ref="x")`:                  "it has no field ref",
+		`github__narrow(ref="write")`:             "ref never has this value",
+		`github__*(branch="x")`:                   "7 more do not fit either",
 		`github__pull_*(owner="a", owner="b")`:    "more than one condition",
 		`github__pull_*()`:                        "has the form",
 		`github__pull_*(owner="a") or so`:         "can follow the closing parenthesis",
@@ -206,8 +213,12 @@ func (e *forgeUI) try(form url.Values, tool, arguments string) string {
 	form.Set(sampleField, arguments)
 	form.Set(checkField, "1")
 	code, page := e.save(form)
-	if code != http.StatusOK || !slices.Equal(fields(page)[futureField], form[futureField]) {
-		e.t.Fatalf("%d, the selection changed to %v", code, fields(page)[futureField])
+	_, text, _ := strings.Cut(page, `name="sample" rows`)
+	_, text, _ = strings.Cut(text, ">")
+	text, _, _ = strings.Cut(text, "</textarea>")
+	if code != http.StatusOK || html.UnescapeString(text) != arguments ||
+		!strings.Contains(page, "<option selected>github__"+tool+"</option>") {
+		e.t.Fatalf("%d, the call changed to %s", code, text)
 	}
 	return section(e.t, page, `data-testid="sample-result"`, "</div>")
 }
@@ -229,7 +240,31 @@ func TestSampleCallShowsTheDecision(t *testing.T) {
 	if len(e.rules(testAlice)) != 0 {
 		t.Error("trying a call saved a rule")
 	}
+}
 
+// The result is about what the user entered, never about an example.
+func TestSampleCallKeepsTheInput(t *testing.T) {
+	e := newRepoUI(t)
+	form := e.previewed("github__pull_*" + ourRepo)
+	want := func(tool, arguments, reason string) {
+		t.Helper()
+		got := e.try(form, tool, arguments)
+		if !strings.Contains(got, usualApproval) || !strings.Contains(got, reason) {
+			t.Errorf("%s with %q: %s", tool, arguments, got)
+		}
+	}
+	want(pullRead, "", "not a JSON object")
+	want("search_code", ourArgs, "not in the list above any more")
+	e.srv.RemoveTools(pullRead)
+	want(pullRead, ourArgs, "not in the list above any more")
+	if len(e.rules(testAlice)) != 0 {
+		t.Error("trying a call saved a rule")
+	}
+}
+
+func TestSampleCallWithAMethod(t *testing.T) {
+	e := newRepoUI(t)
+	thread := `{"owner":"tamcore","repo":"mcp-auth-proxy","method":"resolve_thread","threadId":"T_other"}`
 	narrow := e.previewed(`github__` + reviewWrite + `(owner="tamcore", repo="mcp-auth-proxy", method="create")`)
 	for method, want := range map[string]string{"create": noCodeNeeded, "resolve_thread": usualApproval,
 		"unresolve_thread": usualApproval} {
@@ -268,9 +303,6 @@ func TestPreviewDecidesTheSharedCases(t *testing.T) {
 	e := newForgeUI(t)
 	e.offer("shared", true, string(cases.Schema))
 	for _, tc := range cases.Calls {
-		if tc.Arguments == "" {
-			continue // the form then shows its example
-		}
 		got := e.try(e.previewed("github__shared"+tc.Conditions), "shared", tc.Arguments)
 		if strings.Contains(got, noCodeNeeded) != tc.Match || strings.Contains(got, usualApproval) == tc.Match {
 			t.Errorf("%s, %s: %s", tc.Conditions, tc.Arguments, got)
@@ -306,4 +338,41 @@ func TestFormNamesTheSecondPlaceOfAMove(t *testing.T) {
 		noCodeNeeded) {
 		t.Errorf("a move to another project: %s", got)
 	}
+}
+
+// Both patterns cover list_issue_types. Each choice counts for itself, whatever
+// the boxes of the single tools say.
+func TestOverlappingPatternsAreNamedForEachTool(t *testing.T) {
+	e := newRepoUI(t)
+	form := e.previewed("github__*" + ourRepo)
+	form.Set(newPatternField, "github__list_*"+ourRepo)
+	_, page := e.save(form)
+	form = fields(page)
+	if len(form[patternField]) != 2 {
+		t.Fatalf("patterns %v", form[patternField])
+	}
+	form[futureField] = slices.Clone(form[patternField]) // no single tool
+	want := func(patterns ...string) {
+		t.Helper()
+		rule := e.saved(form)
+		_, row, _ := strings.Cut(e.page("?edit="+rule.ID), `data-rule-limited="github__list_issue_types"`)
+		row, _, _ = strings.Cut(row, "</li>")
+		for _, name := range []string{"github__*", "github__list_*"} {
+			_, mark, ok := strings.Cut(row, "data-rule-by=")
+			for ok && !strings.Contains(mark[:strings.Index(mark, "</p>")], "allowed by "+name+" with") {
+				_, mark, ok = strings.Cut(mark, "data-rule-by=")
+			}
+			isShown := ok && !strings.Contains(mark[:strings.Index(mark, ">")], " hidden")
+			if isShown != slices.Contains(patterns, name) {
+				t.Errorf("%s marked %v, want %v", name, isShown, patterns)
+			}
+		}
+		if len(rule.Patterns) != len(patterns) {
+			t.Errorf("saved %s", selectors(rule))
+		}
+		form = fields(e.page("?edit=" + rule.ID))
+	}
+	want("github__*", "github__list_*")
+	form[futureField] = slices.DeleteFunc(form[futureField], func(v string) bool { return strings.Contains(v, " *(") })
+	want("github__list_*")
 }

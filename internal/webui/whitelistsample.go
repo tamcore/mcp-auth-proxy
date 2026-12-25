@@ -22,15 +22,17 @@ const (
 // sampleCall is a call that the user wants to compare with the open form. It is
 // never sent.
 type sampleCall struct {
-	tool, arguments string
-	isAsked         bool
+	tool, arguments   string
+	isFilled, isAsked bool
 }
 
 func sampleOf(f url.Values) sampleCall {
-	return sampleCall{tool: f.Get(sampleToolField), arguments: f.Get(sampleField), isAsked: f.Has(checkField)}
+	return sampleCall{tool: f.Get(sampleToolField), arguments: f.Get(sampleField), isFilled: f.Has(sampleField),
+		isAsked: f.Has(checkField)}
 }
 
-// sample returns the part of the form to try a call, nil without conditions.
+// sample returns the part of the form to try a call, nil without conditions. Only
+// a form that did not have it yet gets an example.
 func (l *whitelist) sample(form *ruleForm, cards []view.RuleConditions) *view.RuleSample {
 	out := &view.RuleSample{Arguments: form.sample.arguments}
 	for _, c := range cards {
@@ -41,18 +43,20 @@ func (l *whitelist) sample(form *ruleForm, cards []view.RuleConditions) *view.Ru
 			}
 		}
 	}
+	out.Tool = form.sample.tool
+	out.IsGone = !slices.Contains(out.Tools, out.Tool)
+	if form.sample.isAsked {
+		l.judge(form.rule, out)
+		return out
+	}
 	if len(out.Tools) == 0 {
 		return nil
 	}
-	out.Tool = form.sample.tool
-	if !slices.Contains(out.Tools, out.Tool) {
-		out.Tool = out.Tools[0]
+	if out.IsGone {
+		out.Tool, out.IsGone = out.Tools[0], false
 	}
-	if out.Arguments == "" {
+	if !form.sample.isFilled {
 		out.Arguments = exampleFor(cards[0].Conditions)
-	}
-	if form.sample.isAsked {
-		l.judge(form.rule, out)
 	}
 	return out
 }
@@ -74,7 +78,11 @@ func exampleFor(text string) string {
 // judge decides like the gate, but with the form instead of the saved rules.
 func (l *whitelist) judge(rule *store.ToolRule, out *view.RuleSample) {
 	out.IsChecked = true
-	if len(out.Arguments) > maxSample {
+	switch {
+	case out.IsGone:
+		out.Reasons = []string{"This tool is not in the list above any more. Choose another one."}
+		return
+	case len(out.Arguments) > maxSample:
 		out.Reasons = []string{"The arguments are too long to try."}
 		return
 	}

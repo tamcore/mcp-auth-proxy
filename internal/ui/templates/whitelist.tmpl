@@ -135,7 +135,7 @@
       </div>
     </fieldset>
   </div>
-  {{if .Conditions}}{{template "conditions" .}}{{end}}
+  {{if or .Conditions .Sample}}{{template "conditions" .}}{{end}}
   <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
     <p class="text-sm font-medium" role="status" data-rule-summary></p>
     <div class="ml-auto flex gap-2 max-sm:w-full">

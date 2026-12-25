@@ -14,12 +14,14 @@
     {{if .Tools}}
     <ul class="mt-3 max-h-72 divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-700 dark:border-slate-700" aria-label="Tools with these conditions">
       {{range .Tools}}
-      <li class="px-3 py-1.5">
+      <li class="px-3 py-1.5" data-rule-limited="{{$c.Server}}__{{.Name}}">
         <label class="flex min-h-9 {{if .Value}}cursor-pointer {{end}}items-center gap-2">
           {{if .Value}}<input type="checkbox" name="future" value="{{.Value}}" aria-label="{{$c.Server}}__{{.Name}} with conditions"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-teal-700 dark:accent-teal-400" data-rule-conditional>{{end}}
           <code class="min-w-0 font-mono text-xs wrap-anywhere">{{.Name}}</code>
           {{if .Missing}}<span class="badge ml-auto">{{.Why}}</span>{{else if .Writes}}<span class="muted ml-auto shrink-0 text-xs">not read-only</span>{{end}}
         </label>
+        {{range .By}}<p class="text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-rule-by="{{.Value}}"{{if not .Future}} hidden{{end}}>allowed by {{.Name}} with these conditions</p>
+        {{end}}
         {{with .Optional}}<p class="muted text-xs wrap-anywhere">Optional: {{.}}. A call that leaves one out needs a code.</p>{{end}}
         {{if and .Writes .Others}}<p class="text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-testid="other-fields">Not compared: {{.Others}}</p>{{end}}
         {{if .AnyValue}}<p class="text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-rule-any="{{.AnyValue}}"{{if not .IsAny}} hidden{{end}}>This rule also allows it with any arguments, so the conditions have no effect.</p>{{end}}
@@ -40,7 +42,7 @@
     {{range .Patterns}}
     <div class="mt-3">
       <input type="hidden" name="pattern" value="{{.Value}}">
-      <label class="flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400" data-rule-conditional> <span class="min-w-0 wrap-anywhere">Include future tools that match <code class="font-mono text-xs">{{.Name}}</code><span class="muted block text-xs">A tool that the server adds later must have the same text fields, and each call must meet the conditions. While this is on, to clear a single tool above does not stop its calls.</span></span></label>
+      <label class="flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400" data-rule-conditional data-rule-future> <span class="min-w-0 wrap-anywhere">Include future tools that match <code class="font-mono text-xs">{{.Name}}</code><span class="muted block text-xs">A tool that the server adds later must have the same text fields, and each call must meet the conditions. While this is on, to clear a single tool above does not stop its calls: the list marks what the pattern allows.</span></span></label>
     </div>
     {{end}}
   </div>
@@ -54,7 +56,8 @@
         <div>
           <label class="field-label" for="sample-tool">Tool</label>
           <select class="field font-mono text-xs" id="sample-tool" name="sample_tool">
-            {{$tool := .Tool}}{{range .Tools}}<option{{if eq . $tool}} selected{{end}}>{{.}}</option>
+            {{$tool := .Tool}}{{if .IsGone}}<option selected>{{$tool}}</option>
+            {{end}}{{range .Tools}}<option{{if eq . $tool}} selected{{end}}>{{.}}</option>
             {{end}}
           </select>
         </div>

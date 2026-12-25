@@ -127,6 +127,9 @@ func TestConditionsNeedTheFieldsOfTheRegisteredTool(t *testing.T) {
 		"another type":      strings.Replace(pullSchema, `"repo":{"type":"string"}`, `"repo":{"type":"array"}`, 1),
 		"another choice":    strings.Replace(pullSchema, `,"get_diff"`, "", 1),
 		"no fields":         `{"type":"object"}`,
+		"another spelling":  strings.Replace(pullSchema, `"properties"`, `"Properties"`, 1),
+		"a spelled type":    strings.Replace(pullSchema, `"repo":{"type"`, `"repo":{"Type"`, 1),
+		"another constant":  strings.Replace(pullSchema, `"get_diff"]`, `"get_diff"],"const":"get"`, 1),
 	} {
 		url, _ := repoUpstream(t, schema)
 		e.configure(url)

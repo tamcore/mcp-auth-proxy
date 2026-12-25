@@ -129,7 +129,22 @@ func (l *whitelist) conditionCard(form *ruleForm, g sameConditions) view.RuleCon
 		card.Tools = append(card.Tools, view.RuleTool{Value: l.formValue(form, p, nil), Name: name, Selected: true,
 			Missing: true, Why: whyMissing(misfits, problem)})
 	}
+	for i, t := range card.Tools {
+		card.Tools[i].By = matching(g.wild, card.Patterns, t)
+	}
 	return counted(card)
+}
+
+// matching returns the rows of the patterns that cover the tool while they are
+// chosen for future tools.
+func matching(patterns []store.ToolPattern, rows []view.RulePattern, t view.RuleTool) []view.RulePattern {
+	var out []view.RulePattern
+	for i, p := range patterns {
+		if !t.Missing && toolselect.Match(p.Pattern, t.Name) {
+			out = append(out, rows[i])
+		}
+	}
+	return out
 }
 
 func whyMissing(misfits []misfit, problem string) string {

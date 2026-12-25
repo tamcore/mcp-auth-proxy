@@ -1,6 +1,7 @@
 package toolselect
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -25,57 +26,75 @@ type property struct {
 }
 
 // ReadSchema reads an input schema as a server sent it. What it does not
-// understand is no text field.
+// understand is no text field. Keywords count only in their exact spelling, which
+// a struct would not ensure.
 func ReadSchema(schema any) Schema {
 	raw, err := json.Marshal(schema)
 	if err != nil {
 		return Schema{}
 	}
-	var top struct {
-		Properties map[string]json.RawMessage `json:"properties"`
-		Required   []string                   `json:"required"`
-	}
-	if json.Unmarshal(raw, &top) != nil {
+	var top, properties map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil || json.Unmarshal(top["properties"], &properties) != nil {
 		return Schema{}
 	}
-	out := Schema{fields: map[string]property{}, required: top.Required}
-	for name, raw := range top.Properties {
+	out := Schema{fields: map[string]property{}}
+	if required, ok := top["required"]; ok && json.Unmarshal(required, &out.required) != nil {
+		return Schema{}
+	}
+	for name, raw := range properties {
 		out.fields[name] = readProperty(raw)
 	}
 	return out
 }
 
 func readProperty(raw json.RawMessage) property {
-	var p struct {
-		Type  json.RawMessage   `json:"type"`
-		Enum  []json.RawMessage `json:"enum"`
-		Const json.RawMessage   `json:"const"`
-		AnyOf []json.RawMessage `json:"anyOf"`
-		OneOf []json.RawMessage `json:"oneOf"`
-		AllOf json.RawMessage   `json:"allOf"`
-		Not   json.RawMessage   `json:"not"`
-		Ref   json.RawMessage   `json:"$ref"`
-	}
-	if json.Unmarshal(raw, &p) != nil || p.AllOf != nil || p.Not != nil || p.Ref != nil {
+	var p map[string]json.RawMessage
+	if json.Unmarshal(raw, &p) != nil {
 		return property{}
 	}
-	if choices := append(p.AnyOf, p.OneOf...); len(choices) > 0 {
-		if p.Type != nil || p.Enum != nil || p.Const != nil || p.AnyOf != nil && p.OneOf != nil {
+	has := func(keyword string) bool { _, ok := p[keyword]; return ok }
+	if slices.ContainsFunc([]string{"allOf", "not", "if", "$ref", "$dynamicRef"}, has) {
+		return property{}
+	}
+	if has("anyOf") || has("oneOf") {
+		if has("type") || has("enum") || has("const") || has("anyOf") && has("oneOf") {
+			return property{}
+		}
+		var choices []json.RawMessage
+		if json.Unmarshal([]byte(cmp.Or(string(p["anyOf"]), string(p["oneOf"]))), &choices) != nil {
 			return property{}
 		}
 		return oneText(choices)
 	}
-	if p.Const != nil {
-		p.Enum = append(p.Enum, p.Const)
+	if !isTextType(p["type"]) {
+		return property{}
 	}
-	return property{isText: isTextType(p.Type), enum: texts(p.Enum)}
+	return allowedText(p)
 }
 
-// texts returns the strings in an enum, not nil if there is an enum.
-func texts(values []json.RawMessage) []string {
-	if values == nil {
-		return nil
+// allowedText returns a text field with the values that enum and const both
+// allow.
+func allowedText(p map[string]json.RawMessage) property {
+	out := property{isText: true}
+	if raw, ok := p["enum"]; ok {
+		var values []json.RawMessage
+		if json.Unmarshal(raw, &values) != nil {
+			return property{}
+		}
+		out.enum = texts(values)
 	}
+	if raw, ok := p["const"]; ok {
+		only := texts([]json.RawMessage{raw})
+		if out.enum != nil {
+			only = slices.DeleteFunc(only, func(s string) bool { return !slices.Contains(out.enum, s) })
+		}
+		out.enum = only
+	}
+	return out
+}
+
+// texts returns the strings in an enum, never nil.
+func texts(values []json.RawMessage) []string {
 	out := []string{}
 	for _, raw := range values {
 		var s *string
@@ -90,10 +109,8 @@ func texts(values []json.RawMessage) []string {
 func oneText(choices []json.RawMessage) property {
 	var text *property
 	for _, raw := range choices {
-		var t struct {
-			Type string `json:"type"`
-		}
-		if json.Unmarshal(raw, &t) == nil && t.Type == "null" {
+		var t map[string]json.RawMessage
+		if json.Unmarshal(raw, &t) == nil && string(t["type"]) == `"null"` {
 			continue
 		}
 		p := readProperty(raw)

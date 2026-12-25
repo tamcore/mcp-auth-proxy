@@ -1,13 +1,11 @@
 package toolselect
 
 import (
-	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
-	"io"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 // Call is a tool call that conditions are checked against: the arguments as the
@@ -49,34 +47,17 @@ func (c Conditions) Hold(raw json.RawMessage, schema Schema) (ok bool, why strin
 type arguments map[string]json.RawMessage
 
 // readArguments reads the top level of an object. A server can take the first or
-// the last of two equal names, so they make it ambiguous.
+// the last of two equal names, so they make it ambiguous, at any depth.
 func readArguments(raw json.RawMessage) (arguments, error) {
-	errObject := errors.New("the arguments are not a JSON object")
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return nil, errObject
+	if !raw.IsValid(jsontext.AllowDuplicateNames(true)) || raw.Kind() != '{' {
+		return nil, errors.New("the arguments are not a JSON object")
 	}
-	out := arguments{}
-	for dec.More() {
-		t, err := dec.Token()
-		name, ok := t.(string)
-		if err != nil || !ok {
-			return nil, errObject
-		}
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return nil, errObject
-		}
-		if _, twice := out[name]; twice {
-			return nil, errors.New("the arguments have the same field twice")
-		}
-		out[name] = value
+	if !raw.IsValid() {
+		return nil, errors.New("the arguments have the same field twice")
 	}
-	if _, err := dec.Token(); err != nil {
-		return nil, errObject
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errObject
+	var out arguments
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, errors.New("the arguments cannot be read")
 	}
 	return out, nil
 }
@@ -96,9 +77,6 @@ func (a arguments) text(field string) (value, problem string) {
 	var s *string
 	if json.Unmarshal(raw, &s) != nil || s == nil {
 		return "", field + " is not a text"
-	}
-	if strings.ContainsRune(*s, utf8.RuneError) {
-		return "", field + " has characters that are not valid"
 	}
 	return *s, ""
 }

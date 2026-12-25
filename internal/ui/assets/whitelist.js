@@ -18,7 +18,21 @@
         tools.set(dataset.ruleMatch, [...(tools.get(dataset.ruleMatch) || []), pattern.dataset.rulePattern]);
     return tools;
   };
-  const conditional = () => form.querySelectorAll("[data-rule-conditional]:checked").length;
+  // Marks which chosen patterns allow a tool with conditions, and counts the tools
+  // that such a pattern or their own box allows, each one once.
+  const limitedTools = () => {
+    const chosen = new Set([...form.querySelectorAll("[data-rule-conditional]:checked")].map((box) => box.value));
+    const tools = new Set();
+    for (const row of form.querySelectorAll("[data-rule-limited]")) {
+      let isAllowed = row.querySelector("input")?.checked;
+      for (const mark of row.querySelectorAll("[data-rule-by]")) {
+        mark.hidden = !chosen.has(mark.dataset.ruleBy);
+        isAllowed ||= !mark.hidden;
+      }
+      if (isAllowed) tools.add(row.dataset.ruleLimited);
+    }
+    return { tools: tools.size, isChosen: chosen.size > 0, isFuture: !!form.querySelector("[data-rule-future]:checked") };
+  };
   let covered = covering();
   const allowed = (box) => box.checked || covered.has(box.value);
   let onlySelected = false;
@@ -56,8 +70,8 @@
     }
     const tools = [...form.querySelectorAll("[name=tool]")].filter(allowed).length;
     const patterns = future().length;
-    const limited = conditional();
-    const ready = (all || clients > 0) && tools + patterns + limited > 0;
+    const limited = limitedTools();
+    const ready = (all || clients > 0) && (tools + patterns > 0 || limited.isChosen);
     only.textContent = onlySelected ? "Show all tools" : `${tools} ${patterns ? "allowed" : "selected"}`;
     only.setAttribute("aria-pressed", String(onlySelected));
     form.querySelector("[data-rule-save]").disabled = !ready;
@@ -66,7 +80,7 @@
     form.querySelector("[data-rule-summary]").textContent = ready
       ? `${who} · ${[
           tools + patterns > 0 && `${some(tools, "tool")}${patterns ? " and future matches" : ""}`,
-          limited > 0 && `${limited} with conditions`,
+          limited.isChosen && `${some(limited.tools, "tool")} with conditions${limited.isFuture ? " and future matches" : ""}`,
         ]
           .filter(Boolean)
           .join(" + ")} · Until removed`

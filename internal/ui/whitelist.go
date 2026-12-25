@@ -43,6 +43,8 @@ type RuleTool struct {
 	// the same rule allows it like that.
 	Optional, Others, Why, AnyValue string
 	IsAny                           bool
+	// By lists the patterns with the same conditions that match the tool.
+	By []RulePattern
 }
 
 // RuleMisfit is a tool with a matching name that cannot meet the conditions.
@@ -61,11 +63,13 @@ type RuleConditions struct {
 	Missing            bool
 }
 
-// RuleSample is a call that the user can compare with the open form.
+// RuleSample is a call that the user can compare with the open form. IsGone says
+// that Tool is none of the Tools any more.
 type RuleSample struct {
 	Tools                []string
 	Tool, Arguments      string
 	IsChecked, IsAllowed bool
+	IsGone               bool
 	Reasons              []string
 }
 

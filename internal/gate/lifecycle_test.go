@@ -12,7 +12,7 @@ import (
 
 func (e *testEnv) block(t *testing.T) *store.Challenge {
 	t.Helper()
-	if _, err := e.gate.Block(t.Context(), e.key, "t", ""); err != nil {
+	if _, err := e.gate.Block(t.Context(), e.key, tool("t")); err != nil {
 		t.Fatal(err)
 	}
 	return e.ntf.last()
@@ -34,17 +34,17 @@ func TestSupersededRequestIsTerminal(t *testing.T) {
 	}{
 		"authorize": {func(t *testing.T, e *testEnv) error {
 			t.Helper()
-			_, err := e.gate.Authorize(t.Context(), e.key, time.Time{})
+			_, err := e.gate.Authorize(t.Context(), e.key, store.AllServers(), time.Time{}, false)
 			return err
 		}, true},
 		"shorter one-off": {func(t *testing.T, e *testEnv) error {
 			t.Helper()
-			_, err := e.gate.Authorize(t.Context(), e.key, e.now.Add(time.Minute))
+			_, err := e.gate.Authorize(t.Context(), e.key, store.AllServers(), e.now.Add(time.Minute), false)
 			return err
 		}, true},
 		"end session": {func(t *testing.T, e *testEnv) error {
 			t.Helper()
-			return e.st.EndSession(t.Context(), e.key.ID, e.now)
+			return e.st.EndSessions(t.Context(), e.key.ID, e.now)
 		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -57,7 +57,7 @@ func TestSupersededRequestIsTerminal(t *testing.T) {
 				t.Fatalf("status %q, want superseded", got)
 			}
 			sig := e.gate.sig(old.ID)
-			if err := e.gate.Approve(t.Context(), old.ID, sig); !errors.Is(err, ErrSuperseded) {
+			if _, err := e.gate.Approve(t.Context(), old.ID, sig); !errors.Is(err, ErrSuperseded) {
 				t.Errorf("approve: %v", err)
 			}
 			if err := e.gate.Deny(t.Context(), old.ID, sig); !errors.Is(err, ErrSuperseded) {
@@ -66,10 +66,10 @@ func TestSupersededRequestIsTerminal(t *testing.T) {
 			if _, err := e.gate.Verify(t.Context(), e.key, old.PendingOTP); !errors.Is(err, ErrNoChallenge) {
 				t.Errorf("code: %v", err)
 			}
-			if got := e.gate.Check(t.Context(), e.key.ID); got != tc.authorized {
+			if got := covered(e.gate, e.key.ID); got != tc.authorized {
 				t.Fatalf("authorized = %v, want %v", got, tc.authorized)
 			}
-			if err := e.st.EndSession(t.Context(), e.key.ID, e.now); err != nil {
+			if err := e.st.EndSessions(t.Context(), e.key.ID, e.now); err != nil {
 				t.Fatal(err)
 			}
 			if next := e.block(t); next.ID == old.ID || e.status(t, next.ID) != store.ChallengePending {
@@ -82,25 +82,25 @@ func TestSupersededRequestIsTerminal(t *testing.T) {
 func TestSupersededStateSurvivesARestart(t *testing.T) {
 	e := newTestEnv(t)
 	old := e.block(t)
-	if _, err := e.gate.Authorize(t.Context(), e.key, time.Time{}); err != nil {
+	if _, err := e.gate.Authorize(t.Context(), e.key, store.AllServers(), time.Time{}, false); err != nil {
 		t.Fatal(err)
 	}
 	fresh := New(Options{Store: e.st, Digits: 5, Expiry: 3 * time.Minute, MaxAttempts: 3, DefaultTTL: time.Hour,
 		SignSecret: e.gate.secret, Now: func() time.Time { return e.now }})
-	if err := fresh.Approve(t.Context(), old.ID, fresh.sig(old.ID)); !errors.Is(err, ErrSuperseded) {
+	if _, err := fresh.Approve(t.Context(), old.ID, fresh.sig(old.ID)); !errors.Is(err, ErrSuperseded) {
 		t.Fatalf("approve after a restart: %v", err)
 	}
-	if !fresh.Check(t.Context(), e.key.ID) {
+	if !covered(fresh, e.key.ID) {
 		t.Fatal("the session is gone after a restart")
 	}
 }
 
 func TestBlockReportsAnAuthorizationThatWonTheRace(t *testing.T) {
 	e := newTestEnv(t)
-	if _, err := e.gate.Authorize(t.Context(), e.key, time.Time{}); err != nil {
+	if _, err := e.gate.Authorize(t.Context(), e.key, store.AllServers(), time.Time{}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.gate.Block(t.Context(), e.key, "t", ""); !errors.Is(err, ErrAuthorized) {
+	if _, err := e.gate.Block(t.Context(), e.key, tool("t")); !errors.Is(err, ErrAuthorized) {
 		t.Fatalf("want ErrAuthorized, got %v", err)
 	}
 	if e.ntf.count() != 0 {
@@ -115,18 +115,18 @@ func TestConcurrentTransitionsLeaveOneOutcome(t *testing.T) {
 		sig := e.gate.sig(ch.ID)
 		var wg sync.WaitGroup
 		for _, action := range []func(){
-			func() { _, _ = e.gate.Authorize(t.Context(), e.key, time.Time{}) },
-			func() { _ = e.gate.Approve(t.Context(), ch.ID, sig) },
+			func() { _, _ = e.gate.Authorize(t.Context(), e.key, store.AllServers(), time.Time{}, false) },
+			func() { _, _ = e.gate.Approve(t.Context(), ch.ID, sig) },
 			func() { _ = e.gate.Deny(t.Context(), ch.ID, sig) },
 			func() { _, _ = e.gate.Verify(t.Context(), e.key, ch.PendingOTP) },
-			func() { _ = e.st.EndSession(t.Context(), e.key.ID, e.now) },
-			func() { _, _ = e.gate.Block(t.Context(), e.key, "t", "") },
+			func() { _ = e.st.EndSessions(t.Context(), e.key.ID, e.now) },
+			func() { _, _ = e.gate.Block(t.Context(), e.key, tool("t")) },
 		} {
 			wg.Go(action)
 		}
 		wg.Wait()
 		_, err := e.st.PendingChallenge(t.Context(), e.key.ID, e.now)
-		if err == nil && e.gate.Check(t.Context(), e.key.ID) {
+		if err == nil && covered(e.gate, e.key.ID) {
 			t.Fatal("the key is authorized and still has a pending request")
 		}
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -143,7 +143,7 @@ func TestRevokedKeyKeepsNoOpenRequest(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "proxy.db")
 			e := newTestEnvAt(t, path)
 			other := e.newOwnedKey(t, time.Hour)
-			if _, err := e.gate.Block(t.Context(), other, "t", ""); err != nil {
+			if _, err := e.gate.Block(t.Context(), other, tool("t")); err != nil {
 				t.Fatal(err)
 			}
 			pushes := e.ntf.count()
@@ -154,7 +154,7 @@ func TestRevokedKeyKeepsNoOpenRequest(t *testing.T) {
 			}
 			if revokeFirst {
 				revoke()
-				if _, err := e.gate.Block(t.Context(), e.key, "t", ""); !errors.Is(err, store.ErrNotFound) {
+				if _, err := e.gate.Block(t.Context(), e.key, tool("t")); !errors.Is(err, store.ErrNotFound) {
 					t.Fatalf("want ErrNotFound for a revoked key, got %v", err)
 				}
 				if e.ntf.count() != pushes || len(e.gate.codes) != 1 {

@@ -44,7 +44,7 @@ func TestClientThatLeavesEndsTheUpstreamCall(t *testing.T) {
 	if err := s.webuiStore().CreateKey(t.Context(), key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.gate.Authorize(t.Context(), key, time.Time{}); err != nil {
+	if _, err := s.gate.Authorize(t.Context(), key, store.AllServers(), time.Time{}, false); err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(s.Handler())

@@ -35,7 +35,8 @@ func TestPortalNamesTheWaitAfterWrongCodes(t *testing.T) {
 	if !strings.Contains(portalBody(t, ts, cookie), notice) {
 		t.Error("the page does not name the wait")
 	}
-	code, _ := postForm(t, ts, cookie, "/portal/key/authorize", url.Values{"id": {key.ID}})
+	code, _ := postForm(t, ts, cookie, "/portal/key/authorize",
+		url.Values{"id": {key.ID}, sessionField: {sessionAll}})
 	if code >= http.StatusBadRequest {
 		t.Fatalf("authorize during the wait: status %d", code)
 	}

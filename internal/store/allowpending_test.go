@@ -32,7 +32,7 @@ func TestAllowPendingToolAddsOneNarrowRuleWithoutASession(t *testing.T) {
 		t.Fatalf("rules: %+v, %v", rules, err)
 	}
 	wantMatch(t, st, annOther, target(search), "")
-	if _, err := st.GetSession(t.Context(), annKey, now); !errors.Is(err, ErrNotFound) {
+	if _, err := st.SessionFor(t.Context(), annKey, Scope{}, now); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a session started: %v", err)
 	}
 	if got := statusOfChallenge(t, st, "c1"); got != ChallengeApproved {
@@ -119,7 +119,8 @@ func TestCompetingDecisionsHaveOneWinner(t *testing.T) {
 		st, now := openTest(t), nowUTC()
 		seedRuleKeys(t, st)
 		pendingFor(t, st, "c1", now)
-		sess := &Session{KeyID: annKey, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
+		sess := &Session{KeyID: annKey, Scope: AllServers(),
+			CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
 		allow := func() error {
 			_, err := st.AllowPendingTool(t.Context(), "c1", target(search), draftFor(annID, now))
 			return err
@@ -127,7 +128,7 @@ func TestCompetingDecisionsHaveOneWinner(t *testing.T) {
 		errs := make([]error, 4)
 		var wg sync.WaitGroup
 		for i, decide := range []func() error{allow, allow,
-			func() error { return st.GrantSession(t.Context(), sess, "c1") },
+			func() error { return st.GrantSession(t.Context(), sess, Grant{ChallengeID: "c1"}) },
 			func() error { return st.ResolveChallenge(t.Context(), "c1", ChallengeDenied) },
 		} {
 			wg.Go(func() { errs[i] = decide() })
@@ -146,7 +147,7 @@ func TestCompetingDecisionsHaveOneWinner(t *testing.T) {
 		if err != nil || len(rules) != map[int]int{0: 1, 1: 1}[won] {
 			t.Fatalf("winner %d left %d rules, %v", won, len(rules), err)
 		}
-		if _, err := st.GetSession(t.Context(), annKey, now); (err == nil) != (won == 2) {
+		if _, err := st.SessionFor(t.Context(), annKey, Scope{}, now); (err == nil) != (won == 2) {
 			t.Fatalf("winner %d, session: %v", won, err)
 		}
 	}

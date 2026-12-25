@@ -48,7 +48,7 @@ func TestAuditRecordsHowTheCallEnded(t *testing.T) {
 			t.Fatal(err)
 		}
 		key.UserID = &uid
-		if _, err := p.gate.Authorize(t.Context(), key, time.Time{}); err != nil {
+		if _, err := p.gate.Authorize(t.Context(), key, store.AllServers(), time.Time{}, false); err != nil {
 			t.Fatal(err)
 		}
 		srv, err := p.ServerFor(t.Context(), key)
@@ -107,7 +107,7 @@ func hookProxy(t *testing.T, hook func(context.Context)) (*Proxy, *store.Key) {
 		t.Fatal(err)
 	}
 	key.UserID = &uid
-	if _, err := p.gate.Authorize(t.Context(), key, time.Time{}); err != nil {
+	if _, err := p.gate.Authorize(t.Context(), key, store.AllServers(), time.Time{}, false); err != nil {
 		t.Fatal(err)
 	}
 	return p, key

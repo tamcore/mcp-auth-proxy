@@ -19,7 +19,7 @@ Expect an acknowledgement within a few days and an assessment after that. Fixes 
 
 ### In scope
 
-- The tool-call gate: any path by which a `tools/call` reaches an upstream without a valid one-time code, or by which an authenticated identity (key, OAuth token, web session) skips the gate. The owner of a key can make two exceptions in the portal, pre-authorized networks and whitelist rules; a call that skips the gate without a matching one is in scope, for example a rule that also covers another key, another tool, a server that replaced the one it was made for, or another linked account.
+- The tool-call gate: any path by which a `tools/call` reaches an upstream without a valid one-time code, or by which an authenticated identity (key, OAuth token, web session) skips the gate. A code, an approval link and a notification authorize the key only for the exact server and linked account of the call that was blocked; only the signed-in owner can authorize all servers of a key. The owner of a key can make two exceptions in the portal, pre-authorized networks and whitelist rules; a call that skips the gate without a matching one is in scope, for example a rule that also covers another key, another tool, a server that replaced the one it was made for, or another linked account.
 - Authentication and authorization: keys, the client-facing OAuth server (PKCE, redirect URI matching, consent), web login, passkeys, invites, and the signed approve/deny links.
 - Cross-user exposure: any path by which one user reads, uses, or changes another user's keys, upstream links, push target, or audit entries.
 - Credential handling: leakage of a key, an OAuth or upstream token, a one-time code, a password, an ntfy token, or the signing secret — through a log, an error, a response body, a page, metrics, or a file mode.
@@ -46,7 +46,7 @@ All state is under `state_dir`:
 | Location | Contents | Mode |
 |----------|----------|------|
 | `proxy.db` (+ `-wal`, `-shm`) | SQLite database, see below | `0600` |
-| `sign.secret` | HMAC key for approve/deny links, web sessions and the server identifiers in whitelist rules | `0600` |
+| `sign.secret` | HMAC key for approve/deny links, web sessions and the server identifiers in whitelist rules, sessions and requests | `0600` |
 | `vapid.json` | VAPID key pair that signs Web Push messages | `0600` |
 | `proxy.db.pre-v<N>.bak` | Snapshot taken before a schema migration | as `proxy.db` |
 
@@ -54,7 +54,7 @@ The database stores:
 
 - **Hashes only:** keys, client-facing OAuth access tokens, invite tokens, and one-time codes as SHA-256 hex; passwords as bcrypt. A stolen database yields none of them.
 - **Plaintext, because the proxy must present them:** upstream OAuth access and refresh tokens, per-user upstream headers (for example a bearer token), per-user ntfy tokens, and Web Push subscriptions (endpoint and the device's encryption keys). Protect the database and its backups accordingly.
-- **No secret:** passkey public keys and sign counts, users, upstream definitions, and whitelist rules (key IDs, tool names, a random ID of the account link, and an HMAC-SHA-256 of the server's name, address or command, and headers; its key is `sign.secret`, not in the database).
+- **No secret:** passkey public keys and sign counts, users, upstream definitions, and whitelist rules (key IDs, tool names, a random ID of the account link, and an HMAC-SHA-256 of the server's name, address or command, and headers; its key is `sign.secret`, not in the database). Sessions and requests have the same identifiers.
 - **Whatever clients send:** audit entries store the full tool arguments (and, with `audit.log_responses`, the results) in the database and the service log. If a client passes a secret as a tool argument, it lands there. Disable `audit.enabled` if that is not acceptable.
 
 Secrets are shown once at creation and never again. Logs are JSON, carry only hashes, and never carry a token or password. Exceptions, because there is no other place to deliver them: for a key without an owner (`key create` without `--user`), the one-time code and the signed Approve/Deny URLs are logged; and `serve` logs the invite URL of every configured user without a password on each start until the invite is used. Restrict who can read the service log.

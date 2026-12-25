@@ -21,7 +21,7 @@ func (e *ruleUI) block(tool string) *store.Challenge {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	if _, err := e.g.Block(e.t.Context(), key, lamp+store.NamespaceSep+tool, e.lamp.Provider()); err != nil {
+	if _, err := e.g.Block(e.t.Context(), key, e.target(tool)); err != nil {
 		e.t.Fatal(err)
 	}
 	ch, err := e.st.PendingChallengeAny(e.t.Context(), aliceKey)
@@ -46,7 +46,7 @@ func TestAlwaysAllowSavesOneRuleAndEndsTheRequest(t *testing.T) {
 	ch := e.block(lampTool)
 	code, _ := e.g.PendingCode(ch.ID)
 	body := portalBody(t, e.ts, e.alice)
-	for _, text := range []string{allowPath(ch.ID), "#" + e.ref(aliceKey) + " · static", "Approve for 8h",
+	for _, text := range []string{allowPath(ch.ID), "#" + e.ref(aliceKey) + " · static", "Approve lamp only · 8h",
 		"No session starts."} {
 		if !strings.Contains(body, text) {
 			t.Errorf("the card does not have %q", text)
@@ -92,10 +92,10 @@ func (e *ruleUI) wantEnded(id, code string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.g.Approve(t.Context(), id, link.Query().Get("sig")); !errors.Is(err, gate.ErrApproved) {
+	if _, err := e.g.Approve(t.Context(), id, link.Query().Get("sig")); !errors.Is(err, gate.ErrApproved) {
 		t.Errorf("the old link: %v", err)
 	}
-	if _, err := e.st.GetSession(t.Context(), aliceKey, time.Now()); !errors.Is(err, store.ErrNotFound) {
+	if _, err := e.st.SessionFor(t.Context(), aliceKey, store.Scope{}, time.Now()); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a session exists: %v", err)
 	}
 }

@@ -20,7 +20,7 @@ func (e *testEnv) newOwnedKey(t *testing.T, ttl time.Duration) *store.Key {
 		t.Fatal(err)
 	}
 	key := &store.Key{ID: ownedKeyID, Kind: store.KeyKindStatic, Label: "owned", SecretHash: "h2",
-		Upstreams: []string{"echo"}, TTLSeconds: int64(ttl / time.Second), CreatedAt: e.now, UserID: &uid}
+		Upstreams: []string{echo}, TTLSeconds: int64(ttl / time.Second), CreatedAt: e.now, UserID: &uid}
 	if err := e.st.CreateKey(t.Context(), key); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func (e *testEnv) setTTL(t *testing.T, ttl time.Duration) {
 
 func (e *testEnv) storedExpiry(t *testing.T) time.Time {
 	t.Helper()
-	sess, err := e.st.GetSession(t.Context(), ownedKeyID, e.now)
+	sess, err := e.st.SessionFor(t.Context(), ownedKeyID, echoScope(), e.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,33 +49,33 @@ func grantPaths() map[string]func(*testing.T, *testEnv, *store.Key) time.Time {
 	return map[string]func(*testing.T, *testEnv, *store.Key) time.Time{
 		"one-time code": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
 			t.Helper()
-			if _, err := e.gate.Block(t.Context(), stale, "t", ""); err != nil {
+			if _, err := e.gate.Block(t.Context(), stale, tool("t")); err != nil {
 				t.Fatal(err)
 			}
 			got, err := e.gate.Verify(t.Context(), stale, e.ntf.last().PendingOTP)
 			if err != nil {
 				t.Fatal(err)
 			}
-			return got
+			return got.Expires
 		},
 		"notification": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
 			t.Helper()
-			if _, err := e.gate.Block(t.Context(), stale, "t", ""); err != nil {
+			if _, err := e.gate.Block(t.Context(), stale, tool("t")); err != nil {
 				t.Fatal(err)
 			}
 			id := e.ntf.last().ID
-			if err := e.gate.Approve(t.Context(), id, e.gate.sig(id)); err != nil {
+			if _, err := e.gate.Approve(t.Context(), id, e.gate.sig(id)); err != nil {
 				t.Fatal(err)
 			}
 			return e.storedExpiry(t)
 		},
 		"portal": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
 			t.Helper()
-			got, err := e.gate.Authorize(t.Context(), stale, time.Time{})
+			got, err := e.gate.Authorize(t.Context(), stale, store.AllServers(), time.Time{}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			return got
+			return got.Expires
 		},
 	}
 }
@@ -108,14 +108,14 @@ func TestGrantUsesTheCurrentKeyTTL(t *testing.T) {
 func TestTTLEditKeepsTheLiveSession(t *testing.T) {
 	e := newTestEnv(t)
 	key := e.newOwnedKey(t, time.Hour)
-	want, err := e.gate.Authorize(t.Context(), key, time.Time{})
+	want, err := e.gate.Authorize(t.Context(), key, store.AllServers(), time.Time{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, ttl := range []time.Duration{12 * time.Hour, 5 * time.Minute, 0} {
 		e.setTTL(t, ttl)
-		if got := e.storedExpiry(t); !got.Equal(want) {
-			t.Fatalf("ttl %v moved the live session to %v, want %v", ttl, got, want)
+		if got := e.storedExpiry(t); !got.Equal(want.Expires) {
+			t.Fatalf("ttl %v moved the live session to %v, want %v", ttl, got, want.Expires)
 		}
 	}
 }
@@ -125,11 +125,11 @@ func TestOneOffEndIgnoresTheKeyTTL(t *testing.T) {
 	key := e.newOwnedKey(t, time.Hour)
 	e.setTTL(t, 5*time.Minute)
 	want := e.now.Add(13 * time.Hour)
-	got, err := e.gate.Authorize(t.Context(), key, want)
+	got, err := e.gate.Authorize(t.Context(), key, store.AllServers(), want, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored := e.storedExpiry(t); !got.Equal(want) || !stored.Equal(want) {
+	if stored := e.storedExpiry(t); !got.Expires.Equal(want) || !stored.Equal(want) {
 		t.Fatalf("one-off end: granted %v, stored %v, want %v", got, stored, want)
 	}
 }

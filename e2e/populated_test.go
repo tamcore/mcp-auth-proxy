@@ -47,8 +47,8 @@ func seedKeys(t *testing.T, st *store.Store, from, to int, label func(int) strin
 		case i%6 == 5:
 			must(t, st.RevokeKey(t.Context(), id, now))
 		case i%2 == 0:
-			must(t, st.GrantSession(t.Context(), &store.Session{KeyID: id, CreatedAt: now,
-				ExpiresAt: now.Add(time.Hour), Origin: store.OriginOTP}, ""))
+			must(t, st.GrantSession(t.Context(), &store.Session{KeyID: id, Scope: store.AllServers(), CreatedAt: now,
+				ExpiresAt: now.Add(time.Hour), Origin: store.OriginOTP}, store.Grant{}))
 		}
 	}
 }
@@ -152,16 +152,18 @@ func TestUIPendingFirstAndKeyboardOrderWithManyKeys(t *testing.T) {
 		must(t, expect.Locator(page.Locator("main section").First()).ToHaveAttribute("data-testid", "pending"))
 		wantAllInSight(t, page, fmt.Sprintf("a request at %dpx", width))
 		must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: settingsLink}).Focus())
-		wantStops(t, page, "Approve for 8h", "Deny", "Always allow", createKeyButton, "Servers",
+		wantStops(t, page, "Approve echo only · 8h", "Deny", "Approve all servers · 8h",
+			"Always allow", createKeyButton, "Servers",
 			"When does a call need a code?")
 		must(t, key.GetByTestId("manage").Locator("> summary").Focus())
 		must(t, expect.Locator(page.Locator("main :focus")).ToHaveText(manage))
 		must(t, page.Keyboard().Press("Enter"))
-		wantStops(t, page, "Authorize now", "Authorize for a custom time", "Edit servers", "Edit session TTL",
+		wantStops(t, page, sessionChoices, authorizeButton, "Authorize for a custom time", "Edit servers", "Edit session TTL",
 			"Edit networks", revokeButton)
 	}
 
-	must(t, button(key, "Authorize now").Focus())
+	chooseSession(t, key, echoOnly)
+	must(t, button(key, authorizeButton).Focus())
 	must(t, page.Keyboard().Press("Enter"))
 	must(t, expect.Locator(key.GetByText("session open")).ToBeVisible())
 	must(t, expect.Locator(key).ToBeFocused())

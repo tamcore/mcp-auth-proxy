@@ -100,8 +100,8 @@ func TestDiscoveryLogHasNoTextOfAServer(t *testing.T) {
 	}))
 	t.Cleanup(odd.Close)
 	p, _, key := newTestProxy(t, "")
-	p.pool = upstream.NewPool([]config.UpstreamConfig{{Name: "odd", URL: odd.URL},
-		{Name: "missing", Command: []string{"/opt/" + marker + "/server"}}}, p.store, nil, p.logger)
+	p.pool = upstream.NewPool(identified(config.UpstreamConfig{Name: "odd", URL: odd.URL},
+		config.UpstreamConfig{Name: "missing", Command: []string{"/opt/" + marker + "/server"}}), p.store, nil, p.logger)
 	key.Upstreams = []string{"odd", "missing"}
 	var logs bytes.Buffer
 	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))

@@ -63,14 +63,14 @@ func TestAuthorizeKeyOneOffDuration(t *testing.T) {
 	}
 	bob := login(t, ts, testBob, linkPw)
 	if code, _ := postForm(t, ts, bob, "/portal/key/authorize",
-		url.Values{"id": {key.ID}, fieldFor: {tooLong}}); code != http.StatusBadRequest {
+		url.Values{"id": {key.ID}, sessionField: {sessionAll}, fieldFor: {tooLong}}); code != http.StatusBadRequest {
 		t.Fatalf("out-of-range duration: want 400, got %d", code)
 	}
 	if code, _ := postForm(t, ts, bob, "/portal/key/authorize",
-		url.Values{"id": {key.ID}, fieldFor: {"12h"}}); code != http.StatusSeeOther {
+		url.Values{"id": {key.ID}, sessionField: {sessionAll}, fieldFor: {"12h"}}); code != http.StatusSeeOther {
 		t.Fatalf("one-off authorize: want 303, got %d", code)
 	}
-	sess, err := st.GetSession(ctx, key.ID, now)
+	sess, err := st.SessionFor(ctx, key.ID, store.Scope{}, now)
 	if err != nil {
 		t.Fatalf("session must exist: %v", err)
 	}

@@ -5,7 +5,6 @@
 package gate
 
 import (
-	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -37,6 +36,9 @@ var (
 	ErrSuperseded = errors.New("gate: challenge superseded")
 	// ErrAuthorized: Block found that the key got a session in the meantime.
 	ErrAuthorized = errors.New("gate: key is already authorized")
+	// ErrServerChanged: the server of the challenge, its linked account or the
+	// servers of the key changed, so its approval would authorize something else.
+	ErrServerChanged = errors.New("gate: the server of the challenge changed")
 )
 
 // Gate is the OTP challenge/session state machine.
@@ -50,6 +52,7 @@ type Gate struct {
 	baseURL       string
 	secret        []byte
 	notifier      Notifier
+	providerOf    ProviderFunc
 	now           func() time.Time
 	newID         func() string
 	rand          io.Reader
@@ -119,31 +122,43 @@ func (g *Gate) randOrDefault() io.Reader {
 // close over this gate's ApproveURL/DenyURL.
 func (g *Gate) SetNotifier(n Notifier) { g.notifier = n }
 
-// Check reports whether the key has a live session.
-func (g *Gate) Check(ctx context.Context, keyID string) bool {
-	_, err := g.store.GetSession(ctx, keyID, g.now())
-	return err == nil
+// ProviderFunc identifies the server and account that a key reaches by a name
+// now; empty if there is none.
+type ProviderFunc func(ctx context.Context, key *store.Key, server string) (string, error)
+
+// SetProviders wires what tells the current servers of a key. An approval checks
+// it: a challenge for a server that was replaced authorizes nothing.
+func (g *Gate) SetProviders(f ProviderFunc) { g.providerOf = f }
+
+// Check reports whether a live session of the key covers the server of a tool.
+// all says that it is a session for all servers.
+func (g *Gate) Check(ctx context.Context, keyID string, t store.ToolTarget) (all, ok bool) {
+	sess, err := g.store.SessionFor(ctx, keyID, store.Scope{Server: t.Server, Provider: t.Provider}, g.now())
+	return err == nil && sess.AllServers, err == nil
 }
 
 // Block gates a tool call: it creates (or reuses, respecting the re-notify
 // floor) a challenge, pushes the notification, and returns the LLM-readable
-// contract message. It returns ErrAuthorized if the key was authorized after
-// the caller checked; the call can then proceed. provider is the exact server of
-// the tool, empty if unknown; the challenge keeps it.
-func (g *Gate) Block(ctx context.Context, key *store.Key, toolName, provider string) (string, error) {
-	ch, isNew, err := g.openRequest(ctx, key, toolName, provider, g.now())
+// contract message. It returns ErrAuthorized if the key was authorized for the
+// server of the tool after the caller checked; the call can then proceed.
+func (g *Gate) Block(ctx context.Context, key *store.Key, t store.ToolTarget) (string, error) {
+	toolName := t.FullName()
+	ch, isNew, err := g.openRequest(ctx, key, t, g.now())
 	if errors.Is(err, store.ErrSessionLive) {
 		return "", ErrAuthorized
 	}
 	if wait, ok := errors.AsType[*store.WaitError](err); ok {
 		return WaitMessage(wait), nil
 	}
+	if errors.Is(err, store.ErrOtherServer) {
+		return otherServerMessage(key.Label, toolName, ch), nil
+	}
 	if err != nil {
 		return "", err
 	}
 	if !isNew {
 		d, known := g.Delivery(ch.ID)
-		return blockedMessage(key.Label, toolName, g.digits, ch.ExpiresAt, known && len(d.Sent) == 0), nil
+		return blockedMessage(key.Label, t, g.digits, ch.ExpiresAt, known && len(d.Sent) == 0), nil
 	}
 	if g.OnChallenge != nil {
 		g.OnChallenge(ctx, key)
@@ -154,13 +169,13 @@ func (g *Gate) Block(ctx context.Context, key *store.Key, toolName, provider str
 		pushFailed = err != nil
 		g.setDelivery(ch.ID, d)
 	}
-	return blockedMessage(key.Label, toolName, g.digits, ch.ExpiresAt, pushFailed), nil
+	return blockedMessage(key.Label, t, g.digits, ch.ExpiresAt, pushFailed), nil
 }
 
 // openRequest returns the key's open challenge if it is younger than the
 // re-notify floor, or a new one.
-func (g *Gate) openRequest(ctx context.Context, key *store.Key,
-	toolName, provider string, now time.Time) (ch *store.Challenge, isNew bool, err error) {
+func (g *Gate) openRequest(ctx context.Context, key *store.Key, t store.ToolTarget,
+	now time.Time) (ch *store.Challenge, isNew bool, err error) {
 	otp, err := g.genOTP()
 	if err != nil {
 		return nil, false, err
@@ -169,8 +184,9 @@ func (g *Gate) openRequest(ctx context.Context, key *store.Key,
 		ID:         g.newID(),
 		KeyID:      key.ID,
 		OTPHash:    store.HashSecret(otp),
-		ToolName:   toolName,
-		Provider:   provider,
+		ToolName:   t.FullName(),
+		Server:     t.Server,
+		Provider:   t.Provider,
 		Status:     store.ChallengePending,
 		Attempts:   0,
 		CreatedAt:  now,
@@ -183,101 +199,6 @@ func (g *Gate) openRequest(ctx context.Context, key *store.Key,
 	}
 	g.rememberCode(ch.ID, otp, ch.ExpiresAt, now)
 	return ch, true, nil
-}
-
-// Verify checks an OTP against the key's pending challenge and, on success,
-// grants a session (origin otp) and returns its expiry. After too many wrong
-// codes it returns a store.WaitError for every code, also the right one.
-func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Time, error) {
-	now := g.now()
-	ch, err := g.store.PendingChallengeAny(ctx, key.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return time.Time{}, g.waitOr(ctx, key, now, ErrNoChallenge)
-	}
-	if err != nil {
-		return time.Time{}, err
-	}
-	if !now.Before(ch.ExpiresAt) {
-		_ = g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted)
-		return time.Time{}, g.waitOr(ctx, key, now, ErrExpired)
-	}
-	if !hmac.Equal([]byte(store.HashSecret(otp)), []byte(ch.OTPHash)) {
-		return time.Time{}, g.recordWrongAttempt(ctx, ch, now)
-	}
-	expires, err := g.grantSession(ctx, key.ID, store.OriginOTP, now, time.Time{}, func(sess *store.Session) error {
-		return g.store.GrantSessionByCode(ctx, sess, ch.ID, g.maxAttempts)
-	})
-	return expires, notPending(err, ErrExhausted)
-}
-
-// waitOr returns the wait after wrong codes if there is one, or else reason.
-func (g *Gate) waitOr(ctx context.Context, key *store.Key, now time.Time, reason error) error {
-	return cmp.Or(g.store.CodeWait(ctx, key.ID, now), reason)
-}
-
-func (g *Gate) recordWrongAttempt(ctx context.Context, ch *store.Challenge, now time.Time) error {
-	attempts, err := g.store.ReserveAttempt(ctx, ch, g.maxAttempts, now, g.codeWait)
-	if err != nil {
-		return notPending(err, ErrExhausted)
-	}
-	if attempts < g.maxAttempts {
-		return ErrWrongCode
-	}
-	if err := g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted); err != nil {
-		return notPending(err, ErrExhausted)
-	}
-	return ErrExhausted
-}
-
-// notPending maps the store's lost-race error to the gate error callers see.
-func notPending(err, as error) error {
-	if errors.Is(err, store.ErrNotPending) {
-		return as
-	}
-	return err
-}
-
-// grantSession stores a session for the key until expires; a zero expires
-// follows the key's stored TTL, then the default. The TTL is read here because
-// callers may hold a key loaded before its last edit.
-func (g *Gate) grantSession(ctx context.Context, keyID, origin string, now, expires time.Time,
-	grant func(*store.Session) error) (time.Time, error) {
-	if expires.IsZero() {
-		key, err := g.store.KeyByID(ctx, keyID)
-		if err != nil {
-			return time.Time{}, err
-		}
-		expires = now.Add(g.sessionTTL(key))
-	}
-	sess := &store.Session{KeyID: keyID, CreatedAt: now, ExpiresAt: expires, Origin: origin}
-	if err := grant(sess); err != nil {
-		return time.Time{}, err
-	}
-	return expires, nil
-}
-
-// approval grants a session and approves the challenge, if there is one.
-func (g *Gate) approval(ctx context.Context, challengeID string) func(*store.Session) error {
-	return func(sess *store.Session) error { return g.store.GrantSession(ctx, sess, challengeID) }
-}
-
-// Authorize grants key a session without a challenge; the owner does this
-// from the portal (origin approve). A non-zero until is a one-off end that
-// overrides the key's TTL for this session only; the caller bounds it.
-func (g *Gate) Authorize(ctx context.Context, key *store.Key, until time.Time) (time.Time, error) {
-	return g.grantSession(ctx, key.ID, store.OriginApprove, g.now(), until, g.approval(ctx, ""))
-}
-
-// Approve handles the Approve button: sig must be the lowercase hex
-// HMAC-SHA256 of the challenge id under the sign secret. On success the
-// challenge is approved and a session is granted (origin approve).
-func (g *Gate) Approve(ctx context.Context, id, sig string) error {
-	ch, err := g.decidable(ctx, id, sig)
-	if err != nil {
-		return err
-	}
-	_, err = g.grantSession(ctx, ch.KeyID, store.OriginApprove, g.now(), time.Time{}, g.approval(ctx, id))
-	return g.undecided(ctx, id, err)
 }
 
 // Deny handles the Deny button with the same signature rule.
@@ -354,26 +275,6 @@ func (g *Gate) genOTP() (string, error) {
 		return "", fmt.Errorf("gate: generate otp: %w", err)
 	}
 	return fmt.Sprintf("%0*d", g.digits, n.Int64()), nil
-}
-
-// blockedMessage is the LLM-readable contract for a blocked call. It always
-// names the key label, the tool, the code length and the expiry; pushFailed
-// marks the variant used when the notification may not have been delivered.
-func blockedMessage(keyLabel, toolName string, digits int, expires time.Time, pushFailed bool) string {
-	msg := fmt.Sprintf("Blocked: tool %q on key %q requires a one-time code. "+
-		"Ask the owner for the %d-digit code from their phone notification or the web portal (expires %s). "+
-		"Then call the `auth` tool with that code (argument `otp`) and retry this exact tool call.",
-		toolName, keyLabel, digits, expires.Format(time.RFC3339))
-	if pushFailed {
-		msg += " No phone notification went out; the owner finds the code in the web portal."
-	}
-	return msg
-}
-
-// AuthorizedMessage is the auth tool's success contract.
-func AuthorizedMessage(expires time.Time) string {
-	return fmt.Sprintf("Session authorized until %s. Retry the tool call you were blocked on.",
-		expires.Format(time.RFC3339))
 }
 
 func randomHex(r io.Reader, n int) string {

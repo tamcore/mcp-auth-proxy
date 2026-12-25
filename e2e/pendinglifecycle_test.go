@@ -31,10 +31,10 @@ func TestUISessionChangesRetireThePendingRequest(t *testing.T) {
 		gotoPath(t, page, "/")
 		must(t, expect.Locator(pending).ToHaveCount(1))
 	}
-	press := func(name, activity string) {
+	press := func(act func(), activity string) {
 		t.Helper()
 		openManage(t, key)
-		must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: name}).Click())
+		act()
 		must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText(activity))
 		gotoPath(t, page, "/")
 		must(t, expect.Locator(pending).ToHaveCount(0))
@@ -42,7 +42,7 @@ func TestUISessionChangesRetireThePendingRequest(t *testing.T) {
 
 	block(1)
 	stale := actionURL(t, e.ntfy, "Approve")
-	press("Authorize now", "authorized until")
+	press(func() { authorizeNow(t, key, echoOnly) }, "echo authorized until")
 	resp, err := e.client.Post(stale, "", nil)
 	must(t, err)
 	_ = resp.Body.Close()
@@ -50,7 +50,7 @@ func TestUISessionChangesRetireThePendingRequest(t *testing.T) {
 		t.Fatalf("superseded notification: status %d, want 410", resp.StatusCode)
 	}
 
-	press("End session", "the next call needs a code")
+	press(func() { must(t, button(key, "End session for echo").Click()) }, "the next call needs a code")
 	block(2)
 	if next := actionURL(t, e.ntfy, "Approve"); next == stale {
 		t.Fatal("the next blocked call reused the superseded request")

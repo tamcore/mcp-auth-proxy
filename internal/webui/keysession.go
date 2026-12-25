@@ -89,7 +89,18 @@ func (ui *WebUI) handleAuthorizeKey(w http.ResponseWriter, r *http.Request) {
 		ui.refuseForm(w, r, user, "one_off", key.ID, fieldError{field, err.Error()}, r.PostForm)
 		return
 	}
-	expires, err := ui.approvals.Authorize(r.Context(), key, until)
+	servers, err := ui.userServers(r.Context(), user)
+	if err != nil {
+		ui.logger.Error("list user upstreams", "user", user.Username, "error", err)
+		http.Error(w, "could not load your servers", http.StatusInternalServerError)
+		return
+	}
+	scope, invalid := ui.chosenScope(r.PostForm.Get(sessionField), key, servers)
+	if invalid != nil {
+		ui.refuseForm(w, r, user, "one_off", key.ID, *invalid, r.PostForm)
+		return
+	}
+	granted, err := ui.approvals.Authorize(r.Context(), key, scope, until, r.PostForm.Get("instead") != "")
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -100,6 +111,6 @@ func (ui *WebUI) handleAuthorizeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.logger.Info("key authorized from portal", "key", key.ID, "user", user.Username,
-		"expires_at", expires, "one_off", !until.IsZero())
+		"server", scopeName(scope), "expires_at", granted.Expires, "one_off", !until.IsZero())
 	toKey(w, r, key.ID)
 }

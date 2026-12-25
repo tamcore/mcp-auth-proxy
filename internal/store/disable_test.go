@@ -44,8 +44,9 @@ func seedDisable(t *testing.T, now time.Time) *Store {
 
 func grantTestSession(t *testing.T, st *Store, keyID string, now time.Time) {
 	t.Helper()
-	sess := &Session{KeyID: keyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
-	if err := st.GrantSession(t.Context(), sess, ""); err != nil {
+	sess := &Session{KeyID: keyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
+	if err := st.GrantSession(t.Context(), sess, Grant{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -61,7 +62,7 @@ func ask(t *testing.T, st *Store, id, keyID string, now time.Time) {
 
 func hasSession(t *testing.T, st *Store, keyID string, now time.Time) bool {
 	t.Helper()
-	_, err := st.GetSession(t.Context(), keyID, now)
+	_, err := st.SessionFor(t.Context(), keyID, Scope{}, now)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}

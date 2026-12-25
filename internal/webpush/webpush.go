@@ -43,6 +43,7 @@ type Payload struct {
 	Body    string `json:"body"`
 	Approve string `json:"approve,omitempty"`
 	Deny    string `json:"deny,omitempty"`
+	Server  string `json:"server,omitempty"` // what an approval covers
 }
 
 // EnsureKeys loads {stateDir}/vapid.json, creating it with mode 0600 if absent.

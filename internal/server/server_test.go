@@ -51,12 +51,13 @@ func newTestSrvLogged(t *testing.T, logger *slog.Logger, opts ...func(*config.Co
 		StateDir:   dir,
 		SessionTTL: 8 * time.Hour,
 		OTP:        config.OTPConfig{Digits: 5, Expiry: 3 * time.Minute, Attempts: 3, RenotifyFloor: 30 * time.Second},
-		Upstreams:  []config.UpstreamConfig{{Name: "echo", Command: []string{"true"}}},
+		Upstreams:  []config.UpstreamConfig{{Name: echoName, Command: []string{"true"}}},
 		OAuth:      config.OAuthConfig{TokenTTL: 24 * time.Hour, AuthorizeCodeTTL: 10 * time.Minute},
 	}
 	for _, o := range opts {
 		o(cfg)
 	}
+	cfg.Upstreams = config.WithProviders(cfg.Upstreams, []byte("k"))
 	g := gate.New(gate.Options{
 		Store: st, Digits: 5, Expiry: 3 * time.Minute, MaxAttempts: 3,
 		RenotifyFloor: 30 * time.Second, DefaultTTL: 8 * time.Hour,

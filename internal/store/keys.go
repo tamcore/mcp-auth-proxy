@@ -176,7 +176,7 @@ func (s *Store) RevokeKey(ctx context.Context, id string, at time.Time) error {
 		FormatTime(at), id); err != nil {
 		return fmt.Errorf("store: revoke key: %w", err)
 	}
-	if err := endSession(ctx, tx, id, at); err != nil {
+	if err := endSessions(ctx, tx, id, at); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -188,7 +188,12 @@ func (s *Store) UpdateKeyUpstreams(ctx context.Context, id, userID string, upstr
 	if err != nil {
 		return fmt.Errorf("store: marshal upstreams: %w", err)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE keys SET upstreams = ? WHERE id = ? AND user_id = ?`,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin update key upstreams: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE keys SET upstreams = ? WHERE id = ? AND user_id = ?`,
 		string(ups), id, userID)
 	if err != nil {
 		return fmt.Errorf("store: update key upstreams: %w", err)
@@ -196,7 +201,11 @@ func (s *Store) UpdateKeyUpstreams(ctx context.Context, id, userID string, upstr
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE key_id = ? AND all_servers = 0
+    AND server NOT IN (SELECT value FROM json_each(?))`, id, string(ups)); err != nil {
+		return fmt.Errorf("store: end sessions of removed servers: %w", err)
+	}
+	return tx.Commit()
 }
 
 // UpdateKeyTTL sets the session TTL of a key the user owns; 0 follows session_ttl.

@@ -106,7 +106,7 @@ func endKeySessions(ctx context.Context, tx *sql.Tx, userID string, now time.Tim
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE key_id IN (`+keys+`)`, userID); err != nil {
 		return fmt.Errorf("store: end key sessions: %w", err)
 	}
-	return retirePending(ctx, tx, keys, userID, now)
+	return retirePending(ctx, tx, keys, userID, AllServers(), now)
 }
 
 func scanUser(sc scanner) (*User, error) {

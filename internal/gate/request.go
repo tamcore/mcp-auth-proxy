@@ -11,8 +11,9 @@ import (
 // has no key ID, code or owner.
 type Request struct {
 	KeyLabel, KeyRef, Tool string
+	Server                 string // what an approval covers
 	Expires                time.Time
-	SessionTTL             time.Duration // how long an approval authorizes the key
+	SessionTTL             time.Duration // how long an approval lasts
 }
 
 // Request describes an open challenge to a holder of its signature. It changes
@@ -26,7 +27,7 @@ func (g *Gate) Request(ctx context.Context, id, sig string) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Request{KeyLabel: key.Label, KeyRef: key.Ref(), Tool: ch.ToolName, Expires: ch.ExpiresAt,
+	return &Request{KeyLabel: key.Label, KeyRef: key.Ref(), Tool: ch.ToolName, Server: ch.Server, Expires: ch.ExpiresAt,
 		SessionTTL: g.sessionTTL(key)}, nil
 }
 

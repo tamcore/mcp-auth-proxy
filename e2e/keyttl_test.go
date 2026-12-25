@@ -84,7 +84,7 @@ func uiEditTTL(t *testing.T, page playwright.Page, label, ttl string) {
 
 func assertGrantedFor(t *testing.T, msg string, start time.Time, want time.Duration) {
 	t.Helper()
-	when, _, ok := strings.Cut(strings.TrimPrefix(msg, "Session authorized until "), ". Retry")
+	when, _, ok := strings.Cut(strings.TrimPrefix(msg, "Session authorized until "), ". It covers")
 	if !ok {
 		t.Fatalf("no expiry in the auth result %q", msg)
 	}

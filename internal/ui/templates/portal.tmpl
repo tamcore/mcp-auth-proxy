@@ -16,10 +16,10 @@
 {{if .Pending}}
 <section class="card border-amber-300 ring-4 ring-amber-500/10 dark:border-amber-400/40" aria-labelledby="pending" data-testid="pending">
   <h2 id="pending" class="card-title">Pending authorization requests</h2>
-  <p class="muted mb-4">An AI client is waiting. Approve here, or give it the code. Both authorize the whole key for the time on the button, not only this tool call: until then, the client can use every tool of the key without another code. After you approve, tell the client to try again.</p>
+  <p class="muted mb-4">An AI client is waiting. Approve here, or give it the code. Both authorize the key for the server on the button, not only this tool call: until the time is over, the client can use every tool of the key on this server without another code, also those that write or delete. After you approve, tell the client to try again.</p>
   <ul class="divide-y divide-slate-200 dark:divide-slate-700">
     {{range .Pending}}
-    <li class="grid gap-3 py-4 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" data-pending-id="{{.ID}}">
+    <li class="grid gap-3 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center" data-pending-id="{{.ID}}">
       <div class="min-w-0 space-y-1">
         <p class="wrap-anywhere"><strong data-testid="pending-key">{{.Key}}</strong></p>
         <p class="muted wrap-anywhere font-mono text-xs" data-testid="pending-key-ref">#{{.KeyRef}} · {{.KeyKind}}</p>
@@ -29,11 +29,17 @@
       </div>
       <div class="flex flex-wrap items-center gap-3">
         {{if .Code}}<code class="mono text-lg tracking-widest" data-testid="pending-code">{{.Code}}</code>{{else}}<span class="muted max-w-xs text-xs" data-testid="code-unavailable">The proxy restarted: the code and the state of its notification are not available here. Approve or deny with the buttons.</span>{{end}}
-        <form method="post" action="{{.ApproveURL}}" data-once><button class="btn">Approve for {{.SessionTTL}}</button></form>
+        <form method="post" action="{{.ApproveURL}}" data-once><button class="btn wrap-anywhere">Approve {{.Server}} only · {{.SessionTTL}}</button></form>
         <form method="post" action="{{.DenyURL}}" data-once><button class="btn-danger">Deny</button></form>
       </div>
+      {{if .AllServers}}
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 lg:col-span-2 dark:border-slate-700" data-testid="approve-all">
+        <p class="muted min-w-0 flex-1 basis-72"><strong>Approve all servers</strong> authorizes every tool of every server of this key for {{.SessionTTL}}, not only {{.Server}}.</p>
+        <form method="post" action="/portal/pending/{{.ID}}/approve-all" data-once><button class="btn-ghost">Approve all servers · {{.SessionTTL}}</button></form>
+      </div>
+      {{end}}
       {{if .CanAllow}}
-      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 md:col-span-2 dark:border-slate-700" data-testid="always-allow">
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 lg:col-span-2 dark:border-slate-700" data-testid="always-allow">
         <p class="muted min-w-0 flex-1 basis-72 wrap-anywhere"><strong>Always allow</strong> saves a rule for this key and <span class="font-mono text-xs">{{.Tool}}</span> only, with any arguments, until you remove it on the Whitelist page. Models that share the key share the rule. No session starts.</p>
         <form method="post" action="/portal/pending/{{.ID}}/allow" data-once><button class="btn-ghost border-teal-600 text-teal-800 dark:border-teal-400/60 dark:text-teal-200">Always allow</button></form>
       </div>
@@ -79,7 +85,7 @@
       <summary class="cursor-pointer">When does a call need a code?</summary>
       <dl class="muted mt-2 space-y-2">
         <div><dt class="font-medium">Key or sign-in</dt><dd>Says who the client is. It can list tools and ask for a code, but not call tools.</dd></div>
-        <div><dt class="font-medium">Session</dt><dd>Starts when you approve a request or give the client the code. Until it ends, the calls of this key need no code.</dd></div>
+        <div><dt class="font-medium">Session</dt><dd>Starts when you approve a request or give the client the code, and covers the server of that request. Until it ends, the calls of this key to this server need no code. In the portal you can also start one for all servers.</dd></div>
         <div><dt class="font-medium">Pre-authorized network</dt><dd>You set it on a key. Calls of this key from there never need a code.</dd></div>
         <div><dt class="font-medium">Whitelist rule</dt><dd>You set it on the <a href="/portal/whitelist">Whitelist</a> page or with Always allow. The selected clients can call the selected tools without a code, until you remove the rule.</dd></div>
       </dl>
@@ -90,13 +96,13 @@
         <div class="sm:pr-28">
           <div class="flex flex-wrap items-center gap-2">
             <strong class="wrap-anywhere">{{.Label}}</strong>
-            {{if .Revoked}}<span class="badge">revoked</span>{{else if .AuthorizedUntil}}<span class="badge-accent">session open</span>{{else}}<span class="badge">no session</span>{{end}}
+            {{if .Revoked}}<span class="badge">revoked</span>{{else if .Sessions}}<span class="badge-accent">session open</span>{{else}}<span class="badge">no session</span>{{end}}
           </div>
           <div class="mt-1 flex flex-wrap items-center gap-1">
             <code class="muted font-mono text-xs" data-testid="key-ref">#{{.Ref}} · {{.Kind}}</code>
             {{range .Upstreams}}<span class="badge wrap-anywhere rounded-lg">{{.Name}}{{if .Missing}} (unavailable){{end}}</span>{{end}}
           </div>
-          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}}{{if .Revoked}} · last success {{when .LastSuccess}}{{else}} · {{with .AuthorizedUntil}}authorized until {{when .}}{{else}}{{if .TrustedNetworks}}calls from outside its pre-authorized networks need a code{{else}}the next call needs a code{{end}}{{if .Whitelisted}}, except for tools on the <a href="/portal/whitelist">whitelist</a>{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
+          <p class="muted mt-1 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}}{{if .Revoked}} · last success {{when .LastSuccess}}{{else}} · {{if .AuthorizedUntil}}all servers authorized until {{when .AuthorizedUntil}}{{else}}{{range .Sessions}}{{.Name}} authorized until {{when (ptr .Until)}}{{if .Unused}} (not used: the server changed){{end}} · {{end}}{{if .TrustedNetworks}}{{if .Sessions}}other {{end}}calls from outside its pre-authorized networks need a code{{else if .Sessions}}calls to other servers need a code{{else}}the next call needs a code{{end}}{{if .Whitelisted}}, except for tools on the <a href="/portal/whitelist">whitelist</a>{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
           {{if not .Revoked}}{{with .CodeWaitUntil}}<p class="alert-error mt-2" data-testid="key-wait">Too many wrong one-time codes. No code is accepted and no notification is sent until {{when .}}. If this is your client, you can authorize the key under Manage.</p>{{end}}{{end}}
           {{if or .AllowedNetworks .TrustedNetworks}}<p class="muted mt-1 text-xs wrap-anywhere" data-testid="key-networks">{{with .AllowedNetworks}}only from {{.}}{{end}}{{if and .AllowedNetworks .TrustedNetworks}} · {{end}}{{with .TrustedNetworks}}pre-authorized from {{.}}{{end}}</p>{{end}}
         </div>
@@ -106,24 +112,55 @@
         <details class="group mt-2 sm:mt-0" data-testid="manage"{{if eq $.Data.Form.ID .ID}} open{{end}}>
           <summary class="btn-ghost sm:absolute sm:top-3 sm:right-0">Manage<span class="sr-only"> key {{.Label}} #{{.Ref}}</span> <span class="group-open:rotate-180" aria-hidden="true">▾</span></summary>
           <p class="muted mt-3 text-xs">Last success {{when .LastSuccess}}</p>
-          <div class="mt-2 flex flex-wrap gap-2">
-            <form method="post" action="/portal/key/authorize">
-              <input type="hidden" name="id" value="{{.ID}}">
-              <button class="btn-ghost text-xs">{{if .AuthorizedUntil}}Renew session{{else}}Authorize now{{end}}</button>
-            </form>
-            {{if .AuthorizedUntil}}
-            <form method="post" action="/portal/key/end-session">
-              <input type="hidden" name="id" value="{{.ID}}">
-              <button class="btn-ghost text-xs">End session</button>
-            </form>
+          {{$key := .}}
+          {{if .Sessions}}
+          <ul class="mt-2 divide-y divide-slate-200 rounded-xl border border-slate-200 text-sm dark:divide-slate-700 dark:border-slate-700" aria-label="Open sessions" data-testid="key-sessions">
+            {{range .Sessions}}{{$name := or .Name "all servers"}}
+            <li class="flex flex-wrap items-center gap-2 px-3 py-2">
+              <span class="min-w-0 flex-1 basis-48 wrap-anywhere"><strong>{{if .Name}}{{.Name}} only{{else}}All servers{{end}}</strong> <span class="muted text-xs">until {{when (ptr .Until)}}{{if .Unused}} · not used: the server or its account changed{{end}}</span></span>
+              {{if not .Unused}}
+              <form method="post" action="/portal/key/authorize">
+                <input type="hidden" name="id" value="{{$key.ID}}">
+                <button class="btn-ghost text-xs" name="session" value="{{.Value}}">Renew session<span class="sr-only"> for {{$name}}</span></button>
+              </form>
+              {{end}}
+              <form method="post" action="/portal/key/end-session">
+                <input type="hidden" name="id" value="{{$key.ID}}">
+                <button class="btn-ghost text-xs" name="session" value="{{.Value}}">End session<span class="sr-only"> for {{$name}}</span></button>
+              </form>
+            </li>
             {{end}}
-          </div>
-          <details class="mt-2" data-testid="one-off"{{if $.Data.Form.Is "one_off" .ID}} open{{end}}>
-            <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">{{if .AuthorizedUntil}}Renew{{else}}Authorize{{end}} for a custom time</summary>
-            <form method="post" action="/portal/key/authorize" class="mt-2 flex flex-wrap items-end gap-2" data-one-off>
-              <input type="hidden" name="id" value="{{.ID}}">
-              <input type="hidden" name="one_off" value="1">
-              <input type="hidden" name="until_at">
+          </ul>
+          {{if gt (len .Sessions) 1}}
+          <form method="post" action="/portal/key/end-session" class="mt-2">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button class="btn-ghost text-xs" name="session" value="every">End all sessions</button>
+          </form>
+          {{end}}
+          {{end}}
+          <form method="post" action="/portal/key/authorize" class="mt-3" data-one-off data-testid="authorize">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <input type="hidden" name="until_at">
+            {{$chosen := $.Data.Form.Value "one_off" .ID "session" (.OnlyScope)}}
+            <div class="flex flex-wrap items-end gap-2">
+              <div class="min-w-48">
+                <label class="field-label" for="session-{{.ID}}">Authorize for</label>
+                <select class="field" id="session-{{.ID}}" name="session" required{{template "invalid" ($.Data.Form.Err "one_off" .ID "session")}}>
+                  <option value="">Choose a server</option>
+                  {{range .Scopes}}<option value="{{.Value}}"{{if eq .Value $chosen}} selected{{end}}>{{.Name}} only</option>
+                  {{end}}
+                  <option value="all"{{if eq $chosen "all"}} selected{{end}}>All servers on this key</option>
+                </select>
+              </div>
+              <button class="btn-ghost text-xs">Authorize now</button>
+            </div>
+            {{template "fielderr" ($.Data.Form.Err "one_off" .ID "session")}}
+            {{if .AuthorizedUntil}}
+            <label class="mt-2 flex cursor-pointer items-start gap-2 text-sm"><input type="checkbox" name="instead" value="1" class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400"> <span>End the session for all servers<span class="muted block text-xs">It covers every server until it ends, also if you authorize only one here. With this, it ends now, and only the sessions for single servers stay.</span></span></label>
+            {{end}}
+            <details class="mt-2" data-testid="one-off"{{if $.Data.Form.Is "one_off" .ID}} open{{end}}>
+              <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Authorize for a custom time</summary>
+              <div class="mt-2 flex flex-wrap items-end gap-2">
               <div>
                 <label class="field-label" for="for-{{.ID}}">For <span class="muted">(1m to 168h)</span></label>
                 <input class="field" id="for-{{.ID}}" type="text" name="for" value="{{$.Data.Form.Value "one_off" .ID "for" ""}}" placeholder="12h" pattern="[0-9hms. ]*" maxlength="16"{{template "invalid" ($.Data.Form.Err "one_off" .ID "for")}}>
@@ -132,12 +169,12 @@
                 <label class="field-label" for="until-{{.ID}}">or until</label>
                 <input class="field" id="until-{{.ID}}" type="datetime-local" name="until" value="{{$.Data.Form.Value "one_off" .ID "until" ""}}"{{template "invalid" ($.Data.Form.Err "one_off" .ID "until")}}>
               </div>
-              <button class="btn-ghost text-xs">{{if .AuthorizedUntil}}Renew{{else}}Authorize{{end}}</button>
-            </form>
-            {{template "fielderr" ($.Data.Form.Err "one_off" .ID "for")}}{{template "fielderr" ($.Data.Form.Err "one_off" .ID "until")}}
-            <p class="muted mt-1 text-xs">One-off; the session TTL stays unchanged. The end time is your local time (UTC without JavaScript).</p>
-          </details>
-          {{$key := .}}
+              <button class="btn-ghost text-xs" name="one_off" value="1">Authorize</button>
+              </div>
+              {{template "fielderr" ($.Data.Form.Err "one_off" .ID "for")}}{{template "fielderr" ($.Data.Form.Err "one_off" .ID "until")}}
+              <p class="muted mt-1 text-xs">One-off; the session TTL stays unchanged. The end time is your local time (UTC without JavaScript).</p>
+            </details>
+          </form>
           <details class="mt-2"{{if $.Data.Form.Is "upstreams" .ID}} open{{end}}>
             <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Edit servers</summary>
             <form method="post" action="/portal/key/upstreams" class="mt-2 space-y-2">

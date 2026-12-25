@@ -30,11 +30,12 @@ func newKeyCollector(keys KeyStates, logger *slog.Logger) *keyCollector {
 	}
 	return &keyCollector{
 		keys: keys, logger: logger, now: time.Now,
-		lastSeen:        desc("last_seen_timestamp_seconds", "Last authenticated request with the key."),
-		lastSuccess:     desc("last_success_timestamp_seconds", "Last proxied tool call with the key that succeeded."),
-		lastAuthorized:  desc("last_authorized_timestamp_seconds", "Start of the key's current or last session."),
-		authorizedUntil: desc("authorized_until_timestamp_seconds", "End of the key's current or last session."),
-		authorized:      desc("authorized", "1 while the key has a live session."),
+		lastSeen:    desc("last_seen_timestamp_seconds", "Last authenticated request with the key."),
+		lastSuccess: desc("last_success_timestamp_seconds", "Last proxied tool call with the key that succeeded."),
+		lastAuthorized: desc("last_authorized_timestamp_seconds",
+			"Start of the key's session that ends last, for one server or for all."),
+		authorizedUntil: desc("authorized_until_timestamp_seconds", "End of the key's session that ends last."),
+		authorized:      desc("authorized", "1 while the key has any live session."),
 		pending:         desc("auth_pending", "1 while the key has an open, unexpired one-time-code challenge."),
 	}
 }

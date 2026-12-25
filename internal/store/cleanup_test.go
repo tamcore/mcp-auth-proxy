@@ -104,8 +104,9 @@ func TestUnusedKeyLosesItsSessionAndOpenRequest(t *testing.T) {
 	if err := st.CreateKey(t.Context(), k); err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{KeyID: k.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
-	if err := st.GrantSession(t.Context(), sess, ""); err != nil {
+	sess := &Session{KeyID: k.ID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
+	if err := st.GrantSession(t.Context(), sess, Grant{}); err != nil {
 		t.Fatal(err)
 	}
 	later := now.Add(time.Second) // the request is newer than the session
@@ -116,7 +117,7 @@ VALUES ('c1', ?, 'h', 't', ?, 0, ?, ?)`, k.ID, ChallengePending, FormatTime(late
 		t.Fatal(err)
 	}
 	removeExpired(t, st, now, now.Add(-time.Hour))
-	if _, err := st.GetSession(t.Context(), k.ID, now); !errors.Is(err, ErrNotFound) {
+	if _, err := st.SessionFor(t.Context(), k.ID, Scope{}, now); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the session of the revoked key: %v", err)
 	}
 	if n := countRows(t, st, "sessions"); n != 0 {

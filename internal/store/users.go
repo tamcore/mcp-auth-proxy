@@ -69,54 +69,35 @@ INSERT INTO users (id, username, password_hash, admin, disabled, created_at) VAL
 	return nil
 }
 
-// SetUserPassword sets a user's password hash and, in the same write, logs
-// out every web session issued before sessionsSince.
-func (s *Store) SetUserPassword(ctx context.Context, userID, hash string, sessionsSince time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, sessions_since = ? WHERE id = ?`,
-		hash, FormatTime(sessionsSince), userID)
-	if err != nil {
-		return fmt.Errorf("store: set password: %w", err)
-	}
-	return nil
-}
-
 // SetUserDisabled temporarily disables or re-enables a user. Each change ends
 // the user's web and key sessions and pending challenges, so nothing from
 // before, or from the time while the user was disabled, works again.
 // It never disables the last enabled admin: the check and the update are one
 // statement, so two admins disabling each other at once cannot both succeed.
 func (s *Store) SetUserDisabled(ctx context.Context, userID string, disabled bool, now time.Time) error {
-	if _, err := s.UserByID(ctx, userID); err != nil {
-		return err
-	}
 	q := `UPDATE users SET disabled = 0, sessions_since = ?2 WHERE id = ?1 AND disabled = 1`
 	if disabled {
 		q = `UPDATE users SET disabled = 1, sessions_since = ?2 WHERE id = ?1 AND (admin = 0 OR
 			(SELECT COUNT(*) FROM users WHERE admin = 1 AND disabled = 0 AND id != ?1) > 0)`
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("store: begin set disabled: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	cutoff := time.Unix(now.Unix()+1, 0).UTC() // web sessions carry whole seconds
-	res, err := tx.ExecContext(ctx, q, userID, FormatTime(cutoff))
-	if err != nil {
-		return fmt.Errorf("store: set disabled: %w", err)
-	}
-	n, err := res.RowsAffected()
-	switch {
-	case err != nil:
-		return fmt.Errorf("store: set disabled: %w", err)
-	case n == 0 && disabled:
-		return ErrLastAdmin
-	case n == 0: // already enabled
-		return nil
-	}
-	if err := endKeySessions(ctx, tx, userID, now); err != nil {
-		return err
-	}
-	return tx.Commit()
+	next := time.Unix(now.Unix()+1, 0).UTC() // web sessions carry whole seconds
+	_, err := s.withCutoff(ctx, userID, next, func(tx *sql.Tx, cutoff string) error {
+		res, err := tx.ExecContext(ctx, q, userID, cutoff)
+		if err != nil {
+			return fmt.Errorf("store: set disabled: %w", err)
+		}
+		n, err := res.RowsAffected()
+		switch {
+		case err != nil:
+			return fmt.Errorf("store: set disabled: %w", err)
+		case n == 0 && disabled:
+			return ErrLastAdmin
+		case n == 0: // already enabled
+			return nil
+		}
+		return endKeySessions(ctx, tx, userID, now)
+	})
+	return err
 }
 
 // endKeySessions ends the sessions and pending challenges of all keys of a user.
@@ -149,15 +130,6 @@ func scanUser(sc scanner) (*User, error) {
 		return nil, perr
 	}
 	return &u, nil
-}
-
-// SetSessionsSince logs out every web session of the user issued before t.
-func (s *Store) SetSessionsSince(ctx context.Context, userID string, t time.Time) error {
-	q := `UPDATE users SET sessions_since = ? WHERE id = ?`
-	if _, err := s.db.ExecContext(ctx, q, FormatTime(t), userID); err != nil {
-		return fmt.Errorf("store: set sessions_since: %w", err)
-	}
-	return nil
 }
 
 // UserByName resolves a user by username.
@@ -353,8 +325,12 @@ func (s *Store) ConsumeInvite(ctx context.Context, token, passwordHash string,
 	if _, err := tx.ExecContext(ctx, q, FormatTime(now), hash); err != nil {
 		return nil, err
 	}
+	cutoff, err := nextCutoff(ctx, tx, userID, sessionsSince)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, sessions_since = ? WHERE id = ?`,
-		passwordHash, FormatTime(sessionsSince), userID); err != nil {
+		passwordHash, FormatTime(cutoff), userID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

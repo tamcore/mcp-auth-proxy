@@ -77,7 +77,7 @@ func TestRoleReconciliationKeepsAccountState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.SetUserPassword(t.Context(), alice.ID, "hash", now); err != nil {
+		if _, err := st.SetUserPassword(t.Context(), alice.ID, "hash", now); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.SetUserDisabled(t.Context(), alice.ID, true, now); err != nil {

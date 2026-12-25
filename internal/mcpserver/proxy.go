@@ -228,6 +228,8 @@ func (p *Proxy) callAuth(ctx context.Context, key *store.Key, otp string) (*mcp.
 		result = metrics.AuthExhausted
 	case errors.Is(err, gate.ErrExpired):
 		result = metrics.AuthExpired
+	default:
+		p.logger.Error("check one-time code", "key", key.ID, "error", err)
 	}
 	p.metrics.Auth(who, result)
 	return errorResult(authFailureMessage(err)), nil
@@ -242,8 +244,10 @@ func authFailureMessage(err error) string {
 		return "No attempts left for this code. Retry the blocked tool call to receive a fresh code."
 	case errors.Is(err, gate.ErrExpired):
 		return "The one-time code expired. Retry the blocked tool call to receive a fresh code."
-	default:
+	case errors.Is(err, gate.ErrNoChallenge), errors.Is(err, gate.ErrNotPending):
 		return "No pending authorization request. Retry the tool call you were blocked on to receive a code."
+	default:
+		return "The one-time code could not be checked because of a temporary error. Call `auth` again with the same code."
 	}
 }
 

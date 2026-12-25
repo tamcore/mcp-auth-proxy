@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
@@ -14,7 +15,7 @@ import (
 func (s *Server) confirmDecision(w http.ResponseWriter, r *http.Request, approve bool, id, sig string) {
 	req, err := s.gate.Request(r.Context(), id, sig)
 	if err != nil {
-		status, res := signResult(approve, err)
+		status, res := s.signResult(approve, err)
 		res.Back = "/"
 		s.pages.Render(w, status, "result", ui.Page{Title: res.Heading, Data: res})
 		return
@@ -32,7 +33,7 @@ func (s *Server) confirmDecision(w http.ResponseWriter, r *http.Request, approve
 	s.pages.Render(w, http.StatusOK, "result", ui.Page{Title: "Confirm", Data: res})
 }
 
-func signResult(approve bool, err error) (int, ui.ResultData) {
+func (s *Server) signResult(approve bool, err error) (int, ui.ResultData) {
 	switch {
 	case err == nil && approve:
 		return http.StatusOK, ui.ResultData{Tone: ui.ToneOK, Heading: "Approved",
@@ -54,8 +55,12 @@ func signResult(approve bool, err error) (int, ui.ResultData) {
 		return http.StatusGone, ui.ResultData{Tone: ui.ToneError, Heading: "No longer current",
 			Message: "Nothing was changed. A newer request replaced this one, or the key was authorized, " +
 				"ended or revoked in the meantime. The portal shows the current state."}
-	default:
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, gate.ErrNotPending), errors.Is(err, gate.ErrExpired):
 		return http.StatusNotFound, ui.ResultData{Tone: ui.ToneError, Heading: "Not found",
 			Message: "This request is unknown or has expired."}
+	default:
+		s.logger.Error("decide request", "error", err)
+		return http.StatusInternalServerError, ui.ResultData{Tone: ui.ToneError, Heading: "Try again",
+			Message: "The proxy could not read or save the request. Nothing was changed. Open the link again."}
 	}
 }

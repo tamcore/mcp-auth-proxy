@@ -99,3 +99,34 @@ func TestDisabledUserKeyRefused(t *testing.T) {
 		t.Fatalf("disabled user's key: want ErrUnauthorized, got %v", err)
 	}
 }
+
+func TestStoreFailureIsNotARefusal(t *testing.T) {
+	r, st := setup(t)
+	for table, token := range map[string]string{"keys": "mak_static", "access_tokens": "map_live"} {
+		breakTable(t, st, table)
+		if _, err := r.Resolve(t.Context(), token); err == nil || errors.Is(err, ErrUnauthorized) {
+			t.Errorf("without %s: want an error that is no refusal, got %v", table, err)
+		}
+		repairTable(t, st, table)
+		if _, err := r.Resolve(t.Context(), token); err != nil {
+			t.Errorf("after the repair of %s: %v", table, err)
+		}
+	}
+}
+
+func breakTable(t *testing.T, st *store.Store, table string) {
+	t.Helper()
+	rename(t, st, table, table+"_off")
+}
+
+func repairTable(t *testing.T, st *store.Store, table string) {
+	t.Helper()
+	rename(t, st, table+"_off", table)
+}
+
+func rename(t *testing.T, st *store.Store, from, to string) {
+	t.Helper()
+	if _, err := st.DB().ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+		t.Fatal(err)
+	}
+}

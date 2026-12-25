@@ -58,8 +58,13 @@ func newRuleUI(t *testing.T) *ruleUI {
 	return e
 }
 
-func (e *ruleUI) cookie(user string) *http.Cookie {
-	return &http.Cookie{Name: SessionCookie, Value: e.ui.sessions.Issue(user)}
+func (e *ruleUI) cookie(name string) *http.Cookie {
+	e.t.Helper()
+	user, err := e.st.UserByName(e.t.Context(), name)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return &http.Cookie{Name: SessionCookie, Value: e.ui.sessions.IssueFor(user)}
 }
 
 func (e *ruleUI) target(tool string) store.ToolTarget {

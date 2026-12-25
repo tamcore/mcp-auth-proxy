@@ -84,6 +84,19 @@ func repeatableServerURL(entered string) string {
 	return entered
 }
 
+// refusedPassword says why a new password is not accepted; empty if it is.
+func refusedPassword(pw, again string) string {
+	switch {
+	case len(pw) < minPasswordLen:
+		return "The new password must have at least 8 characters."
+	case len(pw) > maxPasswordBytes:
+		return "The new password must have at most 72 bytes."
+	case pw != again:
+		return "The new passwords do not match."
+	}
+	return ""
+}
+
 // handlePasswordChange sets a new password after checking the current one and
 // logs out every other browser session of the user.
 func (ui *WebUI) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
@@ -104,14 +117,9 @@ func (ui *WebUI) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 	case status != http.StatusOK:
 		ui.renderSettings(w, r, user, status, msg, "")
 		return
-	case len(pw) < minPasswordLen:
-		ui.renderSettings(w, r, user, http.StatusBadRequest, "The new password must have at least 8 characters.", "")
-		return
-	case len(pw) > maxPasswordBytes:
-		ui.renderSettings(w, r, user, http.StatusBadRequest, "The new password must have at most 72 bytes.", "")
-		return
-	case pw != r.PostForm.Get("password2"):
-		ui.renderSettings(w, r, user, http.StatusBadRequest, "The new passwords do not match.", "")
+	}
+	if msg := refusedPassword(pw, r.PostForm.Get("password2")); msg != "" {
+		ui.renderSettings(w, r, user, http.StatusBadRequest, msg, "")
 		return
 	}
 	// Cookies carry whole seconds: the cutoff is the next second or later.

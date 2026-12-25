@@ -47,6 +47,7 @@ passes oauth.token_ttl '"1h"' --set config.oauthTokenTTL=1h
 passes oauth.authorize_code_ttl '"5m"' --set config.oauthAuthorizeCodeTTL=5m
 passes audit.log_responses true --set config.audit.log_responses=true
 passes 'upstreams[0].oauth.client_id' '"c"' --set 'config.upstreams[0].name=u,config.upstreams[0].oauth.client_id=c'
+passes 'upstreams[0].oauth.issuer' '"https://idp.example/a"' --set 'config.upstreams[0].name=u,config.upstreams[0].oauth.issuer=https://idp.example/a'
 
 ref='extraEnv[0].valueFrom.secretKeyRef'
 env=$(render -s templates/deployment.yaml --set-string extraCACerts=pem --set "extraEnv[0].name=TOKEN,$ref.name=s,$ref.key=k" |

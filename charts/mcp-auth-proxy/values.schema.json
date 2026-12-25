@@ -112,7 +112,8 @@
                   "token_url": { "type": "string" },
                   "client_id": { "type": "string" },
                   "scopes": { "$ref": "#/definitions/strings" },
-                  "resource": { "type": "string" }
+                  "resource": { "type": "string" },
+                  "issuer": { "type": "string" }
                 }
               }
             }

@@ -138,28 +138,16 @@
           </form>
           {{end}}
           {{end}}
-          <form method="post" action="/portal/key/authorize" class="mt-3" data-one-off data-testid="authorize">
-            <input type="hidden" name="id" value="{{.ID}}">
-            <input type="hidden" name="until_at">
-            {{$chosen := $.Data.Form.Value "one_off" .ID "session" (.OnlyScope)}}
-            <div class="flex flex-wrap items-end gap-2">
-              <div class="min-w-48">
-                <label class="field-label" for="session-{{.ID}}">Authorize for</label>
-                <select class="field" id="session-{{.ID}}" name="session" required{{template "invalid" ($.Data.Form.Err "one_off" .ID "session")}}>
-                  <option value="">Choose a server</option>
-                  {{range .Scopes}}<option value="{{.Value}}"{{if eq .Value $chosen}} selected{{end}}>{{.Name}} only</option>
-                  {{end}}
-                  <option value="all"{{if eq $chosen "all"}} selected{{end}}>All servers on this key</option>
-                </select>
-              </div>
-              <button class="btn-ghost text-xs">Authorize now</button>
-            </div>
-            {{template "fielderr" ($.Data.Form.Err "one_off" .ID "session")}}
-            {{if .AuthorizedUntil}}
-            <label class="mt-2 flex cursor-pointer items-start gap-2 text-sm"><input type="checkbox" name="instead" value="1" class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400"> <span>End the session for all servers<span class="muted block text-xs">It covers every server until it ends, also if you authorize only one here. With this, it ends now, and only the sessions for single servers stay.</span></span></label>
-            {{end}}
-            <details class="mt-2" data-testid="one-off"{{if $.Data.Form.Is "one_off" .ID}} open{{end}}>
-              <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Authorize for a custom time</summary>
+          <form method="post" action="/portal/key/authorize" class="mt-3" data-testid="authorize">
+            {{template "sessionchoice" (list $.Data.Form "authorize" .)}}
+            <button class="btn-ghost mt-2 text-xs">Authorize now</button>
+          </form>
+          <details class="mt-2" data-testid="one-off"{{if $.Data.Form.Is "one_off" .ID}} open{{end}}>
+            <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Authorize for a custom time</summary>
+            <form method="post" action="/portal/key/authorize" class="mt-2" data-one-off>
+              <input type="hidden" name="one_off" value="1">
+              <input type="hidden" name="until_at">
+              {{template "sessionchoice" (list $.Data.Form "one_off" .)}}
               <div class="mt-2 flex flex-wrap items-end gap-2">
               <div>
                 <label class="field-label" for="for-{{.ID}}">For <span class="muted">(1m to 168h)</span></label>
@@ -169,12 +157,12 @@
                 <label class="field-label" for="until-{{.ID}}">or until</label>
                 <input class="field" id="until-{{.ID}}" type="datetime-local" name="until" value="{{$.Data.Form.Value "one_off" .ID "until" ""}}"{{template "invalid" ($.Data.Form.Err "one_off" .ID "until")}}>
               </div>
-              <button class="btn-ghost text-xs" name="one_off" value="1">Authorize</button>
+              <button class="btn-ghost text-xs">Authorize for this time</button>
               </div>
               {{template "fielderr" ($.Data.Form.Err "one_off" .ID "for")}}{{template "fielderr" ($.Data.Form.Err "one_off" .ID "until")}}
               <p class="muted mt-1 text-xs">One-off; the session TTL stays unchanged. The end time is your local time (UTC without JavaScript).</p>
-            </details>
-          </form>
+            </form>
+          </details>
           <details class="mt-2"{{if $.Data.Form.Is "upstreams" .ID}} open{{end}}>
             <summary class="cursor-pointer text-sm text-teal-700 dark:text-teal-300">Edit servers</summary>
             <form method="post" action="/portal/key/upstreams" class="mt-2 space-y-2">
@@ -341,4 +329,28 @@
   <p class="muted">No OAuth clients registered in config.</p>
   {{end}}
 </section>
+{{end}}{{end}}
+{{define "sessionchoice"}}{{/* form state, name of the form, key */}}
+{{$form := index . 0}}{{$name := index . 1}}
+{{with index . 2}}
+{{$chosen := $form.Value $name .ID "session" .OnlyScope}}
+<div class="group/choice">
+  <input type="hidden" name="id" value="{{.ID}}">
+  <div class="max-w-xs">
+    <label class="field-label" for="{{$name}}-session-{{.ID}}">Authorize for</label>
+    <select class="field" id="{{$name}}-session-{{.ID}}" name="session" required{{template "invalid" ($form.Err $name .ID "session")}}>
+      <option value="">Choose a server</option>
+      {{range .Scopes}}<option value="{{.Value}}"{{if eq .Value $chosen}} selected{{end}}>{{.Name}} only</option>
+      {{end}}
+      <option value="all"{{if eq $chosen "all"}} selected{{end}}>All servers on this key</option>
+    </select>
+  </div>
+  {{template "fielderr" ($form.Err $name .ID "session")}}
+  {{$conflict := $form.Err $name .ID "instead"}}
+  {{if or .AuthorizedUntil $conflict}}
+  <label class="mt-2 flex cursor-pointer items-start gap-2 text-sm"><input type="checkbox" name="instead" value="1"{{if $form.Checked $name .ID "instead" "1" false}} checked{{end}}{{template "invalid" $conflict}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400"> <span>End the session for all servers<span class="muted block text-xs">It covers every server until it ends, also if you authorize only one here. With this, it ends now, and only the sessions for single servers stay. Not possible together with all servers above.</span></span></label>
+  <p class="mt-1 hidden text-xs text-amber-900 group-has-[[value=all]:checked]/choice:group-has-[[name=instead]:checked]/choice:block dark:text-amber-100" data-testid="conflict-hint">You chose all servers and to end the session for all servers. Choose one of the two.</p>
+  {{template "fielderr" $conflict}}
+  {{end}}
+</div>
 {{end}}{{end}}

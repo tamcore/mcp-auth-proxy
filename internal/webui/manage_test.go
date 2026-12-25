@@ -50,7 +50,7 @@ func TestKeyFormsComeBackToTheirKey(t *testing.T) {
 		ttlField:      {"ttl=20s", "ttl=2h"},
 		networksForm:  {"trusted=laptop", "trusted=192.0.2.1&networks_rev=" + networksRev(nil, nil)},
 		"upstreams":   {"upstream=gone", "upstream=" + testEcho},
-		"authorize":   {"session=all&for=20s", "session=all"},
+		"authorize":   {"session=all&one_off=1&for=20s", "session=all"},
 		"end-session": {"", ""},
 	} {
 		send := func(input string) *http.Response {

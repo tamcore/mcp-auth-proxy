@@ -113,7 +113,7 @@ Under **Settings** (`/settings`) users change their password (all their other br
 
 **Sessions in the portal.** Under **Manage** on a key you see every open session with its end:
 
-- **Authorize now** skips the code before a call. Choose one server or **All servers on this key**; nothing is chosen for you if the key has more than one. **Authorize for a custom time** does the same for a given duration or until a given local time (up to 168h) without changing the key's TTL.
+- **Authorize now** skips the code before a call. Choose one server or **All servers on this key**; nothing is chosen for you if the key has more than one. **Authorize for a custom time** does the same for a given duration or until a given local time (up to 168h) without changing the key's TTL. It is a form of its own: **Authorize now** always uses the key's TTL.
 - Each server has its own session. You can renew or end one without touching the others, or end all.
 - A session for all servers covers everything until it ends, also if you authorize one server beside it. To narrow it, choose the server and tick **End the session for all servers**.
 - A session belongs to the exact server and, with OAuth, to your linked account, like a [whitelist rule](#tool-whitelist). If the server is replaced, its address, command or header changes, or you link again, the session is not used any more. If you take a server from a key, its session ends. A request is checked the same way when you approve it.

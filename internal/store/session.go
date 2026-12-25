@@ -109,6 +109,8 @@ JOIN keys k ON k.id = s.key_id WHERE k.user_id = ? ORDER BY s.all_servers DESC, 
 	return out, rows.Err()
 }
 
+var errInsteadOfItself = errors.New("store: a session for all servers cannot replace itself")
+
 // Grant says how a session starts. ChallengeID is the challenge of the same key
 // that earned it, empty if the owner authorizes the key ahead of a call.
 // MaxAttempts is set for a right code: it uses an attempt of the challenge.
@@ -128,6 +130,9 @@ type Grant struct {
 func (s *Store) GrantSession(ctx context.Context, sess *Session, g Grant) error {
 	if !sess.valid() {
 		return ErrNoScope
+	}
+	if g.Instead && sess.AllServers {
+		return errInsteadOfItself
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -166,7 +171,7 @@ func claimChallenge(ctx context.Context, tx *sql.Tx, sess *Session, g Grant) err
 
 func saveSession(ctx context.Context, tx *sql.Tx, sess *Session, instead bool) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE key_id = ? AND (expires_at < ? OR ? AND all_servers = 1)`,
-		sess.KeyID, secondText(sess.CreatedAt), instead && !sess.AllServers); err != nil {
+		sess.KeyID, secondText(sess.CreatedAt), instead); err != nil {
 		return fmt.Errorf("store: clear sessions: %w", err)
 	}
 	res, err := tx.ExecContext(ctx, `

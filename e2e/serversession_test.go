@@ -21,8 +21,7 @@ const (
 
 func chooseSession(t *testing.T, key playwright.Locator, label string) {
 	t.Helper()
-	_, err := key.GetByLabel("Authorize for").First().SelectOption(playwright.SelectOptionValues{Labels: &[]string{label}})
-	must(t, err)
+	choose(t, key.GetByTestId("authorize"), label)
 }
 
 // authorizeNow uses the open controls of a key.
@@ -72,7 +71,7 @@ func TestUIApproveOneServerOrAll(t *testing.T) {
 	sessions := key.GetByTestId("key-sessions").Locator("li")
 	must(t, expect.Locator(sessions).ToHaveCount(2))
 	chooseSession(t, key, "private only")
-	must(t, key.GetByLabel("End the session for all servers").Check())
+	must(t, key.GetByTestId("authorize").GetByLabel(insteadLabel).Check())
 	must(t, button(key, authorizeButton).Click())
 	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("private authorized until"))
 	wantRuns(t, "narrowed", sess, true, true)

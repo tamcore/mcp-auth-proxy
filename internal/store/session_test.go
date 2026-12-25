@@ -110,6 +110,14 @@ func TestSessionsAreRenewedAndEndedOneByOne(t *testing.T) {
 	}
 	wantCovered(t, st, now, hub) // its own session is still there
 	grant(t, st, AllServers(), now, time.Hour, Grant{})
+	again := &Session{KeyID: twoServersKey, Scope: AllServers(), CreatedAt: now, ExpiresAt: now.Add(2 * time.Hour)}
+	if err := st.GrantSession(t.Context(), again, Grant{Instead: true}); err == nil {
+		t.Error("a session for all servers replaced itself")
+	}
+	if open, err = st.SessionsOfUser(t.Context(), annID, now); err != nil ||
+		!open[twoServersKey][0].ExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Errorf("the refused grant changed a session: %+v, %v", open, err)
+	}
 	grant(t, st, scopeOf(wiki), now, time.Hour, Grant{Instead: true})
 	wantCovered(t, st, now, hub, wiki)
 	if open, err = st.SessionsOfUser(t.Context(), annID, now); err != nil || open[twoServersKey][0].AllServers {

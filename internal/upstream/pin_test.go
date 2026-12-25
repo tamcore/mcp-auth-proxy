@@ -25,6 +25,7 @@ func TestPinnedRequestChecksTheLink(t *testing.T) {
 	t.Cleanup(ts.Close)
 	cfg := config.UpstreamConfig{Name: "named", URL: ts.URL, OAuth: &config.UpstreamOAuthConfig{
 		AuthorizeURL: unusedAuthorize, TokenURL: ts.URL, ClientID: testClientID}}
+	cfg = config.WithProviders([]config.UpstreamConfig{cfg}, []byte("k"))[0]
 	u := NewFromConfig(cfg, st, nil, nil)
 	link := func(token string) {
 		t.Helper()

@@ -22,6 +22,9 @@ func ProviderOf(c *config.UpstreamConfig, link store.UpstreamLink) string {
 	if link.ID == "" || !TokenFits(link.Server, c) {
 		return ""
 	}
+	if c.Provider() == "" {
+		return ""
+	}
 	return c.Provider() + ":" + link.ID
 }
 

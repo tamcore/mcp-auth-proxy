@@ -106,7 +106,9 @@ func TestAnotherConfiguredCredentialNeedsANewDecision(t *testing.T) {
 	if code, body := e.save(e.form(scopeSelected, aliceKey)); code != http.StatusSeeOther {
 		t.Fatalf("save: %d, %s", code, body)
 	}
-	e.ui.cfg.Upstreams[0].Headers = map[string]string{"Authorization": secret}
+	changed := e.lamp
+	changed.Headers = map[string]string{"Authorization": secret}
+	e.ui.cfg.Upstreams[0] = identified(changed)
 	list, form, portal := e.page(""), e.page("?edit="+e.rules(testAlice)[0].ID), portalBody(t, e.ts, e.alice)
 	if !strings.Contains(list, `data-testid="rule-stale"`) || !strings.Contains(form, "credential changed") {
 		t.Error("the old selection is not marked")

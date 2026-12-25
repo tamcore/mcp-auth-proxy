@@ -1,23 +1,40 @@
 package config
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 )
 
+// providerPurpose separates these identifiers from other uses of the same key.
+const providerPurpose = "upstream-provider\x00"
+
+// WithProviders returns the configured upstreams with their Provider. It is a
+// keyed hash of the name, the address or command, and the headers: it changes
+// when any of them does, and tells nothing about a credential in a header
+// without the key. The proxy cannot know whether a new credential is for the
+// same account, so it counts as another one.
+func WithProviders(ups []UpstreamConfig, key []byte) []UpstreamConfig {
+	out := make([]UpstreamConfig, len(ups))
+	for i, u := range ups {
+		mac := hmac.New(sha256.New, key)
+		// fmt prints a map in the order of its keys.
+		_, _ = fmt.Fprintf(mac, "%s%q %q %q %q", providerPurpose, u.Name, u.URL, u.Command, u.Headers)
+		u.KeyedID = "config:" + hex.EncodeToString(mac.Sum(nil))
+		out[i] = u
+	}
+	return out
+}
+
 // Provider identifies the server behind a name and the account that the proxy
-// uses there: whose server it is, and a fingerprint of its name, its address or
-// command, and its headers. It changes when any of them does, so what an owner
-// allowed for one server or account never passes to another one. The proxy cannot
-// know whether a new credential is for the same account, so it counts as another.
+// uses there, so that what an owner allowed for one never passes to another. For
+// an own server it is the database row, which never changes. It is empty, and
+// matches nothing, for a configured server without WithProviders.
 // upstream.ProviderOf adds the link of a user at a server with oauth.
 func (u *UpstreamConfig) Provider() string {
-	kind := "config"
 	if u.OwnID != "" {
-		kind = "own:" + u.OwnID
+		return "own:" + u.OwnID
 	}
-	// fmt prints a map in the order of its keys.
-	sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q", u.Name, u.URL, u.Command, u.Headers))
-	return kind + ":" + hex.EncodeToString(sum[:16])
+	return u.KeyedID
 }

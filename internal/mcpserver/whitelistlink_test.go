@@ -14,7 +14,6 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
-	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // linkEnv is a ruleEnv whose server github needs a linked account. It keeps the
@@ -53,7 +52,7 @@ func newLinkEnv(t *testing.T) *linkEnv {
 // restart forgets everything but the database and uses c as the configuration.
 func (e *linkEnv) restart(c config.UpstreamConfig) {
 	e.server = c
-	e.pool = upstream.NewPool([]config.UpstreamConfig{c}, e.store, nil, e.logger)
+	e.use(c, "k")
 	e.ForgetUser(annID)
 	e.ForgetUser(benID)
 }
@@ -156,6 +155,11 @@ func TestWhitelistRuleEndsWithTheConfiguredCredential(t *testing.T) {
 	}
 	e.restart(server("first"))
 	e.want(e.client(chatKey), ghSearch, true)
+
+	e.use(server("first"), "another sign.secret")
+	e.ForgetUser(annID)
+	e.want(e.client(chatKey), ghSearch, false)
+	e.want(e.client(benRule), ghSearch, true)
 
 	e.restart(server("second"))
 	e.want(e.client(chatKey), ghSearch, false)

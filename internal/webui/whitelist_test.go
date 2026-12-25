@@ -34,11 +34,16 @@ type ruleUI struct {
 	lamp  config.UpstreamConfig
 }
 
+// identified gives a server the identity that serve gives it.
+func identified(c config.UpstreamConfig) config.UpstreamConfig {
+	return config.WithProviders([]config.UpstreamConfig{c}, []byte("k"))[0]
+}
+
 // newRuleUI gives alice two keys with the same label and bob one, all with the
 // server lamp, and logs alice in.
 func newRuleUI(t *testing.T) *ruleUI {
 	t.Helper()
-	e := &ruleUI{t: t, lamp: config.UpstreamConfig{Name: lamp, URL: toolsUpstream(t)}}
+	e := &ruleUI{t: t, lamp: identified(config.UpstreamConfig{Name: lamp, URL: toolsUpstream(t)})}
 	e.st, e.ts, e.g, e.ui = newTestWebUI(t, func(c *config.Config) { c.Upstreams = []config.UpstreamConfig{e.lamp} })
 	for _, name := range []string{testAlice, testBob} {
 		u := &store.User{ID: "u_" + name, Username: name, PasswordHash: "x", CreatedAt: time.Now().UTC()}

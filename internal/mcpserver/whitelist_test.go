@@ -85,7 +85,12 @@ func newRuleEnv(t *testing.T) *ruleEnv {
 }
 
 func (e *ruleEnv) configure(url string) {
-	e.pool = upstream.NewPool([]config.UpstreamConfig{{Name: ghServer, URL: url}}, e.store, nil, e.logger)
+	e.use(config.UpstreamConfig{Name: ghServer, URL: url}, "k")
+}
+
+// use makes c the only server, like a start of serve with this sign.secret.
+func (e *ruleEnv) use(c config.UpstreamConfig, key string) {
+	e.pool = upstream.NewPool(config.WithProviders([]config.UpstreamConfig{c}, []byte(key)), e.store, nil, e.logger)
 }
 
 // allow saves a rule of ann for the server that is reached now; nil keys means all.

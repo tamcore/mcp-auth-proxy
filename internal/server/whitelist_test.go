@@ -15,7 +15,7 @@ import (
 // whitelistServer has a key of ann with a rule for echo__echo.
 func whitelistServer(t *testing.T) (*Server, *httptest.Server, *store.Key) {
 	t.Helper()
-	up := config.UpstreamConfig{Name: echoName, URL: echoUpstreamURL(t)}
+	up := config.WithProviders([]config.UpstreamConfig{{Name: echoName, URL: echoUpstreamURL(t)}}, []byte("k"))[0]
 	srv := newTestSrvLogged(t, nil, func(c *config.Config) { c.Upstreams = []config.UpstreamConfig{up} })
 	now, owner := time.Now().UTC(), "u_ann"
 	if err := srv.store.CreateUser(t.Context(), &store.User{ID: owner, Username: "ann", CreatedAt: now}); err != nil {

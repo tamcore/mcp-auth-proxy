@@ -1,6 +1,7 @@
 package upstream
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -39,7 +40,7 @@ func (rt *authRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := rt.send(req, token)
+	resp, err := rt.send(req, token.AccessToken)
 	if err != nil || resp.StatusCode != http.StatusUnauthorized || !rt.up.OAuth() {
 		return resp, err
 	}
@@ -59,18 +60,18 @@ func (rt *authRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 		retry = req.Clone(req.Context())
 		retry.Body = body
 	}
-	return rt.send(retry, token)
+	return rt.send(retry, token.AccessToken)
 }
 
-// token returns the stored bearer token, or "" for an upstream without oauth
-// config or without a linked token.
-func (rt *authRoundTripper) token(ctx context.Context) (string, error) {
+// token returns the stored token set, or an empty one for an upstream without
+// oauth config or without a linked token.
+func (rt *authRoundTripper) token(ctx context.Context) (*store.UpstreamToken, error) {
 	if !rt.up.OAuth() {
-		return "", nil
+		return &store.UpstreamToken{}, nil
 	}
 	token, err := rt.currentToken(ctx)
 	if errors.Is(err, ErrNoToken) {
-		return "", nil
+		return &store.UpstreamToken{}, nil
 	}
 	return token, err
 }
@@ -102,32 +103,55 @@ func isEventStream(contentType string) bool {
 	return err == nil && mt == "text/event-stream"
 }
 
-func (rt *authRoundTripper) currentToken(ctx context.Context) (string, error) {
+func (rt *authRoundTripper) currentToken(ctx context.Context) (*store.UpstreamToken, error) {
 	tok, err := rt.up.store.GetUpstreamToken(ctx, rt.up.cfg.Name, rt.up.owner)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return "", ErrNoToken
+			return nil, ErrNoToken
 		}
-		return "", err
+		return nil, err
 	}
 	if tok.ExpiresAt != nil && time.Now().After(tok.ExpiresAt.Add(-30*time.Second)) && tok.RefreshToken != "" {
-		if err := rt.refresh(ctx, tok.AccessToken); err != nil {
+		if err := rt.refresh(ctx, tok); err != nil {
 			rt.up.logger.Warn("upstream token refresh failed", "upstream", rt.up.cfg.Name, "error", scrub.Error(err))
 		}
 		if tok2, err2 := rt.up.store.GetUpstreamToken(ctx, rt.up.cfg.Name, rt.up.owner); err2 == nil {
-			return tok2.AccessToken, nil
+			return tok2, nil
 		}
 	}
-	return tok.AccessToken, nil
+	return tok, nil
 }
 
-// refresh exchanges the refresh token for a new set and persists it, unless
-// the stored access token is no longer the one that failed: then another
-// request already rotated it, and the old refresh token may be spent.
-func (rt *authRoundTripper) refresh(ctx context.Context, failed string) error {
+// refreshTimeout bounds one token refresh, independent of the request that
+// started it.
+const refreshTimeout = 30 * time.Second
+
+// refresh exchanges the refresh token for a new set and stores it. The caller
+// waits only until ctx ends, but a started exchange goes on: the server may
+// have replaced the refresh token already.
+func (rt *authRoundTripper) refresh(ctx context.Context, failed *store.UpstreamToken) error {
+	done := make(chan error, 1)
+	go func() { done <- rt.rotate(ctx, failed) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return fmt.Errorf("upstream: token refresh: %w", ctx.Err())
+	}
+}
+
+// rotate does nothing if the stored token set is no longer the one that failed:
+// then another request already rotated it, and the old refresh token may be
+// spent.
+func (rt *authRoundTripper) rotate(ctx context.Context, failed *store.UpstreamToken) error {
 	lock := rt.up.store.TokenRefreshLock(rt.up.cfg.Name, rt.up.owner)
 	lock.Lock()
 	defer lock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err // nobody waits, and nothing was sent
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(rt.up.refreshTimeout, refreshTimeout))
+	defer cancel()
 	cfg := rt.up.cfg.OAuth
 	if cfg == nil {
 		return errors.New("upstream: oauth not configured")
@@ -139,7 +163,7 @@ func (rt *authRoundTripper) refresh(ctx context.Context, failed string) error {
 	if err != nil {
 		return err
 	}
-	if tok.AccessToken != failed {
+	if !sameTokens(tok, failed) {
 		return nil
 	}
 	if tok.RefreshToken == "" {
@@ -161,6 +185,19 @@ func (rt *authRoundTripper) refresh(ctx context.Context, failed string) error {
 	newTok.Upstream = rt.up.cfg.Name
 	newTok.UserID = rt.up.owner
 	return rt.up.store.SaveUpstreamToken(ctx, newTok)
+}
+
+// sameTokens compares all values of two token sets. A server may keep the access
+// token when it renews the rest.
+func sameTokens(a, b *store.UpstreamToken) bool {
+	if a.ExpiresAt == nil || b.ExpiresAt == nil {
+		if a.ExpiresAt != b.ExpiresAt {
+			return false
+		}
+	} else if !a.ExpiresAt.Equal(*b.ExpiresAt) {
+		return false
+	}
+	return a.AccessToken == b.AccessToken && a.RefreshToken == b.RefreshToken && a.UpdatedAt.Equal(b.UpdatedAt)
 }
 
 // tokenResponse is the OAuth2 token endpoint response.

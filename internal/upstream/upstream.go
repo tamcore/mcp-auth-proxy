@@ -40,8 +40,8 @@ type Upstream struct {
 	closed  bool
 	// gen changes with every new or dropped session (see Generation).
 	gen uint64
-	// pingTimeout overrides the package default when set (tests).
-	pingTimeout time.Duration
+	// pingTimeout and refreshTimeout override the package defaults when set (tests).
+	pingTimeout, refreshTimeout time.Duration
 	// toolListBudget overrides maxToolListBytes when set (tests).
 	toolListBudget int
 	// dialing admits one connect at a time; waiters give up with their

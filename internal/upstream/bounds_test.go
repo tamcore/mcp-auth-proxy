@@ -67,7 +67,7 @@ func TestRefreshIsSkippedWhenAnotherRequestAlreadyRotated(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt := &authRoundTripper{up: &Upstream{cfg: cfg, store: st, httpc: tokenSrv.Client()}}
-	if err := rt.refresh(ctx, "at-old"); err != nil {
+	if err := rt.refresh(ctx, &store.UpstreamToken{AccessToken: "at-old"}); err != nil {
 		t.Fatalf("a token rotated by another request must be used, not refreshed again: %v", err)
 	}
 	if refreshes.Load() != 0 {
@@ -102,7 +102,7 @@ func TestFailedRefreshLogsNoProviderText(t *testing.T) {
 		AuthorizeURL: unusedAuthorize, TokenURL: tokenSrv.URL, ClientID: testClientID}}
 	rt := &authRoundTripper{up: &Upstream{cfg: cfg, store: st, httpc: tokenSrv.Client(),
 		logger: slog.New(slog.NewJSONHandler(&logs, nil))}}
-	if token, err := rt.currentToken(t.Context()); err != nil || token != "old" {
+	if token, err := rt.currentToken(t.Context()); err != nil || token.AccessToken != "old" {
 		t.Fatalf("the old token must still be tried: %v", err)
 	}
 	log := logs.String()
@@ -159,10 +159,14 @@ func TestSeparateInstancesNeverSpendOneRefreshTokenTwice(t *testing.T) {
 	if err := st.SaveUpstreamToken(ctx, old); err != nil {
 		t.Fatal(err)
 	}
+	observed, err := st.GetUpstreamToken(ctx, old.Upstream, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	errs := make(chan error, 2)
 	for range 2 {
 		rt := &authRoundTripper{up: &Upstream{cfg: cfg, store: st, httpc: tokenSrv.Client()}}
-		go func() { errs <- rt.refresh(ctx, "at-old") }()
+		go func() { errs <- rt.refresh(ctx, observed) }()
 	}
 	for range 2 {
 		if err := <-errs; err != nil {

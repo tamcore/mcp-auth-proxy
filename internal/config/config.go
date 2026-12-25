@@ -137,23 +137,23 @@ func Load(path string) (*Config, error) {
 	}
 	durations, err := readDurations(v)
 	booleans, boolErr := readBooleans(v)
-	if err := errors.Join(err, boolErr); err != nil {
+	if err := errors.Join(refuseUnknown(v), err, boolErr); err != nil {
 		return nil, err
 	}
 	cfg := scalarSettings(v, durations, booleans)
-	allow, err := egress.Parse(v.GetStringSlice("egress_allow"))
+	allow, err := egress.Parse(v.GetStringSlice(keyEgressAllow))
 	if err != nil {
 		return nil, fmt.Errorf("config: egress_allow: %w", err)
 	}
 	allow.Any = !booleans[keyEgressRestrict]
 	cfg.EgressAllow = allow
-	if cfg.TrustedProxies, err = clientip.ParsePrefixes(v.GetStringSlice("trusted_proxies")); err != nil {
+	if cfg.TrustedProxies, err = clientip.ParsePrefixes(v.GetStringSlice(keyTrustedProxies)); err != nil {
 		return nil, fmt.Errorf("config: trusted_proxies: %w", err)
 	}
-	if err := unmarshalSlice(v, "upstreams", &cfg.Upstreams); err != nil {
+	if err := unmarshalSlice(v, keyUpstreams, &cfg.Upstreams); err != nil {
 		return nil, err
 	}
-	if err := unmarshalSlice(v, "oauth.clients", &cfg.OAuth.Clients); err != nil {
+	if err := unmarshalSlice(v, keyOAuthClients, &cfg.OAuth.Clients); err != nil {
 		return nil, err
 	}
 	if err := cfg.Validate(); err != nil {
@@ -181,8 +181,8 @@ func scalarSettings(v *viper.Viper, durations map[string]time.Duration, booleans
 			LogResponses: booleans[keyAuditLogResponses],
 			Retention:    durations["audit.retention"],
 		},
-		Users:  v.GetStringSlice("users"),
-		Admins: v.GetStringSlice("admins"),
+		Users:  v.GetStringSlice(keyUsers),
+		Admins: v.GetStringSlice(keyAdmins),
 		OAuth: OAuthConfig{
 			TokenTTL:         durations["oauth.token_ttl"],
 			AuthorizeCodeTTL: durations["oauth.authorize_code_ttl"],

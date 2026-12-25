@@ -28,7 +28,11 @@ func readSources(path string) (*viper.Viper, error) {
 	return v, nil
 }
 
+// setDefaults names every setting; refuseUnknown refuses all others.
 func setDefaults(v *viper.Viper) {
+	for _, list := range []string{keyUsers, keyAdmins, keyEgressAllow, keyTrustedProxies, keyUpstreams, keyOAuthClients} {
+		v.SetDefault(list, []string{})
+	}
 	v.SetDefault("base_url", DefaultBaseURL)
 	v.SetDefault("listen_addr", DefaultListenAddr)
 	v.SetDefault("ops_listen_addr", DefaultOpsListenAddr)
@@ -44,11 +48,4 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.retention", DefaultAuditRetention)
 	v.SetDefault("oauth.token_ttl", DefaultOAuthTokenTTL)
 	v.SetDefault("oauth.authorize_code_ttl", DefaultAuthorizeCodeTTL)
-}
-
-func unmarshalSlice[T any](v *viper.Viper, key string, out *[]T) error {
-	if err := v.UnmarshalKey(key, out); err != nil {
-		return fmt.Errorf("config: decode %s: %w", key, err)
-	}
-	return nil
 }

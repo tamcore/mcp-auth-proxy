@@ -2,6 +2,8 @@
 
 [config.example.yaml](../config.example.yaml) documents every key. Every scalar key has an environment override prefixed `MCP_PROXY_` (dots become underscores), e.g. `MCP_PROXY_SESSION_TTL=4h` or `MCP_PROXY_OTP_DIGITS=6`. `users` and `admins` take a space-separated list (`MCP_PROXY_USERS="alice bob"`). `upstreams` and `oauth.clients` are set in the file only.
 
+The proxy does not start if the file has a setting that it does not know, for example a misspelled one. The error names each one. This applies to the top level, to sections and to the entries of `upstreams` and `oauth.clients`. The removed `ntfy` section is still ignored with a warning. Unknown `MCP_PROXY_` environment variables are ignored.
+
 A duration needs a unit, for example `90s`, `30m` or `720h`. There is no unit for days. The proxy does not start with a plain number, also not with `0`, or with a value below the minimum: one minute for `audit.retention`, one second for `session_ttl`, `otp.expiry`, `oauth.token_ttl` and `oauth.authorize_code_ttl`, and `0s` for `otp.renotify_floor`. Check these six settings before you upgrade from a version that accepted other values: `0` for `otp.renotify_floor` becomes `0s`.
 
 Use `true` or `false` for `egress_restrict`, `audit.enabled` and `audit.log_responses`. `1` and `0` also work. The proxy rejects `yes`, `on` and quoted empty strings. A YAML key with no value uses its default unless overridden by the environment. The `starting` log entry of `serve` shows all three effective values.
@@ -19,10 +21,10 @@ Use `true` or `false` for `egress_restrict`, `audit.enabled` and `audit.log_resp
 | `otp.digits` / `expiry` / `attempts` / `renotify_floor` | `5` / `3m` / `3` / `30s` | OTP gate tuning |
 | `users` / `admins` | – | user names (at most 64 bytes, unique case-insensitively); the admin role is set only here, for all stored accounts, on every start (see [account lifecycle](usage.md#account-lifecycle)) |
 | `audit.enabled` / `log_responses` / `retention` | `true` / `false` / `720h` | per-user audit log of tool calls; `retention` covers the database, not the service log (see [What the audit log records](deployment.md#what-the-audit-log-records)) |
-| `upstreams[]` | – | `name` + exactly one of `url` / `command`, optional `users`, `headers`, `oauth` |
+| `upstreams[]` | – | `name` + exactly one of `url` / `command`, optional `users`, `headers`, `oauth` (`authorize_url`, `token_url` and `client_id`, optional `scopes`, `resource` and `issuer`) |
 | `oauth.token_ttl` | `24h` | `map_` access token lifetime (no refresh tokens in v1) |
 | `oauth.authorize_code_ttl` | `10m` | single-use authorization code lifetime |
-| `oauth.clients[]` | – | registered AS clients (`client_id`, `redirect_uris`, …) |
+| `oauth.clients[]` | – | registered AS clients: `client_id` and `redirect_uris`, optional `name`; `confidential` can only be false |
 
 ## Upstreams
 

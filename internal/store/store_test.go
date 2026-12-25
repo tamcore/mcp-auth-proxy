@@ -457,13 +457,13 @@ func TestTheLastEnabledAdminCannotBeDisabled(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := st.SetUserDisabled(ctx, "u_a1", true); err != nil {
+	if err := st.SetUserDisabled(ctx, "u_a1", true, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetUserDisabled(ctx, "u_a2", true); !errors.Is(err, ErrLastAdmin) {
+	if err := st.SetUserDisabled(ctx, "u_a2", true, now); !errors.Is(err, ErrLastAdmin) {
 		t.Fatalf("disabling the last enabled admin: want ErrLastAdmin, got %v", err)
 	}
-	if err := st.SetUserDisabled(ctx, "u_nobody", true); !errors.Is(err, ErrNotFound) {
+	if err := st.SetUserDisabled(ctx, "u_nobody", true, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown user: want ErrNotFound, got %v", err)
 	}
 }

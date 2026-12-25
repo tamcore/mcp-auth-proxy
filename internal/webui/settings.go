@@ -112,8 +112,8 @@ func (ui *WebUI) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		ui.renderSettings(w, r, user, http.StatusBadRequest, "The new passwords do not match.", "")
 		return
 	}
-	// Cookies carry whole seconds: the cutoff is the next second, and this
-	// browser's new cookie is issued exactly at it.
+	// Cookies carry whole seconds: the cutoff is the next second or later, and
+	// this browser's new cookie is issued exactly at it.
 	cutoff := time.Unix(time.Now().Unix()+1, 0).UTC()
 	hash, busy, err := ui.hashPassword(r.Context(), pw)
 	if busy {
@@ -121,7 +121,7 @@ func (ui *WebUI) handlePasswordChange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		err = ui.store.SetUserPassword(r.Context(), user.ID, hash, cutoff)
+		cutoff, err = ui.store.SetUserPassword(r.Context(), user.ID, hash, cutoff)
 	}
 	if err != nil {
 		ui.logger.Error("change password", "user", user.Username, "error", err)

@@ -110,3 +110,36 @@ func TestLoginFloodCannotEvictARegistration(t *testing.T) {
 		t.Fatalf("login ceremonies must stay capped: %d entries", len(c.m))
 	}
 }
+
+func TestDisabledUserMustLogInAgainAfterEnable(t *testing.T) {
+	st, ts := newTestUI(t)
+	hash, err := store.HashPassword("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := &store.User{ID: "u_" + testAlice, Username: testAlice, Admin: true, PasswordHash: hash,
+		CreatedAt: time.Now().UTC()}
+	if err := st.CreateUser(t.Context(), admin); err != nil {
+		t.Fatal(err)
+	}
+	bob := seedUser(t, st, testBob, "pw")
+	adminCookie, old := login(t, ts, testAlice, "pw"), login(t, ts, testBob, "pw")
+	set := func(disabled string) {
+		t.Helper()
+		form := url.Values{"id": {bob.ID}, disabledField: {disabled}}
+		if code, body := postForm(t, ts, adminCookie, "/admin/disable", form); code != http.StatusFound {
+			t.Fatalf("disabled=%s: %d %s", disabled, code, body)
+		}
+	}
+	set("1")
+	set("0")
+	if code, _ := settingsBody(t, ts, old); code != http.StatusFound {
+		t.Fatalf("the login from before works again: %d", code)
+	}
+	if code, _ := settingsBody(t, ts, login(t, ts, testBob, "pw")); code != http.StatusOK {
+		t.Fatalf("a new login right after: %d", code)
+	}
+	if code, _ := settingsBody(t, ts, adminCookie); code != http.StatusOK {
+		t.Fatalf("the admin was logged out: %d", code)
+	}
+}

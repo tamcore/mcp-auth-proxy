@@ -65,7 +65,7 @@ func (ui *WebUI) handleAdminDisable(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "you cannot disable yourself", http.StatusBadRequest)
 		return
 	}
-	if err := ui.store.SetUserDisabled(r.Context(), id, disabled); err != nil {
+	if err := ui.store.SetUserDisabled(r.Context(), id, disabled, time.Now().UTC()); err != nil {
 		if errors.Is(err, store.ErrLastAdmin) {
 			http.Error(w, "the last enabled admin cannot be disabled", http.StatusBadRequest)
 			return

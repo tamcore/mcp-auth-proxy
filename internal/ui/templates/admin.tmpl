@@ -37,7 +37,7 @@
                 <input type="hidden" name="disabled" value="0"><button class="btn-ghost">Enable</button>
               </form>
               {{else if ne .Username $.User.Name}}
-              {{template "confirm" (list (printf "disable-%s" .ID) "/admin/disable" "id" .ID "Disable" (printf "Disable user %s?" .Username) "The user cannot log in, and their API keys stop working at once. You can enable the user again.")}}
+              {{template "confirm" (list (printf "disable-%s" .ID) "/admin/disable" "id" .ID "Disable" (printf "Disable user %s?" .Username) "The user cannot log in, and their API keys stop working at once. You can enable the user again; the user must then log in again, and each key needs a new code.")}}
               {{end}}
               <form method="post" action="/admin/invite">
                 <input type="hidden" name="id" value="{{.ID}}">
@@ -51,7 +51,7 @@
       </tbody>
     </table>
   </div>
-  <p class="muted border-t border-slate-200 px-5 py-4 sm:px-6 dark:border-slate-700">Admins are toggled only in the config file (<code class="font-mono">admins</code> list). A disabled user cannot log in and their API keys stop working immediately.</p>
+  <p class="muted border-t border-slate-200 px-5 py-4 sm:px-6 dark:border-slate-700">Admins are toggled only in the config file (<code class="font-mono">admins</code> list). A disabled user cannot log in and their API keys stop working immediately. All their sessions end, also if you enable the user again.</p>
 </section>
 <section class="card" aria-labelledby="activity" data-testid="activity-total">
   <h2 id="activity" class="card-title">Activity</h2>

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -73,8 +74,13 @@ func assertPasskeyUseAndDelete(t *testing.T, st *Store, pk *Passkey, now time.Ti
 func TestPasskeyIsNotAddedAfterAnAccountChange(t *testing.T) {
 	now := nowUTC()
 	for name, change := range map[string]func(*Store) error{
-		"password": func(s *Store) error { return s.SetUserPassword(t.Context(), "u_race", "new", now) },
-		"disable":  func(s *Store) error { return s.SetUserDisabled(t.Context(), "u_race", true) },
+		"password": func(s *Store) error { _, err := s.SetUserPassword(t.Context(), "u_race", "new", now); return err },
+		"disable":  func(s *Store) error { return s.SetUserDisabled(t.Context(), "u_race", true, now) },
+		"disable and enable": func(s *Store) error {
+			return errors.Join(s.SetUserDisabled(t.Context(), "u_race", true, now),
+				s.SetUserDisabled(t.Context(), "u_race", false, now))
+		},
+		"logout": func(s *Store) error { return s.SetSessionsSince(t.Context(), "u_race", now) },
 	} {
 		st := openTest(t)
 		user := &User{ID: "u_race", Username: "race", PasswordHash: "old", CreatedAt: now}

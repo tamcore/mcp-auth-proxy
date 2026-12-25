@@ -102,10 +102,24 @@ func TestUnusedKeyLosesItsSessionAndOpenRequest(t *testing.T) {
 	if err := st.CreateKey(t.Context(), k); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateChallenge(t.Context(), newTestChallenge("c1", "h", "t", now, now.Add(time.Minute))); err != nil {
+	sess := &Session{KeyID: k.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
+	if err := st.GrantSession(t.Context(), sess, ""); err != nil {
+		t.Fatal(err)
+	}
+	later := now.Add(time.Second) // the request is newer than the session
+	if _, err := st.db.ExecContext(t.Context(), `INSERT INTO challenges
+    (id, key_id, otp_hash, tool_name, status, attempts, created_at, expires_at)
+VALUES ('c1', ?, 'h', 't', ?, 0, ?, ?)`, k.ID, ChallengePending, FormatTime(later),
+		FormatTime(later.Add(time.Minute))); err != nil {
 		t.Fatal(err)
 	}
 	removeExpired(t, st, now, now.Add(-time.Hour))
+	if _, err := st.GetSession(t.Context(), k.ID, now); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the session of the revoked key: %v", err)
+	}
+	if n := countRows(t, st, "sessions"); n != 0 {
+		t.Errorf("%d sessions left", n)
+	}
 	ch, err := st.ChallengeByID(t.Context(), "c1")
 	if err != nil || ch.Status != ChallengeSuperseded {
 		t.Errorf("request of the revoked key: %+v, %v", ch, err)

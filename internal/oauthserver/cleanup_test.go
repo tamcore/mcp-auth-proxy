@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
@@ -126,5 +129,33 @@ func TestKeyWithoutTokenIsRevokedAfterTheCodeExpired(t *testing.T) {
 	cleanUp(t, s)
 	if active, all := activeKeys(t, s); active != 0 || all != 1 {
 		t.Errorf("%d of %d keys active after the code expired without a token", active, all)
+	}
+}
+
+// TestLongestCodeLifetimeKeepsTheKey loads the longest accepted lifetime: the
+// sum of it and any margin does not fit into a duration.
+func TestLongestCodeLifetimeKeepsTheKey(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(file, []byte("base_url: https://proxy.example\nusers: [alice]\n"+
+		"oauth: {authorize_code_ttl: 2562047h47m16s}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newTestServer(t)
+	s.cfg.OAuth.AuthorizeCodeTTL = cfg.OAuth.AuthorizeCodeTTL
+	now := time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	code := consentAndGetCode(t, s, testVerifier)
+	for range 3 {
+		cleanUp(t, s)
+		now = now.Add(testDay)
+	}
+	wantUsable(t, s, exchange(t, s, code))
+	cleanUp(t, s)
+	if active, all := activeKeys(t, s); active != 1 || all != 1 {
+		t.Errorf("%d of %d keys active, want the one with a token", active, all)
 	}
 }

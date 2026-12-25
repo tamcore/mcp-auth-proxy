@@ -40,7 +40,8 @@ func (s *Store) RemoveExpired(ctx context.Context, now, since time.Time, codeTTL
 			return err
 		}
 	}
-	return s.removeUnusedOAuthKeys(ctx, now, since, now.Add(-codeTTL-grantMargin))
+	// Two steps: the sum of both can be too large for a duration.
+	return s.removeUnusedOAuthKeys(ctx, now, since, now.Add(-codeTTL).Add(-grantMargin))
 }
 
 // deleteWhere removes the rows of a fixed table that match where (?1 is arg),

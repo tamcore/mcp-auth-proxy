@@ -9,6 +9,7 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // handleAllowPending is "Always allow": it saves a rule for exactly the key and
@@ -88,12 +89,14 @@ func (ui *WebUI) requestOf(ctx context.Context, user *store.User, id string) (*s
 
 // markWhitelisted marks the keys that can call at least one tool without a code
 // because of a rule.
-func markWhitelisted(keys []view.Key, rules []*store.ToolRule, servers []reachable) {
+func markWhitelisted(keys []view.Key, rules []*store.ToolRule, servers []upstream.Reachable) {
 	for i := range keys {
 		k := &keys[i]
 		k.Whitelisted = !k.Revoked && slices.ContainsFunc(rules, func(r *store.ToolRule) bool {
 			return (r.AllKeys || slices.Contains(r.KeyIDs, k.ID)) &&
-				slices.ContainsFunc(r.Tools, func(t store.ToolTarget) bool { return k.Has(t.Server) && isCurrent(servers, t) })
+				slices.ContainsFunc(r.Tools, func(t store.ToolTarget) bool {
+					return k.Has(t.Server) && upstream.Reaches(servers, t)
+				})
 		})
 	}
 }

@@ -2,7 +2,6 @@ package webui
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,49 +20,16 @@ const (
 	catalogTimeout   = 8 * time.Second
 )
 
-// reachable is a server that the user's calls reach now. provider is
-// upstream.ProviderOf, empty for a server that needs a link and has none.
-type reachable struct {
-	config.UpstreamConfig
-	provider string
-}
-
-// userServers returns the servers that the user's calls reach, once per name:
-// like in the proxy, a runnable own server wins over a configured one.
-func (ui *WebUI) userServers(ctx context.Context, user *store.User) ([]reachable, error) {
-	own, err := ui.store.ListUserUpstreams(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	linked, err := ui.store.LinkedUpstreams(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	return resolvedServers(ui.allowedUpstreams(user.Username), own, user.Admin, linked), nil
-}
-
-func resolvedServers(configured []config.UpstreamConfig, own []*store.UserUpstream,
-	admin bool, linked map[string]store.UpstreamLink) []reachable {
-	out := make([]reachable, 0, len(own)+len(configured))
-	for _, u := range own {
-		if runnable(u, admin) {
-			c := u.Config()
-			out = append(out, reachable{c, c.Provider()})
-		}
-	}
-	for _, c := range configured {
-		if !slices.ContainsFunc(out, func(o reachable) bool { return o.Name == c.Name }) {
-			out = append(out, reachable{c, upstream.ProviderOf(&c, linked[c.Name])})
-		}
-	}
-	return out
+// userServers returns the servers that the user's calls reach.
+func (ui *WebUI) userServers(ctx context.Context, user *store.User) ([]upstream.Reachable, error) {
+	return upstream.ReachableBy(ctx, ui.store, user, ui.cfg.Upstreams)
 }
 
 // targetOf splits the full name of a tool that was bound to provider. It fails
 // if that server or link is not the one that the user reaches by this name now.
-func targetOf(servers []reachable, provider, fullName string) (store.ToolTarget, bool) {
+func targetOf(servers []upstream.Reachable, provider, fullName string) (store.ToolTarget, bool) {
 	for i := range servers {
-		if provider == "" || servers[i].provider != provider {
+		if provider == "" || servers[i].Identity != provider {
 			continue
 		}
 		tool, ok := strings.CutPrefix(fullName, servers[i].Name+store.NamespaceSep)
@@ -115,7 +81,7 @@ type listing struct {
 	problem string
 }
 
-func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []reachable) []listing {
+func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []upstream.Reachable) []listing {
 	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 	defer cancel()
 	out := make([]listing, len(servers))

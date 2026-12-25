@@ -9,6 +9,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // allowedUpstreams returns the global config upstreams the user may use.
@@ -81,7 +82,7 @@ func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *stor
 	if created := r.URL.Query().Get(createdParam); created != "" && result.NewToken == "" {
 		data.Notice = spentForm(data.Keys, created)
 	}
-	servers := resolvedServers(globals, own, user.Admin, linked)
+	servers := upstream.Resolve(globals, own, user, linked)
 	ui.notifyAndPending(r, user, servers, &data)
 	rules, err := ui.store.ListToolRules(r.Context(), user.ID)
 	if err != nil {

@@ -84,7 +84,7 @@ func (ui *WebUI) handleUpstreamTools(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: "could not load your servers"})
 		return
 	}
-	i := slices.IndexFunc(servers, func(c reachable) bool { return c.Name == name })
+	i := slices.IndexFunc(servers, func(c upstream.Reachable) bool { return c.Name == name })
 	if i < 0 {
 		writeJSON(w, http.StatusNotFound, map[string]string{errorField: "unknown server"})
 		return

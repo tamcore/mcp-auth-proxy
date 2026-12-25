@@ -13,6 +13,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // Approvals is what the portal needs from the gate to show pending requests.
@@ -199,7 +200,7 @@ func (ui *WebUI) deliveryOf(id string) string {
 }
 
 // notifyAndPending fills the push target status and the pending requests.
-func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, servers []reachable,
+func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, servers []upstream.Reachable,
 	d *view.PortalData) {
 	d.NoChannel = !ui.hasChannel(r.Context(), user)
 	d.PendingRev = ui.pendingRev(nil)

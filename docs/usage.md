@@ -52,7 +52,7 @@ Open requests are always listed at the top of the portal with their code and App
 
 A whitelist rule lets clients call tools without a one-time code, also without a session, until you remove it. Use it for jobs that run while nobody can approve, for example a daily summary of issues. On the **Whitelist** page you see, add, edit and remove all your rules. A rule has:
 
-- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools that the new client can call at once. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
+- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools that the new client can call at once. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
 - **Tools**: exact tools of exact servers, with any arguments. There are no wildcards, and new tools of a server are never added by themselves.
 
 How a rule applies:

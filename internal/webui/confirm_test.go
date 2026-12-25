@@ -126,20 +126,14 @@ func TestPasskeyIsAddedAfterAConfirmation(t *testing.T) {
 	}
 }
 
-func TestPasskeyIsNotAddedWithoutAConfirmation(t *testing.T) {
-	st, ts := newTestUI(t)
-	alice := seedUser(t, st, testAlice, oldPw)
-	bob := seedUser(t, st, testBob, oldPw)
-	own := newAuthenticator(t, alice.ID, "pk_own")
-	own.store(t, st)
-	foreign := newAuthenticator(t, bob.ID, "pk_foreign")
-	foreign.store(t, st)
-	added := newAuthenticator(t, alice.ID, "pk_added")
+// refusedProof is a way to add a passkey that must fail with this status.
+type refusedProof struct {
+	try  func(*browser) int
+	want int
+}
 
-	for name, tc := range map[string]struct {
-		try  func(*browser) int
-		want int
-	}{
+func refusedProofs(t *testing.T, own, foreign, added *authenticator) map[string]refusedProof {
+	return map[string]refusedProof{
 		"no proof": {func(b *browser) int {
 			code, _ := b.post(beginAdd, jsonType, "")
 			return code
@@ -182,7 +176,19 @@ func TestPasskeyIsNotAddedWithoutAConfirmation(t *testing.T) {
 			code, _ := b.post(finishAdd, jsonType, added.attestation(t, challenge))
 			return code
 		}, http.StatusBadRequest},
-	} {
+	}
+}
+
+func TestPasskeyIsNotAddedWithoutAConfirmation(t *testing.T) {
+	st, ts := newTestUI(t)
+	alice := seedUser(t, st, testAlice, oldPw)
+	bob := seedUser(t, st, testBob, oldPw)
+	own := newAuthenticator(t, alice.ID, "pk_own")
+	own.store(t, st)
+	foreign := newAuthenticator(t, bob.ID, "pk_foreign")
+	foreign.store(t, st)
+	added := newAuthenticator(t, alice.ID, "pk_added")
+	for name, tc := range refusedProofs(t, own, foreign, added) {
 		if code := tc.try(newBrowser(t, ts, login(t, ts, testAlice, oldPw))); code != tc.want {
 			t.Errorf("%s: %d, want %d", name, code, tc.want)
 		}

@@ -20,7 +20,8 @@ import (
 )
 
 const (
-	unusedAuthorize = "http://unused/authorize"
+	unusedOrigin    = "http://unused"
+	unusedAuthorize = unusedOrigin + "/authorize"
 	testClientID    = "cid"
 )
 

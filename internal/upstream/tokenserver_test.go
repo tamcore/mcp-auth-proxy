@@ -4,7 +4,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -13,6 +12,20 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
+// countingServer answers like a token endpoint and counts the requests that have
+// a token.
+func countingServer(t *testing.T, withToken *atomic.Int32) string {
+	t.Helper()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			withToken.Add(1)
+		}
+		_, _ = io.WriteString(w, `{"access_token":"issued","refresh_token":"r"}`)
+	}))
+	t.Cleanup(ts.Close)
+	return ts.URL
+}
+
 func TestTokenIsNotSentToAnotherServer(t *testing.T) {
 	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "proxy.db"))
 	if err != nil {
@@ -20,16 +33,7 @@ func TestTokenIsNotSentToAnotherServer(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	var withToken atomic.Int32
-	server := func() string {
-		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "" {
-				withToken.Add(1)
-			}
-			_, _ = io.WriteString(w, `{"access_token":"issued","refresh_token":"r"}`)
-		}))
-		t.Cleanup(ts.Close)
-		return ts.URL
-	}
+	server := func() string { return countingServer(t, &withToken) }
 	address, tokens := server(), server()
 	linked := config.UpstreamConfig{Name: "named", URL: address, Headers: map[string]string{"X-Team": "a"},
 		OAuth: &config.UpstreamOAuthConfig{AuthorizeURL: unusedAuthorize, TokenURL: tokens, ClientID: testClientID}}
@@ -47,17 +51,12 @@ func TestTokenIsNotSentToAnotherServer(t *testing.T) {
 			c.OAuth = &o
 		}
 	}
-	origin, err := url.Parse(unusedAuthorize)
-	if err != nil {
-		t.Fatal(err)
-	}
-	origin.Path = ""
 	for name, tc := range map[string]struct {
 		change func(c *config.UpstreamConfig)
 		fits   bool
 	}{
-		"same issuer, explicit": {issuer(unusedAuthorize, origin.String()), true},
-		"issuer of a tenant":    {issuer(unusedAuthorize, origin.String()+"/tenant"), false},
+		"same issuer, explicit": {issuer(unusedAuthorize, unusedOrigin), true},
+		"issuer of a tenant":    {issuer(unusedAuthorize, unusedOrigin+"/tenant"), false},
 		"other implied issuer":  {issuer("https://login.invalid/authorize", ""), false},
 		"unchanged":             {func(*config.UpstreamConfig) {}, true},
 		"other header, scopes":  {func(c *config.UpstreamConfig) { c.Headers, c.OAuth = nil, &scopes }, true},

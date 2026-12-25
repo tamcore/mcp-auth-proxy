@@ -323,26 +323,6 @@ func TestUIMobileNoHorizontalScroll(t *testing.T) {
 	}
 }
 
-// addVirtualAuthenticator gives the page a platform authenticator that
-// always verifies the user.
-func addVirtualAuthenticator(t *testing.T, page playwright.Page) {
-	t.Helper()
-	addAuthenticator(t, page, "internal")
-}
-
-func addAuthenticator(t *testing.T, page playwright.Page, transport string) {
-	t.Helper()
-	cdp, err := page.Context().NewCDPSession(page)
-	must(t, err)
-	_, err = cdp.Send("WebAuthn.enable", map[string]any{})
-	must(t, err)
-	_, err = cdp.Send("WebAuthn.addVirtualAuthenticator", map[string]any{"options": map[string]any{
-		"protocol": "ctap2", "transport": transport, "hasResidentKey": true,
-		"hasUserVerification": true, "isUserVerified": true, "automaticPresenceSimulation": true,
-	}})
-	must(t, err)
-}
-
 func TestUISettingsPasswordAndPasskeys(t *testing.T) {
 	e, logs := startMultiUserEnv(t)
 	page := newPage(t, e, playwright.BrowserNewContextOptions{})

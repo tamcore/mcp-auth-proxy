@@ -68,6 +68,8 @@ type Key struct {
 	// AllowedNetworks and TrustedNetworks are comma-separated CIDRs, empty if none.
 	AllowedNetworks string
 	TrustedNetworks string
+	// NetworksRev identifies both lists, so that an outdated form is refused.
+	NetworksRev string
 }
 
 // Has reports whether the key has the named server.

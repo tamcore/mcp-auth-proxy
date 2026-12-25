@@ -33,6 +33,8 @@ var (
 	ErrTooNew   = errors.New("store: database schema is newer than this build")
 	// ErrLastAdmin: disabling the user would leave no enabled admin.
 	ErrLastAdmin = errors.New("store: the last enabled admin cannot be disabled")
+	// ErrChanged: the stored value is no longer the one that the caller read.
+	ErrChanged = errors.New("store: changed in the meantime")
 	// ErrNotPending: the challenge was resolved or used up by another request.
 	ErrNotPending = errors.New("store: challenge is not pending")
 	// ErrSessionLive: the key is already authorized, so it needs no challenge.

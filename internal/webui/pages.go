@@ -38,6 +38,7 @@ func portalData(globals []config.UpstreamConfig, own []*store.UserUpstream,
 			Upstreams: keyServers(k.Upstreams, d.Servers),
 			LastUsed:  k.LastUsedAt, LastSuccess: k.LastSuccessAt, SessionTTL: view.FormatDuration(cfg.SessionTTL),
 			AllowedNetworks: formatNetworks(k.AllowedCIDRs), TrustedNetworks: formatNetworks(k.TrustedCIDRs),
+			NetworksRev: networksRev(k.AllowedCIDRs, k.TrustedCIDRs),
 		}
 		if k.TTLSeconds > 0 {
 			v.CustomTTL = view.FormatDuration(time.Duration(k.TTLSeconds) * time.Second)

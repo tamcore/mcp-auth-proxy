@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -209,27 +210,34 @@ func (s *Store) UpdateKeyTTL(ctx context.Context, id, userID string, ttlSeconds 
 	return nil
 }
 
-// UpdateKeyNetworks replaces the allowed and trusted networks of a key the user owns.
-func (s *Store) UpdateKeyNetworks(ctx context.Context, id, userID string, allowed, trusted []netip.Prefix) error {
-	a, err := json.Marshal(nonNil(allowed))
-	if err != nil {
-		return fmt.Errorf("store: marshal allowed_cidrs: %w", err)
+// UpdateKeyNetworks replaces the allowed and trusted networks of a key the user
+// owns. If they are no longer those of key, it changes nothing and returns
+// ErrChanged.
+func (s *Store) UpdateKeyNetworks(ctx context.Context, key *Key, userID string, allowed, trusted []netip.Prefix) error {
+	args := []any{}
+	for _, list := range [][]netip.Prefix{allowed, trusted, key.AllowedCIDRs, key.TrustedCIDRs} {
+		text, err := json.Marshal(nonNil(list))
+		if err != nil {
+			return fmt.Errorf("store: marshal networks: %w", err)
+		}
+		args = append(args, string(text))
 	}
-	t, err := json.Marshal(nonNil(trusted))
-	if err != nil {
-		return fmt.Errorf("store: marshal trusted_cidrs: %w", err)
-	}
-	res, err := s.db.ExecContext(ctx, `UPDATE keys SET allowed_cidrs = ?, trusted_cidrs = ? WHERE id = ? AND user_id = ?`,
-		string(a), string(t), id, userID)
+	res, err := s.db.ExecContext(ctx, `UPDATE keys SET allowed_cidrs = ?, trusted_cidrs = ?
+WHERE allowed_cidrs = ? AND trusted_cidrs = ? AND id = ? AND user_id = ?`, append(args, key.ID, userID)...)
 	if err != nil {
 		return fmt.Errorf("store: update key networks: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil {
+	n, err := res.RowsAffected()
+	if err != nil {
 		return fmt.Errorf("store: update key networks: %w", err)
-	} else if n == 0 {
-		return ErrNotFound
 	}
-	return nil
+	if n > 0 {
+		return nil
+	}
+	if now, err := s.KeyByID(ctx, key.ID); err != nil || now.UserID == nil || *now.UserID != userID {
+		return cmp.Or(err, ErrNotFound)
+	}
+	return ErrChanged
 }
 
 func nonNil(p []netip.Prefix) []netip.Prefix {

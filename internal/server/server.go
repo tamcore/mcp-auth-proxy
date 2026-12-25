@@ -109,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 		"/apple-touch-icon-240x240.png", "/apple-touch-icon-240x240-precomposed.png", "/favicon.ico"} {
 		mux.Handle("GET "+p, s.pages.TouchIcon())
 	}
+	s.as.RegisterDiscovery(mux)
 	mux.HandleFunc("GET /oauth/authorize", s.requireLogin(s.as.HandleAuthorize))
 	mux.HandleFunc("POST /oauth/consent", s.requireLogin(s.as.HandleConsent))
 	mux.HandleFunc("POST /oauth/token", s.as.HandleToken)
@@ -183,7 +184,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			token = pathToken(r)
 		}
 		if token == "" {
-			unauthorized(w)
+			s.unauthorized(w)
 			return
 		}
 		key, err := s.resolver.Resolve(r.Context(), token)
@@ -191,7 +192,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			if !errors.Is(err, identity.ErrUnauthorized) {
 				s.logger.Error("resolve credential", "error", err)
 			}
-			unauthorized(w)
+			s.unauthorized(w)
 			return
 		}
 		addr := clientip.FromRequest(r, s.cfg.TrustedProxies)
@@ -301,7 +302,11 @@ func (s *Server) requireLogin(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) webuiStore() *store.Store { return s.webui.Store() }
 
-func unauthorized(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", `Bearer realm="mcp-auth-proxy"`)
+func (s *Server) unauthorized(w http.ResponseWriter) {
+	challenge := `Bearer realm="mcp-auth-proxy"`
+	if meta := s.as.ResourceMetadataURL(); meta != "" {
+		challenge += `, resource_metadata="` + meta + `"`
+	}
+	w.Header().Set("WWW-Authenticate", challenge)
 	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }

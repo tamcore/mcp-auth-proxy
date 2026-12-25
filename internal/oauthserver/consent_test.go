@@ -195,7 +195,7 @@ func TestCancelledConsentCreatesNothing(t *testing.T) {
 	s := newTestServer(t)
 	form := openConsent(t, s, authorizeQuery("v"))
 	form.Set("decision", "cancel")
-	const want = testRedirect + "?error=access_denied&state=st1"
+	want := testRedirect + "?error=access_denied&iss=" + url.QueryEscape(s.cfg.BaseURL) + "&state=st1"
 	if got := submitConsent(s, form).Header().Get("Location"); got != want {
 		t.Error("cancel does not tell the registered client access_denied with its state")
 	}

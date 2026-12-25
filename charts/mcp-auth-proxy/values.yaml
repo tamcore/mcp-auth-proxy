@@ -68,7 +68,7 @@ config:
   oauthClients: []
   #   - client_id: claude
   #     name: Claude
-  #     redirect_uris: ["https://claude.ai/api/mcp/callback"]
+  #     redirect_uris: ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]
 
 persistence:
   # false mounts an emptyDir: the database, keys and signing secret are lost on every restart.

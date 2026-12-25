@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,13 +25,14 @@ const (
 
 // newLinkUI serves a garmin OAuth upstream (alice only via restricted
 // "private-oauth") and seeds alice (admin) and bob.
-func newLinkUI(t *testing.T, tokenURL string) (*store.Store, *httptest.Server) {
+func newLinkUI(t *testing.T, tokenURL string, more ...config.UpstreamConfig) (*store.Store, *httptest.Server) {
 	t.Helper()
 	oauth := &config.UpstreamOAuthConfig{AuthorizeURL: "https://idp/authorize", TokenURL: tokenURL, ClientID: "cid"}
 	st, ts := newTestUI(t, func(c *config.Config) {
 		c.Upstreams = append(c.Upstreams,
 			config.UpstreamConfig{Name: garmin, URL: "https://g/mcp", OAuth: oauth},
 			config.UpstreamConfig{Name: "private-oauth", URL: "https://p/mcp", OAuth: oauth, Users: []string{testAlice}})
+		c.Upstreams = append(c.Upstreams, more...)
 	})
 	hash, _ := store.HashPassword(linkPw)
 	now := time.Now().UTC()
@@ -183,5 +185,54 @@ func TestOwnUpstreamOnPrivateAddressIsRefused(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("loopback upstream without egress_allow: want 400, got %d", resp.StatusCode)
+	}
+}
+
+func TestLinkNeedsTheIssuerOfItsServer(t *testing.T) {
+	var exchanges atomic.Int32
+	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		exchanges.Add(1)
+		_, _ = w.Write([]byte(`{"access_token":"at"}`))
+	}))
+	t.Cleanup(tokenSrv.Close)
+	const tenant = "tenant"
+	st, ts := newLinkUI(t, tokenSrv.URL, config.UpstreamConfig{Name: tenant, URL: "https://t/mcp",
+		OAuth: &config.UpstreamOAuthConfig{AuthorizeURL: "https://idp/a/authorize", TokenURL: tokenSrv.URL,
+			ClientID: tenant, Issuer: "https://idp/a"}})
+	bob := login(t, ts, testBob, linkPw)
+	for name, tc := range map[string]struct {
+		upstream, query string
+		linked          bool
+	}{
+		"another server":              {garmin, "&iss=https://other-idp", false},
+		"another path, default":       {garmin, "&iss=https://idp/a", false},
+		"twice, with a path":          {garmin, "&iss=https://idp&iss=https://idp/a", false},
+		"invalid escape":              {garmin, "&iss=https://idp%zz", false},
+		"own origin":                  {garmin, "&iss=https://idp", true},
+		"encoded":                     {garmin, "&iss=https%3A%2F%2Fidp", true},
+		"legacy server without iss":   {garmin, "", true},
+		"configured, other tenant":    {tenant, "&iss=https://idp/b", false},
+		"configured, only the origin": {tenant, "&iss=https://idp", false},
+		"configured, twice":           {tenant, "&iss=https://idp/a&iss=https://idp/a", false},
+		"configured, absent":          {tenant, "", false},
+		"configured, exact":           {tenant, "&iss=https://idp/a", true},
+	} {
+		if err := st.DeleteUpstreamToken(t.Context(), tc.upstream, linkUserID); err != nil {
+			t.Fatal(err)
+		}
+		before := exchanges.Load()
+		authorize, err := url.Parse(postLink(t, ts, bob, tc.upstream))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, body := bodyOf(t, ts, bob, "/portal/upstream/callback?code=c&state="+authorize.Query().Get("state")+tc.query)
+		_, err = st.GetUpstreamToken(t.Context(), tc.upstream, linkUserID)
+		exchanged := exchanges.Load() > before
+		if exchanged != tc.linked || (err == nil) != tc.linked {
+			t.Errorf("%s: code exchanged %t, token %v, want linked %t", name, exchanged, err, tc.linked)
+		}
+		if refused := strings.Contains(body, "did not come from its authorization server"); refused == tc.linked {
+			t.Errorf("%s: the page names the refusal: %t", name, refused)
+		}
 	}
 }

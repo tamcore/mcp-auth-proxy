@@ -8,13 +8,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
 // callbackResult is the payload delivered by the loopback callback handler.
 type callbackResult struct {
-	code  string
-	state string
+	query string
 	err   error
 }
 
@@ -33,13 +33,13 @@ func startLoopback(ctx context.Context) (*http.Server, int, <-chan callbackResul
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if e := q.Get("error"); e != "" {
-			resCh <- callbackResult{err: fmt.Errorf("upstream: authorize error: %s", e)}
+			resCh <- callbackResult{query: r.URL.RawQuery, err: fmt.Errorf("upstream: authorize error: %s", e)}
 			pages.Render(w, http.StatusBadRequest, "result", ui.Page{Title: "Authorization failed", Data: ui.ResultData{
 				Tone: ui.ToneError, Heading: "Authorization failed", Message: "You can close this tab.",
 			}})
 			return
 		}
-		resCh <- callbackResult{code: q.Get("code"), state: q.Get("state")}
+		resCh <- callbackResult{query: r.URL.RawQuery}
 		pages.Render(w, http.StatusOK, "result", ui.Page{Title: "Authorization received", Data: ui.ResultData{
 			Tone: ui.ToneOK, Heading: "Authorization received", Message: "You can close this tab.",
 		}})
@@ -56,20 +56,25 @@ func startLoopback(ctx context.Context) (*http.Server, int, <-chan callbackResul
 }
 
 // waitForCode blocks until the callback arrives or the context ends, and
-// verifies the state parameter.
-func waitForCode(ctx context.Context, resCh <-chan callbackResult, wantState string) (string, error) {
+// verifies the issuer and the state parameter.
+func waitForCode(ctx context.Context, resCh <-chan callbackResult, wantState string,
+	cfg *config.UpstreamOAuthConfig) (string, error) {
 	select {
 	case res := <-resCh:
+		q, err := cfg.Answer(res.query)
+		if err != nil {
+			return "", fmt.Errorf("upstream: %w", err)
+		}
 		if res.err != nil {
 			return "", res.err
 		}
-		if res.code == "" {
+		if q.Get("code") == "" {
 			return "", errors.New("upstream: callback missing code")
 		}
-		if res.state != wantState {
+		if q.Get("state") != wantState {
 			return "", errors.New("upstream: state mismatch")
 		}
-		return res.code, nil
+		return q.Get("code"), nil
 	case <-ctx.Done():
 		return "", ctx.Err()
 	case <-time.After(5 * time.Minute):

@@ -106,7 +106,7 @@ func (u *Upstream) Link(ctx context.Context, opts LinkOptions) error {
 	if opts.OpenBrowser != nil {
 		_ = opts.OpenBrowser(req.URL)
 	}
-	code, err := waitForCode(ctx, resCh, req.State)
+	code, err := waitForCode(ctx, resCh, req.State, u.cfg.OAuth)
 	if err != nil {
 		return err
 	}

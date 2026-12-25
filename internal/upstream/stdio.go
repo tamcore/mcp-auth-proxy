@@ -170,6 +170,18 @@ func (c *child) killAll() bool {
 	return errors.Is(err, syscall.ESRCH)
 }
 
+// whenDone runs f in its own goroutine if ctx ends before stop is called. A
+// caller that ctx.Done has woken can call stop before context.AfterFunc has
+// started f; then stop starts it.
+func whenDone(ctx context.Context, f func()) (stop func()) {
+	prevent := context.AfterFunc(ctx, f)
+	return func() {
+		if prevent() && ctx.Err() != nil {
+			go f()
+		}
+	}
+}
+
 // watchChild replaces a stdio server that does not answer any more. It runs
 // after a call that ended without an answer.
 func (u *Upstream) watchChild(sess *mcp.ClientSession) {

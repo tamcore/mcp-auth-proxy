@@ -21,7 +21,7 @@ Use `true` or `false` for `egress_restrict`, `audit.enabled` and `audit.log_resp
 | `otp.digits` / `expiry` / `attempts` / `renotify_floor` | `5` / `3m` / `3` / `30s` | OTP gate tuning |
 | `users` / `admins` | – | user names (at most 64 bytes, unique case-insensitively); the admin role is set only here, for all stored accounts, on every start (see [account lifecycle](usage.md#account-lifecycle)) |
 | `audit.enabled` / `log_responses` / `retention` | `true` / `false` / `720h` | per-user audit log of tool calls; `retention` covers the database, not the service log (see [What the audit log records](deployment.md#what-the-audit-log-records)) |
-| `upstreams[]` | – | `name` + exactly one of `url` / `command`, optional `users`, `headers`, `oauth` (`authorize_url`, `token_url` and `client_id`, optional `scopes` and `resource`) |
+| `upstreams[]` | – | `name` + exactly one of `url` / `command`, optional `users`, `headers`, `oauth` (`authorize_url`, `token_url` and `client_id`, optional `scopes`, `resource` and `issuer`) |
 | `oauth.token_ttl` | `24h` | `map_` access token lifetime (no refresh tokens in v1) |
 | `oauth.authorize_code_ttl` | `10m` | single-use authorization code lifetime |
 | `oauth.clients[]` | – | registered AS clients: `client_id` and `redirect_uris`, optional `name`; `confidential` can only be false |

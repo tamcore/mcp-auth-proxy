@@ -81,7 +81,7 @@ func TestWhitelistRuleEndsWithTheLinkedAccount(t *testing.T) {
 	e.allow(nil, ghSearch)
 	bens := &store.ToolRule{ID: "r_ben", UserID: benID, AllKeys: true, CreatedAt: time.Now()}
 	owner := benID
-	bens.Tools = []store.ToolTarget{{Provider: e.providerOf(t.Context(), &store.Key{ID: "probe", UserID: &owner},
+	bens.Tools = []store.ToolTarget{{Provider: e.providerOf(t.Context(), &store.Key{ID: probeKey, UserID: &owner},
 		ghServer), Server: ghServer, Tool: ghSearch}}
 	if err := e.store.SaveToolRule(t.Context(), bens, true); err != nil {
 		t.Fatal(err)

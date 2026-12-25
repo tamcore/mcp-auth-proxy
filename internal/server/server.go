@@ -63,6 +63,7 @@ func New(ctx context.Context, cfg *config.Config, st *store.Store, g *gate.Gate,
 		u, _ := web.Sessions().User(r, st)
 		return u
 	}
+	as.ToolNames = web.ToolNames
 	return &Server{
 		cfg:      cfg,
 		resolver: identity.New(st, nil),

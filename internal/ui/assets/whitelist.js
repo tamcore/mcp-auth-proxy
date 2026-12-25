@@ -8,6 +8,18 @@
   const servers = [...form.querySelectorAll("[data-rule-server]")];
   const count = (name) => form.querySelectorAll(`[name=${name}]:checked`).length;
   const some = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const preview = form.querySelector("[data-rule-preview]");
+  const future = () => [...form.querySelectorAll("[data-rule-pattern]")].filter((p) => p.querySelector("[name=future]").checked);
+  // The patterns with future tools that allow each tool, by its value.
+  const covering = () => {
+    const tools = new Map();
+    for (const pattern of future())
+      for (const { dataset } of pattern.querySelectorAll("[data-rule-match]"))
+        tools.set(dataset.ruleMatch, [...(tools.get(dataset.ruleMatch) || []), pattern.dataset.rulePattern]);
+    return tools;
+  };
+  let covered = covering();
+  const allowed = (box) => box.checked || covered.has(box.value);
   let onlySelected = false;
 
   const filter = () => {
@@ -18,7 +30,7 @@
       for (const row of server.querySelectorAll("[data-rule-tool]")) {
         const box = row.querySelector("input");
         const name = `${server.dataset.ruleServer}__${row.querySelector("code").textContent}`.toLowerCase();
-        row.hidden = !name.includes(want) || (onlySelected && !box.checked);
+        row.hidden = !name.includes(want) || (onlySelected && !allowed(box));
         if (!row.hidden) hits++;
       }
       server.hidden = !hits && (onlySelected || want !== "");
@@ -30,14 +42,22 @@
   const summarize = () => {
     const all = form.elements.scope.value === "all";
     const clients = count("client");
-    const tools = count("tool");
-    const ready = (all || clients > 0) && tools > 0;
-    only.textContent = onlySelected ? "Show all tools" : `${tools} selected`;
+    covered = covering();
+    for (const mark of form.querySelectorAll("[data-rule-covered]")) {
+      const by = covered.get(mark.closest("[data-rule-tool]").querySelector("input").value);
+      mark.hidden = !by;
+      mark.textContent = by ? `allowed by ${by.join(", ")}` : "";
+    }
+    const tools = [...form.querySelectorAll("[name=tool]")].filter(allowed).length;
+    const patterns = future().length;
+    const ready = (all || clients > 0) && tools + patterns > 0;
+    only.textContent = onlySelected ? "Show all tools" : `${tools} ${patterns ? "allowed" : "selected"}`;
     only.setAttribute("aria-pressed", String(onlySelected));
     form.querySelector("[data-rule-save]").disabled = !ready;
+    form.querySelector("[data-rule-default]").disabled = !ready;
     const who = all ? "All current and future clients" : some(clients, "client");
     form.querySelector("[data-rule-summary]").textContent = ready
-      ? `${who} · ${some(tools, "tool")} · Until removed`
+      ? `${who} · ${some(tools, "tool")}${patterns ? " and future matches" : ""} · Until removed`
       : all || clients
         ? "Choose at least one tool."
         : "Choose at least one client.";
@@ -48,13 +68,29 @@
   search.addEventListener("keydown", (e) => {
     if (e.key === "Enter") e.preventDefault();
   });
+  form.querySelector("#new-pattern").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    preview.click();
+  });
   only.addEventListener("click", () => {
     onlySelected = !onlySelected;
     search.value = "";
     filter();
     summarize();
   });
-  form.addEventListener("change", summarize);
+  form.addEventListener("change", (e) => {
+    summarize();
+    if (!onlySelected || !["tool", "future"].includes(e.target.name)) return;
+    filter();
+    const row = e.target.closest("[data-rule-tool]");
+    if (!row?.hidden) return;
+    // The cleared tool left the view: the focus goes to the next one.
+    const rows = [...form.querySelectorAll("[data-rule-tool]")];
+    const at = rows.indexOf(row);
+    const next = [...rows.slice(at), ...rows.slice(0, at).reverse()].find((r) => !r.hidden);
+    (next ? next.querySelector("input") : only).focus();
+  });
   window.addEventListener("pageshow", summarize); // the browser may restore choices
   summarize();
 })();

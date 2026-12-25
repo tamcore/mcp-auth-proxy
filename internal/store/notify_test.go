@@ -69,3 +69,35 @@ func TestPendingChallengesForUser(t *testing.T) {
 		t.Fatalf("pending for u_p: %+v %v", got, err)
 	}
 }
+
+func TestPendingChallengesAreListedOldestFirst(t *testing.T) {
+	st := openTest(t)
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	owner := "u_order"
+	if err := st.CreateUser(t.Context(), &User{ID: owner, Username: owner, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	// The stored text of the times does not sort: a whole second has no fraction.
+	want := []string{"c_3", "c_1", "c_2"}
+	for i, id := range want {
+		at := now.Add(time.Duration(i) * 500 * time.Millisecond)
+		k := &Key{ID: "k" + id, Kind: KeyKindStatic, Label: id, SecretHash: "h" + id, CreatedAt: now, UserID: &owner}
+		if err := st.CreateKey(t.Context(), k); err != nil {
+			t.Fatal(err)
+		}
+		ch := newTestChallenge(id, "x", "t", at, now.Add(time.Minute))
+		ch.KeyID = k.ID
+		if err := st.CreateChallenge(t.Context(), ch); err != nil {
+			t.Fatal(err)
+		}
+		got, err := st.PendingChallengesForUser(t.Context(), owner, now)
+		if err != nil || len(got) != i+1 {
+			t.Fatalf("%d requests, %v, want %d", len(got), err, i+1)
+		}
+		for j, p := range got {
+			if p.ID != want[j] {
+				t.Errorf("place %d of %d: %s, want %s", j, i+1, p.ID, want[j])
+			}
+		}
+	}
+}

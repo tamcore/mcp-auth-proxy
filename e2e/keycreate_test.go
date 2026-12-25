@@ -100,7 +100,7 @@ func TestUINewKeyBesideAnApprovalCard(t *testing.T) {
 		if problems != "" {
 			t.Errorf("%dpx: %v", width, problems)
 		}
-		must(t, expect.Locator(cards.First()).ToContainText(fmt.Sprintf("notebook-%d", width)))
+		must(t, expect.Locator(cards.Last()).ToContainText(fmt.Sprintf("notebook-%d", width)))
 		_, err = page.Reload()
 		must(t, err)
 		must(t, expect.Locator(page.GetByTestId("token")).ToHaveCount(0))

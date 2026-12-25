@@ -35,7 +35,7 @@ Config upstreams may be global or restricted via `users: [alice]`; a user's own 
 
 Links right below the open requests go to the form for a new key and to the servers. After a change, the portal goes back to the row of the key. On a narrow screen, the tables of the audit log and the admin page show each row as a list of labelled values.
 
-Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload, also while you fill in a form or have a dialog open. If the proxy does not answer, the page says that the list may be out of date. After a logout in another tab, the page goes to the login. Approving in the portal is equivalent to the Approve button in the push.
+Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload, also while you fill in a form or have a dialog open. The oldest request is first, so a new one does not move the others. When something on the page moved, for example because a request went away, a click on a moved button in the second after that sends nothing, and the page says so. If the proxy does not answer, the page says that the list may be out of date. After a logout in another tab, the page goes to the login. Approving in the portal is equivalent to the Approve button in the push.
 
 ## Push notifications
 

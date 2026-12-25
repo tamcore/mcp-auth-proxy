@@ -23,7 +23,7 @@ func seedTwins(t *testing.T, st *store.Store, g *gate.Gate, now time.Time) *stor
 		if err := st.CreateKey(t.Context(), k); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := g.Block(t.Context(), k, "echo__echo", ""); err != nil {
+		if _, err := g.Block(t.Context(), k, echoTool()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,7 +75,7 @@ func TestKeyReferencesShowNoKeyID(t *testing.T) {
 	if strings.Contains(text, legacyID) || strings.Contains(text, freshID) {
 		t.Error("the page shows a key ID")
 	}
-	if got := strings.Count(body, "Approve for 1m30s"); got != 2 {
+	if got := strings.Count(body, "Approve echo only · 1m30s"); got != 2 {
 		t.Errorf("%d buttons name the 90 second session, want 2", got)
 	}
 }

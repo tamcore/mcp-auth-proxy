@@ -77,7 +77,7 @@ func (s *Store) removeUnusedOAuthKeys(ctx context.Context, now, since, grantedBe
 		return fmt.Errorf("store: begin key cleanup: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := retirePending(ctx, tx, unused, secondText(grantedBefore), now); err != nil {
+	if err := retirePending(ctx, tx, unused, secondText(grantedBefore), AllServers(), now); err != nil {
 		return err
 	}
 	for _, q := range []struct {

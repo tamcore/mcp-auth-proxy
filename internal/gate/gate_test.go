@@ -14,7 +14,10 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
-const testChannel = "test"
+const (
+	testChannel = "test"
+	echo, wiki  = "echo", "wiki"
+)
 
 type fakeNotifier struct {
 	mu    sync.Mutex
@@ -47,6 +50,19 @@ func (f *fakeNotifier) last() *store.Challenge {
 	return f.calls[len(f.calls)-1]
 }
 
+// tool is a tool of the server echo, which every test key has.
+func tool(name string) store.ToolTarget {
+	return store.ToolTarget{Provider: "config:echo", Server: echo, Tool: name}
+}
+
+func echoScope() store.Scope { return store.Scope{Server: echo, Provider: "config:echo"} }
+
+// covered reports whether the key has a session for the server echo.
+func covered(g *Gate, keyID string) bool {
+	_, ok := g.Check(context.Background(), keyID, tool("t"))
+	return ok
+}
+
 type testEnv struct {
 	gate *Gate
 	st   *store.Store
@@ -69,7 +85,7 @@ func newTestEnvAt(t *testing.T, path string) *testEnv {
 	t.Cleanup(func() { _ = st.Close() })
 	now := time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
 	key := &store.Key{ID: "k_1", Kind: store.KeyKindStatic, Label: "laptop", SecretHash: "h",
-		Upstreams: []string{"echo"}, TTLSeconds: 28800, CreatedAt: now}
+		Upstreams: []string{echo}, TTLSeconds: 28800, CreatedAt: now}
 	if err := st.CreateKey(context.Background(), key); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +116,7 @@ func (e *testEnv) advance(d time.Duration) {
 
 func TestBlockCreatesChallengeAndPushes(t *testing.T) {
 	e := newTestEnv(t)
-	msg, err := e.gate.Block(context.Background(), e.key, "echo__echo", "")
+	msg, err := e.gate.Block(context.Background(), e.key, tool("echo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +132,7 @@ func TestBlockCreatesChallengeAndPushes(t *testing.T) {
 			t.Fatalf("contract message missing %q: %s", want, msg)
 		}
 	}
-	if e.gate.Check(context.Background(), "k_1") {
+	if covered(e.gate, "k_1") {
 		t.Fatal("blocked key must not have a session")
 	}
 }
@@ -124,12 +140,12 @@ func TestBlockCreatesChallengeAndPushes(t *testing.T) {
 func TestBlockRenotifyFloor(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	// Within the 30s floor: no second push, same message shape.
 	e.advance(10 * time.Second)
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	if e.ntf.count() != 1 {
@@ -137,7 +153,7 @@ func TestBlockRenotifyFloor(t *testing.T) {
 	}
 	// Past the floor: new challenge supersedes, second push.
 	e.advance(31 * time.Second)
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	if e.ntf.count() != 2 {
@@ -148,7 +164,7 @@ func TestBlockRenotifyFloor(t *testing.T) {
 func TestBlockPushFailureVariant(t *testing.T) {
 	e := newTestEnv(t)
 	e.ntf.err = errors.New("ntfy down")
-	msg, err := e.gate.Block(context.Background(), e.key, "echo__echo", "")
+	msg, err := e.gate.Block(context.Background(), e.key, tool("echo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +176,7 @@ func TestBlockPushFailureVariant(t *testing.T) {
 func TestVerifyWrongThenCorrect(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	otp := e.ntf.last().PendingOTP
@@ -175,10 +191,10 @@ func TestVerifyWrongThenCorrect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !exp.Equal(e.now.Add(8 * time.Hour)) {
+	if !exp.Expires.Equal(e.now.Add(8 * time.Hour)) {
 		t.Fatalf("session expiry %v", exp)
 	}
-	if !e.gate.Check(ctx, "k_1") {
+	if !covered(e.gate, "k_1") {
 		t.Fatal("session not live after verify")
 	}
 	msg := AuthorizedMessage(exp)
@@ -191,7 +207,7 @@ func TestVerifyWrongThenCorrect(t *testing.T) {
 func TestVerifyAttemptsExhaust(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "t", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("t")); err != nil {
 		t.Fatal(err)
 	}
 	otp := e.ntf.last().PendingOTP
@@ -217,7 +233,7 @@ func TestVerifyAttemptsExhaust(t *testing.T) {
 func TestVerifyExpired(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "t", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("t")); err != nil {
 		t.Fatal(err)
 	}
 	otp := e.ntf.last().PendingOTP
@@ -237,16 +253,16 @@ func TestVerifyNoChallenge(t *testing.T) {
 func TestApproveDenySignature(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	ch := e.ntf.last()
 	id := ch.ID
 	// Bad / missing sig -> ErrBadSignature.
-	if err := e.gate.Approve(ctx, id, ""); !errors.Is(err, ErrBadSignature) {
+	if _, err := e.gate.Approve(ctx, id, ""); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("missing sig: %v", err)
 	}
-	if err := e.gate.Approve(ctx, id, "deadbeef"); !errors.Is(err, ErrBadSignature) {
+	if _, err := e.gate.Approve(ctx, id, "deadbeef"); !errors.Is(err, ErrBadSignature) {
 		t.Fatalf("wrong sig: %v", err)
 	}
 	sig := e.gate.sig(id)
@@ -260,26 +276,26 @@ func TestApproveDenySignature(t *testing.T) {
 	if got.Status != store.ChallengeDenied {
 		t.Fatalf("status %s", got.Status)
 	}
-	if e.gate.Check(ctx, "k_1") {
+	if covered(e.gate, "k_1") {
 		t.Fatal("deny must not grant a session")
 	}
 	// Approve on a fresh challenge grants a session with origin approve.
 	e2 := newTestEnv(t)
-	if _, err := e2.gate.Block(ctx, e2.key, "t", ""); err != nil {
+	if _, err := e2.gate.Block(ctx, e2.key, tool("t")); err != nil {
 		t.Fatal(err)
 	}
 	ch2 := e2.ntf.last()
-	if err := e2.gate.Approve(ctx, ch2.ID, e2.gate.sig(ch2.ID)); err != nil {
+	if _, err := e2.gate.Approve(ctx, ch2.ID, e2.gate.sig(ch2.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if !e2.gate.Check(ctx, "k_1") {
+	if !covered(e2.gate, "k_1") {
 		t.Fatal("approve must grant a session")
 	}
-	sess, err := e2.st.GetSession(ctx, "k_1", e2.now)
+	sess, err := e2.st.SessionFor(ctx, "k_1", echoScope(), e2.now)
 	if err != nil || sess.Origin != store.OriginApprove {
 		t.Fatalf("session origin: %+v %v", sess, err)
 	}
-	if err := e2.gate.Approve(ctx, ch2.ID, e2.gate.sig(ch2.ID)); !errors.Is(err, ErrApproved) {
+	if _, err := e2.gate.Approve(ctx, ch2.ID, e2.gate.sig(ch2.ID)); !errors.Is(err, ErrApproved) {
 		t.Fatalf("second approve: want ErrApproved, got %v", err)
 	}
 }
@@ -299,7 +315,7 @@ func TestApproveURLShape(t *testing.T) {
 func TestPendingCodeKeptInMemoryUntilExpiry(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	ch := e.ntf.last()
@@ -325,7 +341,7 @@ func TestDefaultsAndLateNotifier(t *testing.T) {
 		DefaultTTL: time.Hour, BaseURL: "http://proxy.local", SignSecret: []byte("0123456789abcdef0123456789abcdef")})
 	ntf := &fakeNotifier{}
 	g.SetNotifier(ntf)
-	if _, err := g.Block(context.Background(), e.key, "echo__echo", ""); err != nil {
+	if _, err := g.Block(context.Background(), e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	ch := ntf.last()

@@ -123,10 +123,10 @@ func uiRenewUntil(t *testing.T, key playwright.Locator) {
 	y, m, d := time.Now().In(zone).AddDate(0, 0, 1).Date()
 	end := time.Date(y, m, d, 10, 0, 0, 0, zone)
 	openManage(t, key)
-	oneOff := key.GetByTestId("one-off")
-	must(t, oneOff.Locator("summary").Click())
+	oneOff := customForm(t, key)
 	must(t, oneOff.GetByLabel("or until").Fill(end.Format("2006-01-02T15:04")))
-	must(t, oneOff.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Renew"}).Click())
+	choose(t, oneOff, echoOnly)
+	must(t, button(oneOff, customButton).Click())
 	until := key.GetByTestId("key-activity").Locator("time").Nth(1)
 	must(t, expect.Locator(until).ToHaveAttribute("datetime", end.UTC().Format(time.RFC3339)))
 }
@@ -228,7 +228,7 @@ func uiApproveFromPhone(t *testing.T, e *env, page playwright.Page, token string
 	must(t, expect.Locator(pending.GetByTestId("pending-code")).ToHaveText(lastCode(t, e.ntfy),
 		playwright.LocatorAssertionsToHaveTextOptions{Timeout: playwright.Float(12000)}))
 	// By keyboard: a click on what has just appeared is held for a second.
-	must(t, pending.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Approve"}).Press("Enter"))
+	must(t, pending.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Approve echo only"}).Press("Enter"))
 	must(t, expect.Locator(page.GetByTestId("result")).ToHaveAttribute("data-tone", "ok"))
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); res.IsError {
 		t.Fatalf("after approve: %q", textOf(res))
@@ -249,7 +249,7 @@ func uiEndSession(t *testing.T, page playwright.Page, sess *mcp.ClientSession) {
 		t.Fatal("after End session the call must be gated again")
 	}
 	openManage(t, key)
-	must(t, key.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Authorize now"}).Click())
+	authorizeNow(t, key, echoOnly)
 	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("authorized until"))
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); res.IsError {
 		t.Fatalf("after Authorize now: %q", textOf(res))

@@ -24,6 +24,16 @@ func requestedTool(keyID string) string {
 	return "echo__second"
 }
 
+// echoTarget is a tool of the server echo as the key reaches it now.
+func echoTarget(t *testing.T, s *Server, key *store.Key, fullName string) store.ToolTarget {
+	t.Helper()
+	provider, err := s.proxy.ProviderOf(t.Context(), key, echoName)
+	if err != nil || provider == "" {
+		t.Fatalf("the server echo is %q, %v", provider, err)
+	}
+	return store.ToolTarget{Provider: provider, Server: echoName, Tool: strings.TrimPrefix(fullName, "echo__")}
+}
+
 // openRequests blocks a call on two keys with the same label and different
 // session lengths, and returns their open challenges by key, with the code.
 func openRequests(t *testing.T, s *Server) map[string]*store.Challenge {
@@ -31,11 +41,11 @@ func openRequests(t *testing.T, s *Server) map[string]*store.Challenge {
 	challenges := map[string]*store.Challenge{}
 	for id, ttl := range map[string]int64{shortKey: 90, defaultKey: 0} {
 		key := &store.Key{ID: id, Kind: store.KeyKindStatic, Label: "laptop", SecretHash: store.HashSecret(id),
-			Upstreams: []string{"echo"}, TTLSeconds: ttl, CreatedAt: time.Now().UTC()}
+			Upstreams: []string{echoName}, TTLSeconds: ttl, CreatedAt: time.Now().UTC()}
 		if err := s.webuiStore().CreateKey(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.gate.Block(t.Context(), key, requestedTool(id), ""); err != nil {
+		if _, err := s.gate.Block(t.Context(), key, echoTarget(t, s, key, requestedTool(id))); err != nil {
 			t.Fatal(err)
 		}
 		ch, err := s.webuiStore().PendingChallenge(t.Context(), id, time.Now().UTC())
@@ -104,8 +114,9 @@ func TestOpenedLinkShowsTheRequestAndChangesNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"laptop", "#" + key.Ref(), requestedTool(id), "Approve for " + ttl,
-			ch.ExpiresAt.Format(time.RFC3339), "the whole key for " + ttl, "tell it to try again"} {
+		for _, want := range []string{"laptop", "#" + key.Ref(), requestedTool(id), "Approve echo only · " + ttl,
+			ch.ExpiresAt.Format(time.RFC3339), "for the server echo for " + ttl,
+			"Other servers need their own approval", "tell it to try again"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: the page does not say %q", id, want)
 			}
@@ -119,7 +130,7 @@ func TestOpenedLinkShowsTheRequestAndChangesNothing(t *testing.T) {
 				t.Errorf("%s: a page shows the key ID or the code", id)
 			}
 		}
-		if _, err := s.webuiStore().GetSession(t.Context(), id, time.Now().UTC()); err == nil {
+		if _, err := s.webuiStore().SessionFor(t.Context(), id, store.Scope{}, time.Now().UTC()); err == nil {
 			t.Errorf("%s: an opened link authorized the key", id)
 		}
 		if got, err := s.webuiStore().ChallengeByID(t.Context(), ch.ID); err != nil || got.Status != store.ChallengePending {
@@ -173,7 +184,7 @@ func TestRepeatedDecisionNamesTheEarlierOne(t *testing.T) {
 		if code, _ := send(t, ts, http.MethodPost, tc.first); code != http.StatusOK {
 			t.Fatalf("%s: first decision: status %d", id, code)
 		}
-		before, _ := s.webuiStore().GetSession(t.Context(), id, time.Now().UTC())
+		before, _ := s.webuiStore().SessionFor(t.Context(), id, store.Scope{}, time.Now().UTC())
 		for _, link := range []string{s.gate.ApproveURL(challenges[id].ID), s.gate.DenyURL(challenges[id].ID)} {
 			for _, method := range []string{http.MethodPost, http.MethodGet} {
 				code, body := send(t, ts, method, link)
@@ -182,7 +193,7 @@ func TestRepeatedDecisionNamesTheEarlierOne(t *testing.T) {
 				}
 			}
 		}
-		after, _ := s.webuiStore().GetSession(t.Context(), id, time.Now().UTC())
+		after, _ := s.webuiStore().SessionFor(t.Context(), id, store.Scope{}, time.Now().UTC())
 		if (before == nil) != (after == nil) || before != nil && *before != *after {
 			t.Errorf("%s: the session changed from %+v to %+v", id, before, after)
 		}

@@ -22,10 +22,10 @@ const (
 func newAccessProxy(t *testing.T) *Proxy {
 	t.Helper()
 	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
-	p.pool = upstream.NewPool([]config.UpstreamConfig{
-		{Name: teamServer, URL: echoUpstream(t).URL, Users: []string{"ann"}},
-		{Name: openServer, URL: echoUpstream(t).URL},
-	}, p.store, nil, p.logger)
+	p.pool = upstream.NewPool(identified(
+		config.UpstreamConfig{Name: teamServer, URL: echoUpstream(t).URL, Users: []string{"ann"}},
+		config.UpstreamConfig{Name: openServer, URL: echoUpstream(t).URL},
+	), p.store, nil, p.logger)
 	for id, name := range map[string]string{annID: "ann", benID: "ben"} {
 		if err := p.store.CreateUser(t.Context(), &store.User{ID: id, Username: name, CreatedAt: time.Now()}); err != nil {
 			t.Fatal(err)
@@ -41,7 +41,7 @@ func accessKey(t *testing.T, p *Proxy, id, owner string, upstreams ...string) *s
 	if err := p.store.CreateKey(t.Context(), k); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.gate.Authorize(t.Context(), k, time.Now().Add(time.Hour)); err != nil {
+	if _, err := p.gate.Authorize(t.Context(), k, store.AllServers(), time.Now().Add(time.Hour), false); err != nil {
 		t.Fatal(err)
 	}
 	return k

@@ -69,8 +69,9 @@ func TestDeleteRevokedKeyKeepsAudit(t *testing.T) {
 	if err := st.CreateKey(ctx, k); err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{KeyID: k.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: "otp"}
-	if err := st.GrantSession(ctx, sess, ""); err != nil {
+	sess := &Session{KeyID: k.ID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: "otp"}
+	if err := st.GrantSession(ctx, sess, Grant{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AppendAudit(ctx, &AuditEntry{ID: "a_del", UserID: owner, KeyID: k.ID, KeyLabel: k.Label,
@@ -108,12 +109,13 @@ func TestRevokedKeyGetsNoSession(t *testing.T) {
 	if err := st.RevokeKey(ctx, testKeyID, now); err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	err := st.GrantSession(ctx, sess, "")
+	sess := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	err := st.GrantSession(ctx, sess, Grant{})
 	if err != ErrNotFound {
 		t.Fatalf("revoked key: want ErrNotFound, got %v", err)
 	}
-	if _, err := st.GetSession(ctx, testKeyID, now); err != ErrNotFound {
+	if _, err := st.SessionFor(ctx, testKeyID, Scope{}, now); err != ErrNotFound {
 		t.Fatalf("revoked key must have no session: %v", err)
 	}
 }
@@ -125,8 +127,9 @@ func TestRevokeIsAtomic(t *testing.T) {
 	if err := st.CreateKey(ctx, newTestKey(testKeyID, "h", now)); err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	_ = st.GrantSession(ctx, sess, "")
+	sess := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	_ = st.GrantSession(ctx, sess, Grant{})
 	if _, err := st.db.ExecContext(ctx, `CREATE TRIGGER fail_supersede BEFORE UPDATE ON challenges
 BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
 		t.Fatal(err)
@@ -139,7 +142,7 @@ BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
 	if err != nil || k.Revoked() {
 		t.Fatalf("failed revoke must not leave the key revoked: %+v %v", k, err)
 	}
-	if _, err := st.GetSession(ctx, testKeyID, now); err != nil {
+	if _, err := st.SessionFor(ctx, testKeyID, Scope{}, now); err != nil {
 		t.Fatalf("failed revoke must keep the session: %v", err)
 	}
 }

@@ -14,7 +14,7 @@ import (
 // It returns how many were checked, and the time at which the next can be.
 func (e *testEnv) guess(t *testing.T) (checked int, next time.Time) {
 	t.Helper()
-	if _, err := e.gate.Block(t.Context(), e.key, "echo", ""); err != nil {
+	if _, err := e.gate.Block(t.Context(), e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -71,21 +71,21 @@ func TestRightCodeAfterTheWaitResetsIt(t *testing.T) {
 	if checked, _ := e.guess(t); checked != 3 {
 		t.Fatalf("%d codes were checked", checked)
 	}
-	msg, err := e.gate.Block(t.Context(), e.key, "echo", "")
+	msg, err := e.gate.Block(t.Context(), e.key, tool("echo"))
 	if err != nil || !strings.Contains(msg, "too many wrong one-time codes") || e.ntf.count() != 1 {
 		t.Errorf("during the wait: %q, %d notifications, %v", msg, e.ntf.count(), err)
 	}
-	if _, err := e.gate.Block(t.Context(), other, "echo", ""); err != nil || e.ntf.count() != 2 {
+	if _, err := e.gate.Block(t.Context(), other, tool("echo")); err != nil || e.ntf.count() != 2 {
 		t.Errorf("another key waits too: %v", err)
 	}
 	e.advance(firstWait)
-	if _, err := e.gate.Block(t.Context(), e.key, "echo", ""); err != nil || e.ntf.count() != 3 {
+	if _, err := e.gate.Block(t.Context(), e.key, tool("echo")); err != nil || e.ntf.count() != 3 {
 		t.Fatalf("after the wait: %d notifications, %v", e.ntf.count(), err)
 	}
 	if _, err := e.gate.Verify(t.Context(), e.key, e.ntf.last().PendingOTP); err != nil {
 		t.Fatalf("the right code after the wait: %v", err)
 	}
-	if err := e.st.EndSession(t.Context(), e.key.ID, e.gate.now()); err != nil {
+	if err := e.st.EndSessions(t.Context(), e.key.ID, e.gate.now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, next := e.guess(t); next.Sub(e.gate.now()) != firstWait {
@@ -96,11 +96,11 @@ func TestRightCodeAfterTheWaitResetsIt(t *testing.T) {
 func TestOwnerCanAuthorizeDuringTheWait(t *testing.T) {
 	e := newTestEnv(t)
 	e.guess(t)
-	if _, err := e.gate.Authorize(t.Context(), e.key, time.Time{}); err != nil {
+	if _, err := e.gate.Authorize(t.Context(), e.key, store.AllServers(), time.Time{}, false); err != nil {
 		t.Fatal(err)
 	}
 	key, err := e.st.KeyByID(t.Context(), e.key.ID)
-	if err != nil || key.CodeWaitUntil != nil || !e.gate.Check(t.Context(), e.key.ID) {
+	if err != nil || key.CodeWaitUntil != nil || !covered(e.gate, e.key.ID) {
 		t.Errorf("the key still waits: %+v, %v", key, err)
 	}
 }
@@ -112,12 +112,12 @@ func TestClosedRequestIsNotReplacedWithinTheFloor(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.advance(29 * time.Second)
-	msg, err := e.gate.Block(t.Context(), e.key, "echo", "")
+	msg, err := e.gate.Block(t.Context(), e.key, tool("echo"))
 	if err != nil || !strings.Contains(msg, "denied or used up") || e.ntf.count() != 1 {
 		t.Errorf("soon after a denial: %q, %d notifications, %v", msg, e.ntf.count(), err)
 	}
 	e.advance(30 * time.Second)
-	if _, err := e.gate.Block(t.Context(), e.key, "echo", ""); err != nil || e.ntf.count() != 2 {
+	if _, err := e.gate.Block(t.Context(), e.key, tool("echo")); err != nil || e.ntf.count() != 2 {
 		t.Errorf("after the floor: %d notifications, %v", e.ntf.count(), err)
 	}
 }
@@ -159,16 +159,16 @@ func TestFloorSurvivesTheRemovalOfTheRequest(t *testing.T) {
 				t.Fatal(err)
 			}
 			start(begin.Add(floor - time.Second))
-			msg, err := e.gate.Block(t.Context(), e.key, "echo", "")
+			msg, err := e.gate.Block(t.Context(), e.key, tool("echo"))
 			if err != nil || !strings.Contains(msg, "denied or used up") || e.ntf.count() != 1 {
 				t.Errorf("within the floor: %q, %d notifications, %v", msg, e.ntf.count(), err)
 			}
-			if _, err := e.gate.Block(t.Context(), other, "echo", ""); err != nil || e.ntf.count() != 2 {
+			if _, err := e.gate.Block(t.Context(), other, tool("echo")); err != nil || e.ntf.count() != 2 {
 				t.Errorf("another key: %d notifications, %v", e.ntf.count(), err)
 			}
 			start(begin.Add(floor))
 			for range 2 { // the second call shares the request
-				if _, err := e.gate.Block(t.Context(), e.key, "echo", ""); err != nil || e.ntf.count() != 3 {
+				if _, err := e.gate.Block(t.Context(), e.key, tool("echo")); err != nil || e.ntf.count() != 3 {
 					t.Errorf("after the floor: %d notifications, %v", e.ntf.count(), err)
 				}
 			}

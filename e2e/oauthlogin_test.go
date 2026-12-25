@@ -194,7 +194,8 @@ func TestUIApprovalLinkExplainsTheGrant(t *testing.T) {
 		t.Fatal("the call must be blocked")
 	}
 	gotoPath(t, page, "/")
-	must(t, expect.Locator(page.GetByTestId("pending")).ToContainText("Both authorize the whole key"))
+	must(t, expect.Locator(page.GetByTestId("pending")).ToContainText(
+		"Both authorize the key for the server on the button"))
 	must(t, expect.Locator(page.GetByTestId("pending-code")).ToHaveText(regexp.MustCompile(`^\d{5}$`)))
 	must(t, expect.Locator(page.GetByTestId("key").GetByText("no session")).ToBeVisible())
 	ref, err := page.GetByTestId("pending-key-ref").TextContent()
@@ -205,7 +206,7 @@ func TestUIApprovalLinkExplainsTheGrant(t *testing.T) {
 	for _, want := range []string{"tablet", ref, echoTool} {
 		must(t, expect.Locator(request).ToContainText(want))
 	}
-	must(t, clickButton(page, "Approve for 8h"))
+	must(t, clickButton(page, "Approve echo only · 8h"))
 	must(t, expect.Locator(page.GetByTestId("result")).ToContainText("tell it to try again"))
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); res.IsError {
 		t.Fatalf("after the approval: %q", textOf(res))

@@ -80,7 +80,7 @@ func (n *UserNotifier) Notify(ctx context.Context, ch *store.Challenge, keyLabel
 	ctx, cancel := context.WithTimeout(ctx, n.timeout)
 	defer cancel()
 	devices := make(chan gate.Delivery, 1)
-	go func() { devices <- n.pushDevices(ctx, *key.UserID, ch.ID, m) }()
+	go func() { devices <- n.pushDevices(ctx, *key.UserID, ch, m) }()
 	var d gate.Delivery
 	err = n.publish(ctx, *key.UserID, m)
 	switch {
@@ -122,13 +122,13 @@ func (n *UserNotifier) publish(ctx context.Context, userID string, m Message) er
 
 // pushDevices sends m to the user's devices; failures are logged, since ntfy
 // and the portal still carry the code.
-func (n *UserNotifier) pushDevices(ctx context.Context, userID, challengeID string, m Message) gate.Delivery {
+func (n *UserNotifier) pushDevices(ctx context.Context, userID string, ch *store.Challenge, m Message) gate.Delivery {
 	var d gate.Delivery
 	if n.devices == nil {
 		return d
 	}
 	report, err := n.devices.Push(ctx, userID, webpush.Payload{Title: m.Title, Body: m.Message,
-		Approve: n.approveFn(challengeID), Deny: n.denyFn(challengeID)})
+		Approve: n.approveFn(ch.ID), Deny: n.denyFn(ch.ID), Server: ch.Server})
 	if err != nil {
 		n.logger.Warn("web push failed", "user_id", userID, "reached", report.Sent, "error", scrub.Error(err))
 	}
@@ -166,8 +166,9 @@ func expiryText(ch *store.Challenge) string {
 func challengeMessage(ch *store.Challenge, keyLabel string, approveFn, denyFn func(string) string) Message {
 	return Message{
 		Title: "MCP auth request",
-		Message: fmt.Sprintf("Key %q wants to call tool %q. One-time code: %s (expires %s).",
-			keyLabel, ch.ToolName, ch.PendingOTP, expiryText(ch)),
+		Message: fmt.Sprintf("Key %q wants to call tool %q. One-time code: %s (expires %s). "+
+			"The code and Approve allow the server %q only.",
+			keyLabel, ch.ToolName, ch.PendingOTP, expiryText(ch), ch.Server),
 		Actions: []Action{
 			{Action: actionHTTP, Label: "Approve", Method: http.MethodPost, URL: approveFn(ch.ID), Clear: true},
 			{Action: actionHTTP, Label: "Deny", Method: http.MethodPost, URL: denyFn(ch.ID), Clear: true},

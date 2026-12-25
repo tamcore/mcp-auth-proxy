@@ -8,11 +8,13 @@ import (
 
 // KeyState is what /metrics reports about one live (not revoked) key.
 type KeyState struct {
-	Username        string // "" for a key without an owner
-	Label           string
-	LastUsedAt      *time.Time
-	LastSuccessAt   *time.Time
-	AuthorizedAt    *time.Time // start of the current or last session
+	Username      string // "" for a key without an owner
+	Label         string
+	LastUsedAt    *time.Time
+	LastSuccessAt *time.Time
+	// AuthorizedAt and AuthorizedUntil are those of the session that ends last,
+	// for all servers or for one; it can be over.
+	AuthorizedAt    *time.Time
 	AuthorizedUntil *time.Time
 	AuthPending     bool // a challenge is open and not expired
 }
@@ -23,10 +25,13 @@ func (s *Store) KeyStates(ctx context.Context, now time.Time) ([]KeyState, error
 	if err != nil {
 		return nil, err
 	}
+	sessions, err := s.lastSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT k.id, k.label, COALESCE(u.username, ''), k.last_used_at, k.last_success_at, s.created_at, s.expires_at
-FROM keys k LEFT JOIN users u ON u.id = k.user_id LEFT JOIN sessions s ON s.key_id = k.id
-WHERE k.revoked_at IS NULL ORDER BY k.id`)
+SELECT k.id, k.label, COALESCE(u.username, ''), k.last_used_at, k.last_success_at
+FROM keys k LEFT JOIN users u ON u.id = k.user_id WHERE k.revoked_at IS NULL ORDER BY k.id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: key states: %w", err)
 	}
@@ -35,20 +40,43 @@ WHERE k.revoked_at IS NULL ORDER BY k.id`)
 	for rows.Next() {
 		var id string
 		var st KeyState
-		var used, success, from, until any
-		if err := rows.Scan(&id, &st.Label, &st.Username, &used, &success, &from, &until); err != nil {
+		var used, success any
+		if err := rows.Scan(&id, &st.Label, &st.Username, &used, &success); err != nil {
 			return nil, err
 		}
 		for _, f := range []struct {
 			raw any
 			dst **time.Time
-		}{{used, &st.LastUsedAt}, {success, &st.LastSuccessAt}, {from, &st.AuthorizedAt}, {until, &st.AuthorizedUntil}} {
+		}{{used, &st.LastUsedAt}, {success, &st.LastSuccessAt}} {
 			if *f.dst, err = optionalTime(f.raw); err != nil {
 				return nil, err
 			}
 		}
+		if sess, ok := sessions[id]; ok {
+			st.AuthorizedAt, st.AuthorizedUntil = &sess.CreatedAt, &sess.ExpiresAt
+		}
 		st.AuthPending = pending[id]
 		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+// lastSessions returns the session of each key that ends last.
+func (s *Store) lastSessions(ctx context.Context) (map[string]*Session, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sessionColumns+` FROM sessions s`)
+	if err != nil {
+		return nil, fmt.Errorf("store: last sessions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]*Session{}
+	for rows.Next() {
+		sess, err := scanSession(rows.Scan)
+		if err != nil {
+			return nil, fmt.Errorf("store: scan last session: %w", err)
+		}
+		if last, ok := out[sess.KeyID]; !ok || last.ExpiresAt.Before(sess.ExpiresAt) {
+			out[sess.KeyID] = sess
+		}
 	}
 	return out, rows.Err()
 }

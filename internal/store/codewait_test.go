@@ -21,14 +21,15 @@ func TestRightCodeWaitsToo(t *testing.T) {
 		t.Fatalf("%d attempts, %v", n, err)
 	}
 	grant := func(at time.Time) error {
-		sess := &Session{KeyID: key.ID, CreatedAt: at, ExpiresAt: at.Add(time.Hour), Origin: OriginOTP}
-		return st.GrantSessionByCode(t.Context(), sess, ch.ID, 3)
+		sess := &Session{KeyID: key.ID, Scope: AllServers(),
+			CreatedAt: at, ExpiresAt: at.Add(time.Hour), Origin: OriginOTP}
+		return st.GrantSession(t.Context(), sess, Grant{ChallengeID: ch.ID, MaxAttempts: 3})
 	}
 	until, isWait := errors.AsType[*WaitError](grant(now.Add(30 * time.Second)))
 	if !isWait || !until.Until.Equal(now.Add(time.Minute)) {
 		t.Errorf("a right code during the wait: %+v", until)
 	}
-	if _, err := st.GetSession(t.Context(), key.ID, now); !errors.Is(err, ErrNotFound) {
+	if _, err := st.SessionFor(t.Context(), key.ID, Scope{}, now); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the key has a session: %v", err)
 	}
 	got, err := st.ChallengeByID(t.Context(), ch.ID)

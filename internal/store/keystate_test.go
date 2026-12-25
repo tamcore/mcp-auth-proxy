@@ -28,8 +28,9 @@ func seedKeyStates(t *testing.T, st *Store, now time.Time) *Session {
 	if err := st.RevokeKey(ctx, gone.ID, now); err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{KeyID: live.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	if err := st.GrantSession(ctx, sess, ""); err != nil {
+	sess := &Session{KeyID: live.ID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	if err := st.GrantSession(ctx, sess, Grant{}); err != nil {
 		t.Fatal(err)
 	}
 	return sess
@@ -58,7 +59,7 @@ func TestKeyStatesShowOnlyAnOpenChallengeAsPending(t *testing.T) {
 	st := openTest(t)
 	now := nowUTC()
 	seedKeyStates(t, st, now)
-	if err := st.EndSession(ctx, testKeyID, now); err != nil {
+	if err := st.EndSessions(ctx, testKeyID, now); err != nil {
 		t.Fatal(err)
 	}
 	expired := newTestChallenge("c_old", "h1", "t", now.Add(-time.Hour), now.Add(-time.Minute))

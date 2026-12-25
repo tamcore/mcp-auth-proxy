@@ -78,8 +78,9 @@ func TestRemoveRevokedKeyAndAuthzExpiry(t *testing.T) {
 		t.Fatal("key without session must say that the next call needs a code")
 	}
 	until := now.Add(2 * time.Hour)
-	sess := &store.Session{KeyID: key.ID, CreatedAt: now, ExpiresAt: until, Origin: "otp"}
-	if err := st.GrantSession(ctx, sess, ""); err != nil {
+	sess := &store.Session{KeyID: key.ID, Scope: store.AllServers(),
+		CreatedAt: now, ExpiresAt: until, Origin: "otp"}
+	if err := st.GrantSession(ctx, sess, store.Grant{}); err != nil {
 		t.Fatal(err)
 	}
 	want := `authorized until <time datetime="` + until.UTC().Format(time.RFC3339) + `">` +
@@ -121,8 +122,9 @@ func TestEndKeySession(t *testing.T) {
 	if err := st.CreateKey(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	sess := &store.Session{KeyID: key.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: "otp"}
-	if err := st.GrantSession(ctx, sess, ""); err != nil {
+	sess := &store.Session{KeyID: key.ID, Scope: store.AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: "otp"}
+	if err := st.GrantSession(ctx, sess, store.Grant{}); err != nil {
 		t.Fatal(err)
 	}
 	bob := login(t, ts, testBob, linkPw)
@@ -130,7 +132,8 @@ func TestEndKeySession(t *testing.T) {
 		t.Fatal("authorized key must offer End session")
 	}
 	end := func(cookie *http.Cookie) int {
-		code, _ := postForm(t, ts, cookie, "/portal/key/end-session", url.Values{"id": {key.ID}})
+		code, _ := postForm(t, ts, cookie, "/portal/key/end-session",
+			url.Values{"id": {key.ID}, sessionField: {sessionEvery}})
 		return code
 	}
 	if code := end(login(t, ts, testAlice, linkPw)); code != http.StatusNotFound {
@@ -139,7 +142,7 @@ func TestEndKeySession(t *testing.T) {
 	if code := end(bob); code != http.StatusSeeOther {
 		t.Fatalf("end session: want 303, got %d", code)
 	}
-	if _, err := st.GetSession(ctx, key.ID, now); err != store.ErrNotFound {
+	if _, err := st.SessionFor(ctx, key.ID, store.Scope{}, now); err != store.ErrNotFound {
 		t.Fatalf("session must be gone: %v", err)
 	}
 	if got, _ := st.KeyByID(ctx, key.ID); got.Revoked() {
@@ -162,7 +165,8 @@ func TestAuthorizeKeyFromPortal(t *testing.T) {
 		t.Fatal("key must offer Authorize now")
 	}
 	authorize := func(cookie *http.Cookie) int {
-		code, _ := postForm(t, ts, cookie, "/portal/key/authorize", url.Values{"id": {key.ID}})
+		code, _ := postForm(t, ts, cookie, "/portal/key/authorize",
+			url.Values{"id": {key.ID}, sessionField: {sessionAll}})
 		return code
 	}
 	if code := authorize(login(t, ts, testAlice, linkPw)); code != http.StatusNotFound {
@@ -171,7 +175,7 @@ func TestAuthorizeKeyFromPortal(t *testing.T) {
 	if code := authorize(bob); code != http.StatusSeeOther {
 		t.Fatalf("authorize: want 303, got %d", code)
 	}
-	sess, err := st.GetSession(ctx, key.ID, now)
+	sess, err := st.SessionFor(ctx, key.ID, store.Scope{}, now)
 	if err != nil {
 		t.Fatalf("session must exist: %v", err)
 	}
@@ -181,7 +185,7 @@ func TestAuthorizeKeyFromPortal(t *testing.T) {
 	if err := st.RevokeKey(ctx, key.ID, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.EndSession(ctx, key.ID, now); err != nil {
+	if err := st.EndSessions(ctx, key.ID, now); err != nil {
 		t.Fatal(err)
 	}
 	if code := authorize(bob); code != http.StatusNotFound {
@@ -217,7 +221,7 @@ func TestKeyStatusSaysWhenACodeIsNeeded(t *testing.T) {
 			t.Fatal(err)
 		}
 		if tc.session {
-			if _, err := g.Authorize(t.Context(), key, time.Time{}); err != nil {
+			if _, err := g.Authorize(t.Context(), key, store.AllServers(), time.Time{}, false); err != nil {
 				t.Fatal(err)
 			}
 		}

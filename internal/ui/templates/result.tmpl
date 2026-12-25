@@ -11,7 +11,14 @@
     <dl class="mb-4 space-y-2 text-left text-sm" data-testid="request">
       <div><dt class="muted text-xs">Key</dt><dd class="wrap-anywhere"><strong>{{.Key}}</strong> <span class="muted font-mono text-xs">#{{.KeyRef}}</span></dd></div>
       <div><dt class="muted text-xs">Tool that asked</dt><dd class="wrap-anywhere">{{.Tool}}</dd></div>
+      <div><dt class="muted text-xs">Server</dt><dd class="wrap-anywhere">{{.Server}}</dd></div>
       <div><dt class="muted text-xs">Request expires</dt><dd>{{when .Expires}}</dd></div>
+    </dl>
+    {{end}}
+    {{with .Session}}
+    <dl class="mb-4 space-y-2 text-left text-sm" data-testid="session">
+      <div><dt class="muted text-xs">Authorized</dt><dd class="wrap-anywhere">{{with .Server}}{{.}} only{{else}}All servers of the key{{end}}</dd></div>
+      <div><dt class="muted text-xs">Until</dt><dd>{{when (ptr .Until)}}</dd></div>
     </dl>
     {{end}}
     <p class="muted">{{.Message}}</p>

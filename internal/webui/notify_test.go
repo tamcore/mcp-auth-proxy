@@ -94,7 +94,7 @@ func TestPendingRequestsInPortal(t *testing.T) {
 	if strings.Contains(portalBody(t, ts, cookie), `data-testid="pending"`) {
 		t.Fatal("no pending card without requests")
 	}
-	if _, err := g.Block(ctx, key, "echo__echo", ""); err != nil {
+	if _, err := g.Block(ctx, key, echoTool()); err != nil {
 		t.Fatal(err)
 	}
 	pending, err := st.PendingChallengesForUser(ctx, bob.ID, time.Now().UTC())

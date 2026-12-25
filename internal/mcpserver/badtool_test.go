@@ -23,7 +23,8 @@ func TestBadToolDefinitionDoesNotTakeTheOthersAway(t *testing.T) {
 	object := json.RawMessage(`{"type":"object"}`)
 	p, _, key := newTestProxy(t, "")
 	address := echoUpstream(t).URL
-	p.pool = upstream.NewPool([]config.UpstreamConfig{{Name: echoToolName, URL: address}, {Name: "spare", URL: address}},
+	p.pool = upstream.NewPool(identified(config.UpstreamConfig{Name: echoToolName, URL: address},
+		config.UpstreamConfig{Name: "spare", URL: address}),
 		p.store, nil, p.logger)
 	key.Upstreams = []string{echoToolName, "spare"}
 	var logs bytes.Buffer
@@ -60,7 +61,7 @@ func TestBadToolDefinitionDoesNotTakeTheOthersAway(t *testing.T) {
 	if strings.Contains(logs.String(), marker) {
 		t.Error("the log has a part of a schema")
 	}
-	if _, err := p.gate.Authorize(t.Context(), key, time.Now().Add(time.Hour)); err != nil {
+	if _, err := p.gate.Authorize(t.Context(), key, store.AllServers(), time.Now().Add(time.Hour), false); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"echo__echo", "spare__echo"} {

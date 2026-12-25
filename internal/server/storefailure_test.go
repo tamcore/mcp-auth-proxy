@@ -7,6 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
 func (s *Server) renameTable(t *testing.T, from, to string) {
@@ -66,7 +69,7 @@ func TestStoreFailureIsNotAnExpiredRequest(t *testing.T) {
 			}
 		}
 		s.renameTable(t, "challenges_off", "challenges")
-		if s.gate.Check(t.Context(), shortKey) {
+		if _, err := s.store.SessionFor(t.Context(), shortKey, store.Scope{Server: echoName}, time.Now()); err == nil {
 			t.Errorf("%s: the key has a session after a failure", name)
 		}
 		if code, _ := send(t, ts, http.MethodPost, link(s, id)); code != http.StatusOK {

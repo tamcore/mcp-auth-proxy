@@ -117,8 +117,9 @@ func seedKeys(tb testing.TB, st *store.Store, user string, keys int) {
 		if err := st.CreateKey(tb.Context(), k); err != nil {
 			tb.Fatal(err)
 		}
-		sess := &store.Session{KeyID: id, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: store.OriginOTP}
-		if err := st.GrantSession(tb.Context(), sess, ""); err != nil {
+		sess := &store.Session{KeyID: id, Scope: store.AllServers(),
+			CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: store.OriginOTP}
+		if err := st.GrantSession(tb.Context(), sess, store.Grant{}); err != nil {
 			tb.Fatal(err)
 		}
 	}

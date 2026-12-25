@@ -65,6 +65,7 @@ func newRuleEnv(t *testing.T) *ruleEnv {
 	p.auditEnabled = false // its log line has the arguments
 	p.gate = gate.New(gate.Options{Store: p.store, Digits: 5, Expiry: 3 * time.Minute, MaxAttempts: 3,
 		RenotifyFloor: 30 * time.Second, DefaultTTL: time.Hour, SignSecret: []byte("s"), Notifier: ntf})
+	p.gate.SetProviders(p.ProviderOf)
 	e.configure(e.url)
 	for _, id := range []string{annID, benID} {
 		if err := p.store.CreateUser(t.Context(), &store.User{ID: id, Username: id,
@@ -137,7 +138,7 @@ func (e *ruleEnv) want(sess *mcp.ClientSession, tool string, runs bool) {
 func (e *ruleEnv) noSession(keys ...string) {
 	e.t.Helper()
 	for _, key := range keys {
-		if _, err := e.store.GetSession(e.t.Context(), key, time.Now()); !errors.Is(err, store.ErrNotFound) {
+		if _, err := e.store.SessionFor(e.t.Context(), key, store.Scope{}, time.Now()); !errors.Is(err, store.ErrNotFound) {
 			e.t.Errorf("%s has a session: %v", key, err)
 		}
 	}
@@ -183,14 +184,15 @@ func TestWhitelistMatchLeavesASessionAsItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	end, err := e.gate.Authorize(t.Context(), key, time.Time{})
+	end, err := e.gate.Authorize(t.Context(), key, store.AllServers(), time.Time{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	chat := e.client(chatKey)
 	e.want(chat, ghSearch, true)
 	e.want(chat, ghWrite, true) // the session covers the whole key
-	if sess, err := e.store.GetSession(t.Context(), chatKey, time.Now()); err != nil || !sess.ExpiresAt.Equal(end) {
+	sess, err := e.store.SessionFor(t.Context(), chatKey, store.Scope{}, time.Now())
+	if err != nil || !sess.ExpiresAt.Equal(end.Expires) {
 		t.Errorf("session %+v, %v, want end %v", sess, err, end)
 	}
 }
@@ -299,7 +301,8 @@ func TestBlockedCallIsBoundToItsServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.providerOf(t.Context(), free, ghServer); got != "" {
-		t.Errorf("a key without an owner is bound to %q", got)
+	target := store.ToolTarget{Provider: e.providerOf(t.Context(), free, ghServer), Server: ghServer, Tool: ghSearch}
+	if target.Provider == "" || e.ruleAllows(t.Context(), free, target) {
+		t.Errorf("a key without an owner: %+v", target)
 	}
 }

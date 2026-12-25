@@ -85,8 +85,8 @@ func TestToolsStayCurrentWhileAnotherUpstreamFails(t *testing.T) {
 				transport := &http.Transport{}
 				transport.RegisterProtocol("http", d)
 				p, _, key := newTestProxy(t, "")
-				p.pool = upstream.NewPool([]config.UpstreamConfig{{Name: live, URL: "http://up/"},
-					{Name: gone, URL: "http://down/"}}, p.store, &http.Client{Transport: transport}, p.logger)
+				p.pool = upstream.NewPool(identified(config.UpstreamConfig{Name: live, URL: "http://up/"},
+					config.UpstreamConfig{Name: gone, URL: "http://down/"}), p.store, &http.Client{Transport: transport}, p.logger)
 				t.Cleanup(func() {
 					for _, u := range p.pool.All() {
 						_ = u.Close()

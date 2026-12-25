@@ -42,6 +42,7 @@ func TestSignedOutRequestsReachNoPortalRoute(t *testing.T) {
 		"POST /portal/key/authorize", "POST /portal/upstream", "POST /portal/upstream/delete",
 		"POST /portal/upstream/link", "POST /portal/upstream/unlink", "POST /portal/notify",
 		"GET /portal/whitelist", "POST /portal/whitelist", "POST /portal/whitelist/delete", "POST /portal/pending/c1/allow",
+		"POST /portal/pending/c1/approve-all",
 		"POST /portal/notify/delete", "POST /portal/push/subscribe", "POST /portal/push/delete",
 	} {
 		method, path, _ := strings.Cut(route, " ")

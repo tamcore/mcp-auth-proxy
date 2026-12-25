@@ -14,7 +14,7 @@ self.addEventListener("push", (e) => {
       tag: d.approve || "mcp-auth-proxy",
       requireInteraction: actions.length > 0,
       actions,
-      data: { approve: d.approve, deny: d.deny },
+      data: { approve: d.approve, deny: d.deny, server: d.server },
     }),
   );
 });
@@ -23,7 +23,7 @@ self.addEventListener("push", (e) => {
 // current state. A decision is sent once and never repeated.
 const showResult = (tag, title, body) => self.registration.showNotification(title, { body, tag });
 
-const decide = async (action, url) => {
+const decide = async (action, url, server) => {
   const verb = action === "approve" ? "Approve" : "Deny";
   let res;
   try {
@@ -37,7 +37,7 @@ const decide = async (action, url) => {
   }
   if (res.ok) {
     return action === "approve"
-      ? showResult(url, "Approved", "The AI client can retry its tool call.")
+      ? showResult(url, server ? `Approved: ${server} only` : "Approved", "The AI client can retry its tool call.")
       : showResult(url, "Denied", "The tool call stays blocked.");
   }
   if (res.status === 404 || res.status === 410) {
@@ -48,6 +48,7 @@ const decide = async (action, url) => {
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const url = e.notification.data && e.notification.data[e.action];
-  e.waitUntil(url ? decide(e.action, url) : self.clients.openWindow("/"));
+  const data = e.notification.data || {};
+  const url = ["approve", "deny"].includes(e.action) && data[e.action];
+  e.waitUntil(url ? decide(e.action, url, data.server) : self.clients.openWindow("/"));
 });

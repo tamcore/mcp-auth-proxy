@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,7 +93,8 @@ func assertDecisionFocusOrder(t *testing.T, page playwright.Page, cards playwrig
 	t.Helper()
 	buttons := cards.GetByRole("button")
 	must(t, buttons.First().Focus())
-	for i, want := range []string{"Approve for 1m30s", "Deny", alwaysAllow, "Approve for 1m30s", "Deny", alwaysAllow} {
+	for i, want := range slices.Repeat([]string{"Approve weather only · 1m30s", "Deny",
+		"Approve all servers · 1m30s", alwaysAllow}, 2) {
 		must(t, expect.Locator(buttons.Nth(i)).ToHaveText(want))
 		must(t, expect.Locator(buttons.Nth(i)).ToBeFocused())
 		must(t, page.Keyboard().Press("Tab"))

@@ -79,7 +79,7 @@ func wantUnchanged(t *testing.T, st *store.Store) {
 		!slices.Equal(got.Upstreams, []string{testEcho}) {
 		t.Errorf("a refused form changed the key: %+v, %v", got, err)
 	}
-	if _, err := st.GetSession(t.Context(), formKey, time.Now().UTC()); !errors.Is(err, store.ErrNotFound) {
+	if _, err := st.SessionFor(t.Context(), formKey, store.Scope{}, time.Now().UTC()); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("a refused form gave the key a session: %v", err)
 	}
 	servers, err := st.ListUserUpstreams(t.Context(), *got.UserID)

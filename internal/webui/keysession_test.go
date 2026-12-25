@@ -23,7 +23,7 @@ func TestParseOneOffSession(t *testing.T) {
 		want    time.Time
 		wantErr bool
 	}{
-		{name: "none", form: url.Values{}},
+		{name: "none", form: url.Values{}, wantErr: true},
 		{name: "duration", form: url.Values{fieldFor: {"12h"}}, want: now.Add(12 * time.Hour)},
 		{name: "until without js is utc", form: url.Values{fieldUntil: {tomorrow10}},
 			want: time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)},
@@ -35,7 +35,6 @@ func TestParseOneOffSession(t *testing.T) {
 		{name: "until instant with offset",
 			form: url.Values{fieldUntil: {tomorrow10}, fieldUntilAt: {"2026-12-24T10:00:00+05:45"}},
 			want: time.Date(2026, 12, 24, 4, 15, 0, 0, time.UTC)},
-		{name: "custom form empty", form: url.Values{"one_off": {"1"}}, wantErr: true},
 		{name: "both", form: url.Values{fieldFor: {"1h"}, fieldUntil: {tomorrow10}}, wantErr: true},
 		{name: "duration too long", form: url.Values{fieldFor: {tooLong}}, wantErr: true},
 		{name: "duration garbage", form: url.Values{fieldFor: {"soon"}}, wantErr: true},
@@ -63,14 +62,16 @@ func TestAuthorizeKeyOneOffDuration(t *testing.T) {
 	}
 	bob := login(t, ts, testBob, linkPw)
 	if code, _ := postForm(t, ts, bob, "/portal/key/authorize",
-		url.Values{"id": {key.ID}, fieldFor: {tooLong}}); code != http.StatusBadRequest {
+		url.Values{"id": {key.ID}, sessionField: {sessionAll}, formOneOff: {"1"},
+			fieldFor: {tooLong}}); code != http.StatusBadRequest {
 		t.Fatalf("out-of-range duration: want 400, got %d", code)
 	}
 	if code, _ := postForm(t, ts, bob, "/portal/key/authorize",
-		url.Values{"id": {key.ID}, fieldFor: {"12h"}}); code != http.StatusSeeOther {
+		url.Values{"id": {key.ID}, sessionField: {sessionAll}, formOneOff: {"1"},
+			fieldFor: {"12h"}}); code != http.StatusSeeOther {
 		t.Fatalf("one-off authorize: want 303, got %d", code)
 	}
-	sess, err := st.GetSession(ctx, key.ID, now)
+	sess, err := st.SessionFor(ctx, key.ID, store.Scope{}, now)
 	if err != nil {
 		t.Fatalf("session must exist: %v", err)
 	}

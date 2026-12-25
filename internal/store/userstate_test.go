@@ -25,8 +25,9 @@ func seedUserState(t *testing.T, st *Store, id string, now time.Time) {
 		if err := st.CreateKey(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
-		sess := &Session{KeyID: key.ID, CreatedAt: now.Add(-time.Hour), ExpiresAt: end, Origin: OriginOTP}
-		if err := st.GrantSession(t.Context(), sess, ""); err != nil {
+		sess := &Session{KeyID: key.ID, Scope: AllServers(),
+			CreatedAt: now.Add(-time.Hour), ExpiresAt: end, Origin: OriginOTP}
+		if err := st.GrantSession(t.Context(), sess, Grant{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -46,9 +47,10 @@ func TestUserStateIsLimitedToTheUser(t *testing.T) {
 	if err != nil || len(keys) != 2 || *keys[0].UserID != first || *keys[1].UserID != first {
 		t.Errorf("keys: %d, %v", len(keys), err)
 	}
-	ends, err := st.SessionEnds(t.Context(), first, now)
-	if err != nil || len(ends) != 1 || !ends[first+"-live"].Equal(now.Add(time.Hour)) {
-		t.Errorf("sessions: %v, %v", ends, err)
+	open, err := st.SessionsOfUser(t.Context(), first, now)
+	live := open[first+"-live"]
+	if err != nil || len(open) != 1 || len(live) != 1 || !live[0].ExpiresAt.Equal(now.Add(time.Hour)) {
+		t.Errorf("sessions: %v, %v", open, err)
 	}
 	linked, err := st.LinkedUpstreams(t.Context(), first)
 	if err != nil || !slices.Equal(slices.Collect(maps.Keys(linked)), []string{"for-" + first}) {

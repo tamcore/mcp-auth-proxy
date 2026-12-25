@@ -262,13 +262,14 @@ func (s *Server) handleSignButton(w http.ResponseWriter, r *http.Request, approv
 		s.confirmDecision(w, r, approve, id, sig)
 		return
 	}
+	var granted gate.Granted
 	var err error
 	if approve {
-		err = s.gate.Approve(r.Context(), id, sig)
+		granted, err = s.gate.Approve(r.Context(), id, sig)
 	} else {
 		err = s.gate.Deny(r.Context(), id, sig)
 	}
-	status, res := s.signResult(approve, err)
+	status, res := s.signResult(approve, granted, err)
 	res.Back = "/"
 	s.pages.Render(w, status, "result", ui.Page{Title: res.Heading, Data: res})
 }

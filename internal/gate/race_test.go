@@ -15,7 +15,7 @@ const parallel = 40
 func TestConcurrentWrongGuessesAreCheckedAtMostMaxAttemptsTimes(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	wrong := "00000"
@@ -47,7 +47,7 @@ func TestConcurrentWrongGuessesAreCheckedAtMostMaxAttemptsTimes(t *testing.T) {
 func TestConcurrentApproveAndDenyResolveOnce(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, tool("echo")); err != nil {
 		t.Fatal(err)
 	}
 	id := e.ntf.last().ID
@@ -56,7 +56,10 @@ func TestConcurrentApproveAndDenyResolveOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range parallel {
 		wg.Go(func() {
-			resolve := e.gate.Approve
+			resolve := func(ctx context.Context, id, sig string) error {
+				_, err := e.gate.Approve(ctx, id, sig)
+				return err
+			}
 			if i%2 == 1 {
 				resolve = e.gate.Deny
 			}
@@ -86,7 +89,7 @@ func TestParallelBlockedCallsShareOneRequest(t *testing.T) {
 		var wg sync.WaitGroup
 		for i := range parallel {
 			wg.Go(func() {
-				msg, err := e.gate.Block(t.Context(), e.key, "echo__echo", "")
+				msg, err := e.gate.Block(t.Context(), e.key, tool("echo"))
 				if err != nil {
 					t.Error(err)
 				}

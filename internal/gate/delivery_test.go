@@ -13,7 +13,7 @@ func TestDeliveryIsKnownWhileTheRequestIsOpen(t *testing.T) {
 	for name, pushErr := range map[string]error{"delivered": nil, "failed": errors.New("ntfy down")} {
 		e := newTestEnv(t)
 		e.ntf.err = pushErr
-		first, err := e.gate.Block(t.Context(), e.key, "t", "")
+		first, err := e.gate.Block(t.Context(), e.key, tool("t"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -27,7 +27,7 @@ func TestDeliveryIsKnownWhileTheRequestIsOpen(t *testing.T) {
 			t.Errorf("%s: %+v, known %v", name, d, known)
 		}
 		e.advance(10 * time.Second) // no new push, so the answer must not change
-		again, err := e.gate.Block(t.Context(), e.key, "t", "")
+		again, err := e.gate.Block(t.Context(), e.key, tool("t"))
 		if err != nil || e.ntf.count() != 1 {
 			t.Fatalf("%d pushes, %v", e.ntf.count(), err)
 		}
@@ -46,7 +46,7 @@ func TestDeliveryIsKnownWhileTheRequestIsOpen(t *testing.T) {
 func TestDeliveryIsUnknownBeforeTheNotifierIsDone(t *testing.T) {
 	e := newTestEnv(t)
 	e.gate.SetNotifier(nil)
-	if _, err := e.gate.Block(t.Context(), e.key, "t", ""); err != nil {
+	if _, err := e.gate.Block(t.Context(), e.key, tool("t")); err != nil {
 		t.Fatal(err)
 	}
 	ch, err := e.st.PendingChallenge(t.Context(), e.key.ID, e.now)

@@ -90,14 +90,12 @@ func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *stor
 	}
 	markWhitelisted(data.Keys, rules, servers)
 	now := time.Now().UTC()
-	ends, err := ui.store.SessionEnds(r.Context(), user.ID, now)
+	sessions, err := ui.store.SessionsOfUser(r.Context(), user.ID, now)
 	if err != nil {
 		ui.logger.Error("list sessions", "error", err)
 	}
 	for i := range data.Keys {
-		if end, ok := ends[data.Keys[i].ID]; ok {
-			data.Keys[i].AuthorizedUntil = &end
-		}
+		ui.showSessions(&data.Keys[i], sessions[data.Keys[i].ID], servers)
 		if wait := data.Keys[i].CodeWaitUntil; wait != nil && !now.Before(*wait) {
 			data.Keys[i].CodeWaitUntil = nil
 		}
@@ -122,8 +120,8 @@ func (ui *WebUI) handleRevokeKey(w http.ResponseWriter, r *http.Request) {
 	ui.afterRemoval(w, r, "key", "/", err)
 }
 
-// handleEndKeySession ends the current authorization of one of the user's
-// keys; its next tool call is gated again.
+// handleEndKeySession ends one session of one of the user's keys, or all of them;
+// the next tool call that it covered is gated again.
 func (ui *WebUI) handleEndKeySession(w http.ResponseWriter, r *http.Request) {
 	user, ok := ui.sessions.Require(w, r, ui.store)
 	if !ok {
@@ -135,12 +133,13 @@ func (ui *WebUI) handleEndKeySession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if err := ui.store.EndSession(r.Context(), key.ID, time.Now().UTC()); err != nil {
+	what, err := ui.endSession(r.Context(), user, key, r.PostForm.Get(sessionField))
+	if err != nil {
 		ui.logger.Error("end key session", "key", key.ID, "error", err)
 		http.Error(w, "could not end session", http.StatusInternalServerError)
 		return
 	}
-	ui.logger.Info("key session ended", "key", key.ID, "user", user.Username)
+	ui.logger.Info("key session ended", "key", key.ID, "user", user.Username, "server", what)
 	toKey(w, r, key.ID)
 }
 

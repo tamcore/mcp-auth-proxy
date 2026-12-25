@@ -31,7 +31,9 @@ func TestUIOwnerAuthorizesDuringTheWaitByKeyboard(t *testing.T) {
 
 			must(t, key.GetByTestId("manage").Locator("> summary").Focus())
 			must(t, page.Keyboard().Press("Enter"))
-			wantStops(t, page, "Authorize now")
+			wantStops(t, page, sessionChoices)
+			must(t, page.Keyboard().Type("echo")) // chooses the option
+			wantStops(t, page, authorizeButton)
 			must(t, page.Keyboard().Press("Enter"))
 			must(t, expect.Locator(page.GetByTestId("key-wait")).ToHaveCount(0))
 			if res := callTool(t, sess, echoTool, map[string]any{textArg: "x"}); res.IsError {

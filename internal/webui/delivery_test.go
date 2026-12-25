@@ -162,7 +162,7 @@ func openRequestBeforeRestart(t *testing.T, dir string, hasTarget bool, d gate.D
 	n := heldNotifier{make(chan struct{}), make(chan struct{}), d}
 	close(n.release)
 	g.SetNotifier(n)
-	if _, err := g.Block(t.Context(), key, "echo__echo", ""); err != nil {
+	if _, err := g.Block(t.Context(), key, echoTool()); err != nil {
 		t.Fatal(err)
 	}
 	ids, _ := pendingAnswer(t, ts, login(t, ts, testAlice, linkPw))
@@ -199,7 +199,10 @@ func TestRestartLeavesTheDecisionButNoCode(t *testing.T) {
 		}
 		decide, link := g.Deny, g.DenyURL(id)
 		if tc.approve {
-			decide, link = g.Approve, g.ApproveURL(id)
+			decide, link = func(ctx context.Context, id, sig string) error {
+				_, err := g.Approve(ctx, id, sig)
+				return err
+			}, g.ApproveURL(id)
 		}
 		_, sig, _ := strings.Cut(link, "sig=")
 		body := portalBody(t, ts, cookie)
@@ -221,7 +224,7 @@ func TestRestartLeavesTheDecisionButNoCode(t *testing.T) {
 		if err := decide(t.Context(), id, sig); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if _, err := st.GetSession(t.Context(), restartKey, time.Now().UTC()); (err == nil) != tc.approve {
+		if _, err := st.SessionFor(t.Context(), restartKey, echoScope(), time.Now().UTC()); (err == nil) != tc.approve {
 			t.Errorf("%s: session after the decision: %v", name, err)
 		}
 	}
@@ -244,7 +247,7 @@ func TestPendingRevisionFollowsTheDelivery(t *testing.T) {
 	t.Cleanup(release)
 	done := make(chan error, 1)
 	go func() {
-		_, err := g.Block(t.Context(), key, "echo__echo", "")
+		_, err := g.Block(t.Context(), key, echoTool())
 		done <- err
 	}()
 	await(t, n.started, done)

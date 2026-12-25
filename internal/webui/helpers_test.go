@@ -84,6 +84,7 @@ func newTestWebUIWith(t testing.TB, st *store.Store, dir string,
 	for _, f := range mutate {
 		f(cfg)
 	}
+	cfg.Upstreams = config.WithProviders(cfg.Upstreams, []byte("k"))
 	g := gate.New(gate.Options{Store: st, Digits: 5, Expiry: 3 * time.Minute, MaxAttempts: 3,
 		RenotifyFloor: 30 * time.Second, DefaultTTL: 8 * time.Hour, BaseURL: cfg.BaseURL, SignSecret: secret})
 	ui := New(st, cfg, secret, view.New(nil), g, nil)
@@ -93,6 +94,14 @@ func newTestWebUIWith(t testing.TB, st *store.Store, dir string,
 	t.Cleanup(ts.Close)
 	return st, ts, g, ui
 }
+
+// echoTool is a tool of the server echo. The gate of these tests does not check
+// its identity.
+func echoTool() store.ToolTarget {
+	return store.ToolTarget{Provider: "config:echo", Server: testEcho, Tool: "echo"}
+}
+
+func echoScope() store.Scope { return store.Scope{Provider: echoTool().Provider, Server: testEcho} }
 
 func seedUser(t *testing.T, st *store.Store, name, pw string) *store.User {
 	t.Helper()

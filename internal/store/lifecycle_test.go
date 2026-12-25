@@ -46,11 +46,12 @@ func seedPending(t *testing.T, now time.Time) *Store {
 
 func TestAuthorizationChangesSupersedeThePendingChallenge(t *testing.T) {
 	now := nowUTC()
-	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
+	sess := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
 	grant := func(challengeID string) func(*Store) error {
-		return func(s *Store) error { return s.GrantSession(t.Context(), sess, challengeID) }
+		return func(s *Store) error { return s.GrantSession(t.Context(), sess, Grant{ChallengeID: challengeID}) }
 	}
-	end := func(s *Store) error { return s.EndSession(t.Context(), testKeyID, now) }
+	end := func(s *Store) error { return s.EndSessions(t.Context(), testKeyID, now) }
 	revoke := func(s *Store) error { return s.RevokeKey(t.Context(), testKeyID, now) }
 	for name, tc := range map[string]struct {
 		change func(*Store) error
@@ -84,11 +85,12 @@ func TestGrantForADecidedChallengeGrantsNothing(t *testing.T) {
 	if err := st.ResolveChallenge(t.Context(), "c1", ChallengeDenied); err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	if err := st.GrantSession(t.Context(), sess, "c1"); !errors.Is(err, ErrNotPending) {
+	sess := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	if err := st.GrantSession(t.Context(), sess, Grant{ChallengeID: "c1"}); !errors.Is(err, ErrNotPending) {
 		t.Fatalf("want ErrNotPending, got %v", err)
 	}
-	if _, err := st.GetSession(t.Context(), testKeyID, now); !errors.Is(err, ErrNotFound) {
+	if _, err := st.SessionFor(t.Context(), testKeyID, Scope{}, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a denied challenge granted a session: %v", err)
 	}
 }
@@ -101,8 +103,9 @@ func TestFailedGrantKeepsTheChallengePending(t *testing.T) {
 		FormatTime(now), testKeyID); err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	if err := st.GrantSession(t.Context(), sess, "c1"); !errors.Is(err, ErrNotFound) {
+	sess := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	if err := st.GrantSession(t.Context(), sess, Grant{ChallengeID: "c1"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 	if got := statusOfChallenge(t, st, "c1"); got != ChallengePending {
@@ -113,8 +116,9 @@ func TestFailedGrantKeepsTheChallengePending(t *testing.T) {
 func TestNoChallengeWhileASessionIsLive(t *testing.T) {
 	now := nowUTC()
 	st := seedPending(t, now)
-	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
-	if err := st.GrantSession(t.Context(), sess, ""); err != nil {
+	sess := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}
+	if err := st.GrantSession(t.Context(), sess, Grant{}); err != nil {
 		t.Fatal(err)
 	}
 	next := newTestChallenge("c2", "h", "t", now, now.Add(time.Minute))
@@ -178,8 +182,8 @@ func TestUpgradeReconcilesPendingRequestsWithSessions(t *testing.T) {
 		"grant-last-instant":   {ChallengePending, 1 * minute, 4 * minute, 4*minute - ns, 9 * minute, 0, ChallengeSuperseded},
 		"grant-at-deadline":    {ChallengePending, 1 * minute, 4 * minute, 4 * minute, 60 * minute, 0, ChallengeExhausted},
 		"asked-last-instant":   {ChallengePending, 2*minute - ns, 5 * minute, 1 * minute, 2 * minute, 0, ChallengeSuperseded},
-		"asked-after-session":  {ChallengePending, 2 * minute, 5 * minute, 1 * minute, 2 * minute, 0, ChallengePending},
-		"no-session":           {ChallengePending, 1 * minute, 4 * minute, 0, 0, 0, ChallengePending},
+		"asked-after-session":  {ChallengePending, 2 * minute, 5 * minute, 1 * minute, 2 * minute, 0, ChallengeExhausted},
+		"no-session":           {ChallengePending, 1 * minute, 4 * minute, 0, 0, 0, ChallengeExhausted},
 		"revoked-while-open":   {ChallengePending, 1 * minute, 4 * minute, 0, 0, 2 * minute, ChallengeSuperseded},
 		"revoked-at-deadline":  {ChallengePending, 1 * minute, 4 * minute, 0, 0, 4 * minute, ChallengeExhausted},
 		"asked-after-revoke":   {ChallengePending, 2 * minute, 5 * minute, 0, 0, 1 * minute, ChallengeSuperseded},
@@ -254,7 +258,7 @@ func assertUpgradedView(t *testing.T, st *Store, start time.Time) {
 	for _, p := range pending {
 		got[p.ID] = true
 	}
-	if len(got) != 2 || !got["c_asked-after-session"] || !got["c_no-session"] {
+	if len(got) != 0 { // migration 0022 ends open requests
 		t.Errorf("open requests on the portal: %v", got)
 	}
 	stats, err := st.ActivityStats(t.Context(), now, time.Time{})
@@ -262,7 +266,7 @@ func assertUpgradedView(t *testing.T, st *Store, start time.Time) {
 		t.Fatal(err)
 	}
 	a := stats.Users[statsOwner]
-	if a.Pending != 2 || a.Superseded != 7 || a.Expired != 3 || a.Granted != 1 || a.Denied != 1 {
+	if a.Pending != 0 || a.Superseded != 7 || a.Expired != 5 || a.Granted != 1 || a.Denied != 1 {
 		t.Errorf("activity counts: %+v", a)
 	}
 }
@@ -288,10 +292,10 @@ func TestPastDeadlineStaysExpiredAcrossTransitions(t *testing.T) {
 			return s.CreateChallenge(t.Context(), newTestChallenge("c2", "h", "t", now, now.Add(time.Minute)))
 		},
 		"grant": func(s *Store, now time.Time) error {
-			return s.GrantSession(t.Context(), &Session{KeyID: testKeyID, CreatedAt: now,
-				ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}, "")
+			return s.GrantSession(t.Context(), &Session{KeyID: testKeyID, Scope: AllServers(), CreatedAt: now,
+				ExpiresAt: now.Add(time.Hour), Origin: OriginApprove}, Grant{})
 		},
-		"end session": func(s *Store, now time.Time) error { return s.EndSession(t.Context(), testKeyID, now) },
+		"end session": func(s *Store, now time.Time) error { return s.EndSessions(t.Context(), testKeyID, now) },
 		"revoke":      func(s *Store, now time.Time) error { return s.RevokeKey(t.Context(), testKeyID, now) },
 		"client removed": func(s *Store, now time.Time) error {
 			return s.PruneOAuthClients(t.Context(), []string{}, now)
@@ -334,19 +338,20 @@ func TestGrantNeedsAChallengeOfTheSameKey(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sess := &Session{KeyID: otherKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	if err := st.GrantSession(t.Context(), sess, "c1"); !errors.Is(err, ErrNotPending) {
+	sess := &Session{KeyID: otherKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	if err := st.GrantSession(t.Context(), sess, Grant{ChallengeID: "c1"}); !errors.Is(err, ErrNotPending) {
 		t.Fatalf("want ErrNotPending for another key's challenge, got %v", err)
 	}
 	for id, key := range map[string]string{"c1": testKeyID, "c_other": otherKeyID} {
 		if got := statusOfChallenge(t, st, id); got != ChallengePending {
 			t.Errorf("%s became %q", id, got)
 		}
-		if _, err := st.GetSession(t.Context(), key, now); !errors.Is(err, ErrNotFound) {
+		if _, err := st.SessionFor(t.Context(), key, Scope{}, now); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s got a session: %v", key, err)
 		}
 	}
-	if err := st.GrantSession(t.Context(), sess, "c_other"); err != nil {
+	if err := st.GrantSession(t.Context(), sess, Grant{ChallengeID: "c_other"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := statusOfChallenge(t, st, "c_other"); got != ChallengeApproved {
@@ -355,7 +360,7 @@ func TestGrantNeedsAChallengeOfTheSameKey(t *testing.T) {
 	if got := statusOfChallenge(t, st, "c1"); got != ChallengePending {
 		t.Errorf("the grant changed the other key's challenge to %q", got)
 	}
-	if _, err := st.GetSession(t.Context(), testKeyID, now); !errors.Is(err, ErrNotFound) {
+	if _, err := st.SessionFor(t.Context(), testKeyID, Scope{}, now); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the grant authorized the other key: %v", err)
 	}
 }

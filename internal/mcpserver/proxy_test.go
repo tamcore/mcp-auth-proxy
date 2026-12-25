@@ -49,6 +49,21 @@ func (f *fakeNotifier) last() *store.Challenge {
 	return f.calls[len(f.calls)-1]
 }
 
+// identified gives servers the identity that serve gives them.
+func identified(ups ...config.UpstreamConfig) []config.UpstreamConfig {
+	return config.WithProviders(ups, []byte("k"))
+}
+
+// echoTool is the tool of echoUpstream as the key reaches it now.
+func echoTool(t *testing.T, p *Proxy, key *store.Key) store.ToolTarget {
+	t.Helper()
+	provider, err := p.ProviderOf(t.Context(), key, echoToolName)
+	if err != nil || provider == "" {
+		t.Fatalf("the server echo is %q, %v", provider, err)
+	}
+	return store.ToolTarget{Provider: provider, Server: echoToolName, Tool: echoToolName}
+}
+
 // echoUpstream serves one MCP tool "echo" over streamable HTTP.
 func echoUpstream(t *testing.T) *httptest.Server {
 	t.Helper()
@@ -91,7 +106,7 @@ func newTestProxy(t *testing.T, upstreamURL string) (*Proxy, *fakeNotifier, *sto
 		NewID: func() string { return "c1" },
 	})
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	pool := upstream.NewPool([]config.UpstreamConfig{{Name: "echo", URL: upstreamURL}}, st, nil, logger)
+	pool := upstream.NewPool(identified(config.UpstreamConfig{Name: "echo", URL: upstreamURL}), st, nil, logger)
 	m := metrics.New(nil, nil, nil)
 	proxy := New(Options{Pool: pool, Store: st, Gate: g, Metrics: m, Logger: logger, AuditEnabled: true})
 	return proxy, ntf, key

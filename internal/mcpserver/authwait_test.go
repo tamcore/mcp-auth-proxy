@@ -13,7 +13,7 @@ import (
 // TestAuthToolNamesTheWait calls auth after the only request was used up.
 func TestAuthToolNamesTheWait(t *testing.T) {
 	p, notifier, key := newTestProxy(t, echoUpstream(t).URL)
-	if _, err := p.gate.Block(t.Context(), key, "echo__echo", ""); err != nil {
+	if _, err := p.gate.Block(t.Context(), key, echoTool(t, p, key)); err != nil {
 		t.Fatal(err)
 	}
 	code := notifier.last().PendingOTP

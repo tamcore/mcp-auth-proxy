@@ -27,8 +27,8 @@ func WithTrustedClient(ctx context.Context, addr netip.Addr) context.Context {
 }
 
 // gateBlocked returns the blocked result when the call needs a one-time code.
-// pinned, if set, is the only server that the call may go to, because a rule of
-// the owner allowed it for this one.
+// pinned, if set, is the only server that the call may go to, because a session
+// or a rule of the owner allowed it for this one.
 func (p *Proxy) gateBlocked(ctx context.Context, key *store.Key, who metrics.Who,
 	upstreamName, toolName string, call toolselect.Call) (pinned string, blocked *mcp.CallToolResult) {
 	fullName := upstreamName + NamespaceSep + toolName
@@ -36,16 +36,20 @@ func (p *Proxy) gateBlocked(ctx context.Context, key *store.Key, who metrics.Who
 		p.logger.Info("gate skipped: trusted network", "key", key.ID, "tool", fullName, "client", addr.String())
 		return "", nil
 	}
-	if p.gate.Check(ctx, key.ID) {
-		return "", nil
-	}
 	target := store.ToolTarget{Provider: p.providerOf(ctx, key, upstreamName), Server: upstreamName, Tool: toolName}
-	if p.ruleAllows(ctx, key, target, call) {
+	if all, ok := p.gate.Check(ctx, key.ID, target); all {
+		return "", nil
+	} else if ok || p.ruleAllows(ctx, key, target, call) {
 		return target.Provider, nil
 	}
-	msg, err := p.gate.Block(ctx, key, fullName, target.Provider)
+	if target.Provider == "" { // nothing says what an approval would be for
+		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolBlocked, 0)
+		return "", errorResult(fmt.Sprintf("Blocked: the server %q of tool %q is not available for this key now, so nobody "+
+			"can approve the call. It may need a linked account. Retry the call later.", upstreamName, fullName))
+	}
+	msg, err := p.gate.Block(ctx, key, target)
 	if errors.Is(err, gate.ErrAuthorized) {
-		return "", nil
+		return target.Provider, nil
 	}
 	p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolBlocked, 0)
 	if err != nil {
@@ -55,26 +59,30 @@ func (p *Proxy) gateBlocked(ctx context.Context, key *store.Key, who metrics.Who
 	return "", errorResult(msg)
 }
 
-// providerOf identifies the server that the key's calls reach by this name, and
-// the linked account there. It is empty for a key without an owner, without a
-// link and when the server cannot be resolved: no rule covers that.
-func (p *Proxy) providerOf(ctx context.Context, key *store.Key, name string) string {
-	if key.UserID == nil {
-		return ""
-	}
+// ProviderOf identifies the server that the key's calls reach by this name, and
+// the linked account there. It is empty if the key reaches none, or has no link.
+func (p *Proxy) ProviderOf(ctx context.Context, key *store.Key, name string) (string, error) {
 	owner, err := p.ownerOf(ctx, key)
 	if err != nil {
-		p.logger.Error("whitelist not used", "key", key.ID, "upstream", name, "error", err)
-		return ""
+		return "", err
 	}
 	u, err := p.resolveFor(ctx, owner, name)
-	if err != nil {
-		p.logger.Warn("whitelist not used", "key", key.ID, "upstream", name, "error", err)
-		return ""
+	if errors.Is(err, upstream.ErrUnknownUpstream) {
+		return "", nil
 	}
-	provider, err := u.Provider(ctx)
 	if err != nil {
-		p.logger.Error("whitelist not used", "key", key.ID, "upstream", name, "error", err)
+		return "", err
+	}
+	return u.Provider(ctx)
+}
+
+// providerOf is ProviderOf for a call. No session for one server and no rule
+// covers a server that cannot be identified.
+func (p *Proxy) providerOf(ctx context.Context, key *store.Key, name string) string {
+	provider, err := p.ProviderOf(ctx, key, name)
+	if err != nil {
+		p.logger.Error("server not identified", "key", key.ID, "upstream", name, "error", err)
+		return ""
 	}
 	return provider
 }
@@ -82,7 +90,7 @@ func (p *Proxy) providerOf(ctx context.Context, key *store.Key, name string) str
 // ruleAllows reports whether a whitelist rule of the key's owner covers this
 // call. It changes no session and no pending request. An error allows nothing.
 func (p *Proxy) ruleAllows(ctx context.Context, key *store.Key, t store.ToolTarget, call toolselect.Call) bool {
-	if t.Provider == "" {
+	if t.Provider == "" || key.UserID == nil {
 		return false
 	}
 	rule, err := p.store.MatchToolRule(ctx, key.ID, t, &call)

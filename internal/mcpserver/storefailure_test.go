@@ -13,7 +13,7 @@ func TestStoreFailureKeepsTheCodeUsable(t *testing.T) {
 	p, notifier, key := newTestProxy(t, echoUpstream(t).URL)
 	var logs bytes.Buffer
 	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	if _, err := p.gate.Block(t.Context(), key, "echo__echo", ""); err != nil {
+	if _, err := p.gate.Block(t.Context(), key, echoTool(t, p, key)); err != nil {
 		t.Fatal(err)
 	}
 	code := notifier.last().PendingOTP
@@ -36,7 +36,7 @@ func TestStoreFailureKeepsTheCodeUsable(t *testing.T) {
 			t.Errorf("without %s, the log lacks the failure or has the code", table)
 		}
 		rename(t, p, table+"_off", table)
-		if p.gate.Check(t.Context(), key.ID) {
+		if _, ok := p.gate.Check(t.Context(), key.ID, echoTool(t, p, key)); ok {
 			t.Errorf("without %s the key got a session", table)
 		}
 	}

@@ -53,7 +53,7 @@ func (s *Store) PruneOAuthClients(ctx context.Context, keep []string, at time.Ti
 	}
 	defer func() { _ = tx.Rollback() }()
 	const staleKeys = `SELECT key_id FROM access_tokens WHERE client_id NOT IN (SELECT value FROM json_each(?1))`
-	if err := retirePending(ctx, tx, staleKeys, string(ids), at); err != nil {
+	if err := retirePending(ctx, tx, staleKeys, string(ids), AllServers(), at); err != nil {
 		return err
 	}
 	for _, q := range []string{

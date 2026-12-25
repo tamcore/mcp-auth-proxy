@@ -70,7 +70,7 @@ func TestAlwaysAllowNeedsTheLinkOfTheRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.g.Block(t.Context(), key, lampFull, first); err != nil {
+	if _, err := e.g.Block(t.Context(), key, store.ToolTarget{Provider: first, Server: lamp, Tool: lampTool}); err != nil {
 		t.Fatal(err)
 	}
 	ch, err := e.st.PendingChallenge(t.Context(), aliceKey, time.Now())

@@ -2,10 +2,12 @@ package store
 
 import (
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 )
@@ -149,5 +151,66 @@ func TestLogNameHasNoValues(t *testing.T) {
 		if got := p.LogName(); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+}
+
+// A database that already has sessions for single servers keeps them and its
+// rules, and gets the table for conditions once.
+func TestConditionsMigrationKeepsSessionsAndRules(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "proxy.db")
+	old, now := openBefore(t, path, "0023_tool_conditions.sql"), nowUTC()
+	seedTwoServers(t, old)
+	soon, later := now.Add(time.Hour), now.Add(2*time.Hour)
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO sessions (key_id, all_servers, server, provider, created_at, expires_at, origin)
+VALUES (?1, 0, ?2, ?3, ?4, ?5, 'otp'), (?1, 1, '', '', ?4, ?6, 'approve')`,
+			[]any{twoServersKey, hub, scopeOf(hub).Provider, FormatTime(now), FormatTime(later), FormatTime(soon)}},
+		{`INSERT INTO tool_rules (id, user_id, name, all_keys, created_at) VALUES ('r_old', ?, 'old', 1, ?)`,
+			[]any{annID, FormatTime(now)}},
+		{`INSERT INTO tool_rule_patterns (rule_id, provider, server, pattern) VALUES ('r_old', ?, ?, 'list_*')`,
+			[]any{prov, ruleGitHub}},
+	} {
+		if _, err := old.db.ExecContext(t.Context(), q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wantSessions := map[Scope]time.Time{scopeOf(hub): later, AllServers(): soon}
+	for range 2 { // the second start has nothing to do
+		st, err := Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantMigrated(t, st, now, wantSessions)
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func wantMigrated(t *testing.T, st *Store, now time.Time, ends map[Scope]time.Time) {
+	t.Helper()
+	open, err := st.SessionsOfUser(t.Context(), annID, now)
+	got := map[Scope]time.Time{}
+	for _, s := range open[twoServersKey] {
+		got[s.Scope] = s.ExpiresAt
+	}
+	if err != nil || !maps.EqualFunc(got, ends, time.Time.Equal) {
+		t.Errorf("sessions %+v, %v", open, err)
+	}
+	rules, err := st.ListToolRules(t.Context(), annID)
+	if err != nil || len(rules) != 1 || !slices.Equal(rules[0].Patterns, []ToolPattern{pattern(lists)}) {
+		t.Errorf("rules %+v, %v", rules, err)
+	}
+	var tables, entries int
+	if err := st.db.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM sqlite_master
+WHERE type = 'table' AND name = 'tool_rule_conditions'), (SELECT count(*) FROM tool_rule_conditions)`).Scan(
+		&tables, &entries); err != nil || tables != 1 || entries != 0 {
+		t.Errorf("%d tables with %d entries, %v", tables, entries, err)
 	}
 }

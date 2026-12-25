@@ -72,25 +72,27 @@ func TestSessionExpiryReadsNotFound(t *testing.T) {
 	if err := st.CreateKey(ctx, k); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.GetSession(ctx, testKeyID, now); err != ErrNotFound {
+	if _, err := st.SessionFor(ctx, testKeyID, Scope{}, now); err != ErrNotFound {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
-	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	if err := st.GrantSession(ctx, sess, ""); err != nil {
+	sess := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	if err := st.GrantSession(ctx, sess, Grant{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.GetSession(ctx, testKeyID, now.Add(30*time.Minute)); err != nil {
+	if _, err := st.SessionFor(ctx, testKeyID, Scope{}, now.Add(30*time.Minute)); err != nil {
 		t.Fatalf("live session: %v", err)
 	}
-	if _, err := st.GetSession(ctx, testKeyID, now.Add(2*time.Hour)); err != ErrNotFound {
+	if _, err := st.SessionFor(ctx, testKeyID, Scope{}, now.Add(2*time.Hour)); err != ErrNotFound {
 		t.Fatalf("expired session must read not-found, got %v", err)
 	}
 	// Upsert replaces.
-	sess2 := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(3 * time.Hour), Origin: OriginApprove}
-	if err := st.GrantSession(ctx, sess2, ""); err != nil {
+	sess2 := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(3 * time.Hour), Origin: OriginApprove}
+	if err := st.GrantSession(ctx, sess2, Grant{}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := st.GetSession(ctx, testKeyID, now.Add(2*time.Hour))
+	got, err := st.SessionFor(ctx, testKeyID, Scope{}, now.Add(2*time.Hour))
 	if err != nil || got.Origin != OriginApprove {
 		t.Fatalf("upsert did not replace: %+v %v", got, err)
 	}
@@ -169,13 +171,14 @@ func TestRevokeKillsSessionAndChallenge(t *testing.T) {
 	if err := st.CreateKey(ctx, k); err != nil {
 		t.Fatal(err)
 	}
-	sess := &Session{KeyID: testKeyID, CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
-	_ = st.GrantSession(ctx, sess, "")
+	sess := &Session{KeyID: testKeyID, Scope: AllServers(),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Origin: OriginOTP}
+	_ = st.GrantSession(ctx, sess, Grant{})
 	_ = st.CreateChallenge(ctx, newTestChallenge("c1", "h", "t", now, now.Add(time.Minute)))
 	if err := st.RevokeKey(ctx, testKeyID, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.GetSession(ctx, testKeyID, now); err != ErrNotFound {
+	if _, err := st.SessionFor(ctx, testKeyID, Scope{}, now); err != ErrNotFound {
 		t.Fatalf("session survived revoke: %v", err)
 	}
 	if _, err := st.PendingChallenge(ctx, testKeyID, now); err != ErrNotFound {

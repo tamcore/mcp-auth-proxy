@@ -57,7 +57,7 @@ func TestChangeOfServersDoesNotWaitForACall(t *testing.T) {
 	if err := p.store.CreateKey(t.Context(), key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.gate.Authorize(t.Context(), key, time.Now().Add(time.Hour)); err != nil {
+	if _, err := p.gate.Authorize(t.Context(), key, store.AllServers(), time.Now().Add(time.Hour), false); err != nil {
 		t.Fatal(err)
 	}
 	started, hold := make(chan struct{}), make(chan struct{})

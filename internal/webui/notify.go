@@ -22,7 +22,9 @@ type Approvals interface {
 	Delivery(id string) (gate.Delivery, bool)
 	ApproveURL(id string) string
 	DenyURL(id string) string
-	Authorize(ctx context.Context, key *store.Key, until time.Time) (time.Time, error)
+	ApproveAll(ctx context.Context, id string) (gate.Granted, error)
+	Authorize(ctx context.Context, key *store.Key, scope store.Scope, until time.Time,
+		instead bool) (gate.Granted, error)
 }
 
 // Choices for the access token when a push target is saved.
@@ -226,8 +228,9 @@ func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, servers []u
 		_, canAllow := targetOf(servers, p.Provider, p.ToolName)
 		d.Pending = append(d.Pending, view.Pending{
 			ID: p.ID, Key: p.KeyLabel, KeyRef: keys[p.KeyID].Ref, KeyKind: keys[p.KeyID].Kind,
-			SessionTTL: keys[p.KeyID].SessionTTL, CanAllow: canAllow,
-			Tool: p.ToolName, Expires: p.ExpiresAt, Code: code, Delivery: ui.deliveryOf(p.ID),
+			SessionTTL: keys[p.KeyID].SessionTTL, CanAllow: canAllow, Server: p.Server,
+			AllServers: len(keys[p.KeyID].Upstreams) > 1,
+			Tool:       p.ToolName, Expires: p.ExpiresAt, Code: code, Delivery: ui.deliveryOf(p.ID),
 			ApproveURL: ui.approvals.ApproveURL(p.ID), DenyURL: ui.approvals.DenyURL(p.ID),
 		})
 	}

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
 const richTool, plainTool, quietTool = "rich", "plain", "quiet"
@@ -116,7 +118,7 @@ func TestHintsNeverOpenTheGate(t *testing.T) {
 
 func TestStructuredResultsPassThrough(t *testing.T) {
 	p, _, key := newTestProxy(t, metadataUpstream(t))
-	if _, err := p.gate.Authorize(t.Context(), key, time.Time{}); err != nil {
+	if _, err := p.gate.Authorize(t.Context(), key, store.AllServers(), time.Time{}, false); err != nil {
 		t.Fatal(err)
 	}
 	srv, err := p.ServerFor(t.Context(), key)

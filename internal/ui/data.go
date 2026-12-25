@@ -59,8 +59,12 @@ type Key struct {
 	Revoked     bool
 	LastUsed    *time.Time
 	LastSuccess *time.Time
-	// AuthorizedUntil is the end of the current OTP session, nil if none.
+	// AuthorizedUntil is the end of the session for all servers, nil if none.
 	AuthorizedUntil *time.Time
+	// Sessions has every open session, the one for all servers first.
+	Sessions []KeySession
+	// Scopes has the servers for which the key can get a session now.
+	Scopes []SessionScope
 	// CodeWaitUntil is set while no code is accepted after too many wrong ones.
 	CodeWaitUntil *time.Time
 	// SessionTTL is the effective session lifetime; CustomTTL is empty when
@@ -75,6 +79,27 @@ type Key struct {
 	// Whitelisted says that a rule lets the key call some tools without a code.
 	Whitelisted bool
 }
+
+// KeySession is an open session of a key. Name is empty if it is for all servers.
+// Unused says that the key does not reach this exact server any more.
+type KeySession struct {
+	SessionScope
+	Until  time.Time
+	Unused bool
+}
+
+// OnlyScope returns the value of the server if the key has just one, so that it
+// is chosen already.
+func (k Key) OnlyScope() string {
+	if len(k.Upstreams) != 1 || len(k.Scopes) != 1 {
+		return ""
+	}
+	return k.Scopes[0].Value
+}
+
+// SessionScope is a server in a form about sessions. Value names exactly this
+// server and account.
+type SessionScope struct{ Name, Value string }
 
 // Has reports whether the key has the named server.
 func (k Key) Has(name string) bool {
@@ -127,7 +152,10 @@ type Pending struct {
 	Tool    string
 	// CanAllow offers a permanent rule for the key and the tool.
 	CanAllow bool
-	// SessionTTL is how long an approval authorizes the key.
+	// Server is what an approval authorizes; AllServers offers the whole key.
+	Server     string
+	AllServers bool
+	// SessionTTL is how long an approval lasts.
 	SessionTTL string
 	Expires    time.Time
 	Code       string
@@ -256,10 +284,18 @@ type ResultData struct {
 	Confirm string
 	// Request, if set, says what the decision is about.
 	Request *RequestDetails
+	// Session, if set, says what was authorized.
+	Session *SessionDetails
+}
+
+// SessionDetails is a session that just started. Server is empty for all servers.
+type SessionDetails struct {
+	Server string
+	Until  time.Time
 }
 
 // RequestDetails is what a signed link may show of an authorization request.
 type RequestDetails struct {
-	Key, KeyRef, Tool string
-	Expires           time.Time
+	Key, KeyRef, Tool, Server string
+	Expires                   time.Time
 }

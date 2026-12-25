@@ -102,6 +102,7 @@ func (ui *WebUI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /portal/key/authorize", ui.handleAuthorizeKey)
 	mux.HandleFunc("POST /portal/upstream", ui.handleAddUpstream)
 	mux.HandleFunc("POST /portal/upstream/delete", ui.handleDeleteUpstream)
+	mux.HandleFunc("POST /portal/pending/{id}/approve-all", ui.handleApproveAll)
 	mux.HandleFunc("GET "+whitelistPath, ui.handleWhitelist)
 	mux.HandleFunc("POST "+whitelistPath, ui.handleSaveRule)
 	mux.HandleFunc("POST "+whitelistPath+"/delete", ui.handleDeleteRule)

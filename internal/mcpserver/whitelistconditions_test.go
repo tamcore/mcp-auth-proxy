@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -179,4 +180,55 @@ func TestGateDecidesTheSharedCases(t *testing.T) {
 			t.Errorf("%s, %s: %v", tc.Conditions, tc.Arguments, got)
 		}
 	}
+}
+
+// sessions returns the open sessions of the key with both servers.
+func (e *twoServers) sessions() []store.Session {
+	e.t.Helper()
+	open, err := e.store.SessionsOfUser(e.t.Context(), annID, time.Now())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return open[bothKey]
+}
+
+// The key has a session for wiki and a rule with a condition for github.
+func TestConditionsNextToASessionForAnotherServer(t *testing.T) {
+	e := newTwoServers(t)
+	e.authorize(bothKey, wikiServer)
+	both, first := e.client(bothKey), e.sessions()
+	want := func(q string, runs bool) string {
+		t.Helper()
+		got, _ := callText(t, both, ghServer+NamespaceSep+ghSearch, map[string]any{"q": q})
+		if (got == "ran "+ghSearch) != runs || runs == strings.Contains(got, codePrompt) {
+			t.Errorf("q=%s, runs %t: %q", q, runs, got)
+		}
+		return got
+	}
+	want("ours", false) // opens a request
+	pending := e.pending(bothKey)
+	e.allowWhen(store.ToolPattern{Pattern: "search_*", Conditions: `(q="ours")`})
+	want("ours", true)
+	if now := e.pending(bothKey); pending.Server != ghServer || *now != *pending ||
+		!slices.Equal(e.sessions(), first) {
+		t.Errorf("a match changed the request to %+v or the sessions to %+v", now, e.sessions())
+	}
+	want("other", false)
+	if got := e.auth(both, e.ntf.last().PendingOTP); !strings.Contains(got, `covers the server "github" only`) {
+		t.Errorf("the code of the miss: %q", got)
+	}
+	want("other", true)
+	if open := e.sessions(); len(open) != 2 || !slices.Contains(open, first[0]) {
+		t.Errorf("sessions %+v, before %+v", open, first)
+	}
+	e.wantRuns("the first server", both, wikiServer, ghWrite, true)
+}
+
+func (e *ruleEnv) pending(key string) *store.Challenge {
+	e.t.Helper()
+	ch, err := e.store.PendingChallenge(e.t.Context(), key, time.Now())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return ch
 }

@@ -86,6 +86,9 @@ func New(o Options) *Proxy {
 		callTimeout: maxCallTime,
 	}
 	p.list = p.listTools
+	if p.gate != nil {
+		p.gate.SetProviders(p.ProviderOf)
+	}
 	return p
 }
 
@@ -216,11 +219,11 @@ func (p *Proxy) addAuthTool(srv *mcp.Server, key *store.Key) {
 }
 
 func (p *Proxy) callAuth(ctx context.Context, key *store.Key, otp string) (*mcp.CallToolResult, error) {
-	expiry, err := p.gate.Verify(ctx, key, otp)
+	granted, err := p.gate.Verify(ctx, key, otp)
 	who := metrics.WhoOf(ctx, p.store, key)
 	if err == nil {
 		p.metrics.Auth(who, metrics.AuthGranted)
-		return textResult(gate.AuthorizedMessage(expiry)), nil
+		return textResult(gate.AuthorizedMessage(granted)), nil
 	}
 	if wait, ok := errors.AsType[*store.WaitError](err); ok {
 		p.logger.Warn("one-time code not checked: too many wrong codes", "key", key.ID, "until", wait.Until)
@@ -235,7 +238,7 @@ func (p *Proxy) callAuth(ctx context.Context, key *store.Key, otp string) (*mcp.
 		result = metrics.AuthWrongCode
 	case errors.Is(err, gate.ErrExhausted):
 		result = metrics.AuthExhausted
-	case errors.Is(err, gate.ErrExpired):
+	case errors.Is(err, gate.ErrExpired), errors.Is(err, gate.ErrServerChanged):
 		result = metrics.AuthExpired
 	default:
 		p.logger.Error("check one-time code", "key", key.ID, "error", err)
@@ -254,6 +257,9 @@ func authFailureMessage(err error) string {
 			"Retry the blocked tool call; it says when a new code is possible."
 	case errors.Is(err, gate.ErrExpired):
 		return "The one-time code expired. Retry the blocked tool call to receive a fresh code."
+	case errors.Is(err, gate.ErrServerChanged):
+		return "The server of this request changed, so the code authorizes nothing. " +
+			"Retry the blocked tool call to receive a fresh code."
 	case errors.Is(err, gate.ErrNoChallenge), errors.Is(err, gate.ErrNotPending):
 		return "No pending authorization request. Retry the tool call you were blocked on to receive a code."
 	default:

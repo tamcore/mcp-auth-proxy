@@ -84,7 +84,7 @@ A client sees each upstream tool under its namespaced name with this part of the
 |---|---|
 | name | as `{upstream}__{tool}` |
 | title (or the title in the annotations) | with the upstream's name in front, e.g. `weather: Forecast` |
-| description, input schema, output schema | unchanged |
+| description, input schema, output schema | unchanged; a missing or empty input schema becomes one without arguments. A tool whose input schema does not have the type `object` is left out, with a warning in the log |
 | behavior hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) | unchanged |
 | `_meta`, icons | not passed on: icons would make the client load addresses that the upstream chooses |
 

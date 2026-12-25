@@ -30,6 +30,8 @@ type RuleKey struct {
 type RuleTool struct {
 	Value, Name               string
 	Missing, Selected, Writes bool
+	// Covered names the patterns for future tools that also allow the tool.
+	Covered string
 }
 
 // RulePattern is a pattern of a rule or in the editor. Value names it, its exact

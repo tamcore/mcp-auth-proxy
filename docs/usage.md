@@ -67,7 +67,7 @@ A whitelist rule lets clients call tools without a one-time code, also without a
 The server cannot have a wildcard, and conditions on arguments are not supported. **Select matches** shows the tools and marks those that the server does not call read-only (that is the claim of the server). It saves nothing: check the selection, clear what you do not want, then save.
 
 - By default, the rule has only the tools that you see selected. A tool that the server adds later is not part of it, also if it matches.
-- **Include future matching tools** is a separate choice for each pattern. Then every tool of this server that matches can be called without a code as soon as the server offers it, also one that changes or deletes data. The list marks such a rule with "and future tools". This choice is independent of **All my clients**, which is about future keys.
+- **Include future matching tools** is a separate choice for each pattern. Then every tool of this server that matches can be called without a code as soon as the server offers it, also one that changes or deletes data. The list marks such a rule with "and future tools". In the form, each tool that such a pattern allows is marked "allowed by …", also if its own box is clear. To take the access away, clear the choice at the pattern; the tools with a ticked box stay. This choice is independent of **All my clients**, which is about future keys.
 - When you save, the proxy asks the server again. If the matches changed, or the server does not answer, it saves nothing new and shows what changed.
 
 How a rule applies:

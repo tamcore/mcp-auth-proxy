@@ -212,7 +212,7 @@ func TestStalePreviewSavesNothing(t *testing.T) {
 		change  func(*forgeUI, url.Values)
 		message string
 	}{
-		"one more match": {func(e *forgeUI, _ url.Values) { e.add("list_releases", false) }, "matches changed"},
+		"one more match": {func(e *forgeUI, _ url.Values) { e.add("list_releases", false) }, "it matches changed"},
 		"no match left": {func(e *forgeUI, f url.Values) {
 			e.srv.RemoveTools(listIssues, listPulls)
 			f.Del(toolField)
@@ -231,7 +231,7 @@ func TestStalePreviewSavesNothing(t *testing.T) {
 		}, "changed after you opened the form"},
 		"wider pattern": {func(_ *forgeUI, f url.Values) {
 			f.Set(futureField, strings.TrimSuffix(f.Get(futureField), "list_*")+"*")
-		}, "matches changed"},
+		}, "or the tools that it matches changed"},
 		"no pattern": {func(_ *forgeUI, f url.Values) { f.Set(futureField, "github__*") }, "server of a pattern changed"},
 	} {
 		e := newForgeUI(t)
@@ -294,5 +294,58 @@ func TestPatternOfAnotherServerIsMarked(t *testing.T) {
 	}
 	if got := e.saved(fields(page)); !slices.Equal(got.Patterns, rule.Patterns) {
 		t.Errorf("an unrelated edit changed the pattern: %+v", got)
+	}
+}
+
+// Two patterns can match the same tools now and other ones later.
+func TestReviewIsForThePatternNotOnlyItsMatches(t *testing.T) {
+	e := newForgeUI(t)
+	e.srv.RemoveTools(issueRead, issueWrite)
+	const all = forge + store.NamespaceSep + "*"
+	rule := e.saved(withFuture(e.previewed(forgeLists)))
+	edit := fields(e.page("?edit=" + rule.ID))
+	reviewed := edit.Get(futureField)
+	edit.Set(newPatternField, all)
+	_, page := e.save(edit)
+	values := fields(page)[patternField]
+	if len(values) != 2 || !strings.Contains(page, all+"</code> matches 2 tools now") {
+		t.Fatalf("the form has %q", values)
+	}
+	part := func(value string, i int) string { return strings.SplitN(value, " ", 3)[i] }
+	if part(values[0], 1) == part(values[1], 1) {
+		t.Error("both patterns have the same proof of a review")
+	}
+	for name, forged := range map[string]string{
+		"pattern replaced":       strings.TrimSuffix(reviewed, "list_*") + "*",
+		"proof of the other one": part(values[1], 0) + " " + part(reviewed, 1) + " *",
+	} {
+		form := fields(e.page("?edit=" + rule.ID))
+		form.Set(futureField, forged)
+		code, body := e.save(form)
+		if code != http.StatusBadRequest || !strings.Contains(body, "it matches changed") {
+			t.Errorf("%s: %d", name, code)
+		}
+		if got := e.rules(testAlice)[0]; !slices.Equal(got.Patterns, rule.Patterns) || !slices.Equal(got.Tools, rule.Tools) {
+			t.Fatalf("%s: the rule changed: %+v", name, got)
+		}
+	}
+	if got := e.saved(withFuture(fields(page))); len(got.Patterns) != 2 {
+		t.Errorf("the reviewed pattern was not saved: %+v", got)
+	}
+}
+
+func TestFormMarksToolsThatAPatternAllows(t *testing.T) {
+	e := newForgeUI(t)
+	rule := e.saved(withFuture(e.previewed(forgeLists)))
+	mark := regexp.MustCompile(`data-rule-covered>allowed by ` + regexp.QuoteMeta(forgeLists) + `<`)
+	form := fields(e.page("?edit=" + rule.ID))
+	form.Del(toolField)
+	e.saved(form)
+	page := e.page("?edit=" + rule.ID)
+	if n := len(mark.FindAllString(page, -1)); n != 2 || len(fields(page)[toolField]) != 0 {
+		t.Errorf("%d tools are marked, %v are ticked", n, fields(page)[toolField])
+	}
+	if !strings.Contains(page, "To take that access away, clear this choice") {
+		t.Error("the form does not say how to take the access away")
 	}
 }

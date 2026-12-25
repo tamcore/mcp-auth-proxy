@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -26,15 +27,17 @@ func (l *whitelist) matches(p store.ToolPattern) (tools []listedTool, problem st
 	return tools, answer.problem
 }
 
-// patternValue names a pattern in the form, with its exact server and the tools
-// that the page showed for it. Like in toolValue, both are keyed.
+// patternValue names a pattern in the form. Its second part is a keyed hash of
+// all that the page showed: the exact server, the pattern and its matches. Two
+// patterns with the same matches now can differ as soon as a tool is added.
 func (l *whitelist) patternValue(p store.ToolPattern, shown []listedTool) string {
 	names := make([]string, len(shown))
 	for i, t := range shown {
 		names[i] = t.name
 	}
 	slices.Sort(names)
-	return l.patternServer(p) + " " + l.sign("rule-matches\x00" + strings.Join(names, "\x00"))[:32] + " " + p.Pattern
+	reviewed := l.sign(fmt.Sprintf("rule-reviewed\x00%q %q %q %q", p.Provider, p.Server, p.Pattern, names))
+	return l.patternServer(p) + " " + reviewed[:32] + " " + p.Pattern
 }
 
 func (l *whitelist) patternServer(p store.ToolPattern) string {
@@ -63,6 +66,17 @@ func (l *whitelist) patternOf(value string, saved []store.ToolPattern) (p store.
 	return store.ToolPattern{}, false, false
 }
 
+// coveredBy names the patterns that cover a tool.
+func coveredBy(patterns []store.ToolPattern, t store.ToolTarget) string {
+	var names []string
+	for _, p := range patterns {
+		if p.Provider == t.Provider && p.Server == t.Server && toolselect.Match(p.Pattern, t.Tool) {
+			names = append(names, p.FullName())
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
 // chosenPatterns returns the patterns that also cover future tools. One that the
 // rule does not have yet must match exactly the tools that the page showed.
 func (l *whitelist) chosenPatterns(chosen []string, saved *store.ToolRule) (out []store.ToolPattern, bad *fieldError) {
@@ -87,8 +101,8 @@ func (l *whitelist) chosenPatterns(chosen []string, saved *store.ToolRule) (out 
 		case len(tools) == 0:
 			bad = &fieldError{patternField, p.FullName() + " matches no tool now."}
 		case l.patternValue(p, tools) != value:
-			bad = &fieldError{patternField, "The tools that " + p.FullName() +
-				" matches changed. Check the new list, then save again."}
+			bad = &fieldError{patternField, p.FullName() + " or the tools that it matches changed. " +
+				"Check the new list, then save again."}
 		}
 	}
 	if len(out) > maxPatterns {

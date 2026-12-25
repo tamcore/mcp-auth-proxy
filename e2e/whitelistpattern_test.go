@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/mxschmitt/playwright-go"
@@ -27,7 +28,7 @@ func TestUIWhitelistPatternSelectsAndFollows(t *testing.T) {
 	openRuleForm(t, page)
 	text, summary := page.Locator("#new-pattern"), page.Locator("[data-rule-summary]")
 	must(t, text.Fill("github__*(owner=\"x\")"))
-	must(t, text.Press("Enter")) // asks for the matches, also from the keyboard
+	must(t, text.Press("Enter")) // from the keyboard
 	must(t, expect.Locator(page.Locator("#patterns").GetByText("Conditions in parentheses")).ToBeVisible())
 	must(t, expect.Locator(text).ToHaveValue("github__*(owner=\"x\")"))
 	must(t, expect.Locator(checkbox(page, "ChatGPT")).ToBeChecked())
@@ -35,8 +36,8 @@ func TestUIWhitelistPatternSelectsAndFollows(t *testing.T) {
 	must(t, text.Fill(listPattern))
 	must(t, clickButton(page, selectMatches))
 	pattern := page.GetByTestId("rule-patterns").Locator("li[data-rule-pattern]")
-	must(t, expect.Locator(pattern.Locator("summary")).ToHaveText(listPattern+" matches 2 tools now, 2 not read-only"))
 	must(t, expect.Locator(pattern).ToBeInViewport())
+	must(t, expect.Locator(pattern.Locator("summary")).ToHaveText(listPattern+" matches 2 tools now, 2 not read-only"))
 	must(t, expect.Locator(summary).ToHaveText("1 client · 2 tools · Until removed"))
 	must(t, pattern.Locator("summary").Press("Enter"))
 	must(t, expect.Locator(pattern.GetByText(forgeServer+"__"+issuesTool)).ToBeVisible())
@@ -46,11 +47,11 @@ func TestUIWhitelistPatternSelectsAndFollows(t *testing.T) {
 	must(t, expect.Locator(pattern).ToHaveCount(2))
 	must(t, expect.Locator(summary).ToHaveText("1 client · 5 tools · Until removed"))
 	must(t, checkbox(page, forgeServer+"__"+writeTool).Uncheck())
-	must(t, expect.Locator(summary).ToHaveText("1 client · 4 tools · Until removed"))
 	future := pattern.First().GetByRole("checkbox")
 	must(t, expect.Locator(future).Not().ToBeChecked())
 	must(t, future.Check())
 	must(t, expect.Locator(summary).ToHaveText("1 client · 4 tools and future matches · Until removed"))
+	wantCoverageInTheForm(t, page, pattern)
 	must(t, page.Locator("[data-rule-save]").Click())
 
 	row := ruleRow(page, digestName)
@@ -70,7 +71,46 @@ func TestUIWhitelistPatternSelectsAndFollows(t *testing.T) {
 	must(t, expect.Locator(summary).ToHaveText("1 client · 2 tools and future matches · Until removed"))
 	must(t, clickButton(page, saveRule))
 	forgeCall(t, clients[0], pullsTool, true)
+	forgeCall(t, clients[0], issuesTool, true)
 	forgeCall(t, clients[0], searchTool, false)
+}
+
+// wantCoverageInTheForm starts with github__list_* for future tools and
+// github__* without. It leaves the form as it was.
+func wantCoverageInTheForm(t *testing.T, page playwright.Page, pattern playwright.Locator) {
+	t.Helper()
+	summary, only := page.Locator("[data-rule-summary]"), page.Locator("[data-rule-only]")
+	shown := page.Locator("[data-rule-tool]:visible")
+	issues := checkbox(page, forgeServer+"__"+issuesTool)
+	row := page.Locator("[data-rule-tool]").Filter(playwright.LocatorFilterOptions{Has: issues})
+	mark := row.Locator("[data-rule-covered]")
+	lists, all := pattern.First().GetByRole("checkbox"), pattern.Last().GetByRole("checkbox")
+	want := func(tools int, future string) {
+		t.Helper()
+		must(t, expect.Locator(summary).ToHaveText(fmt.Sprintf("1 client · %d tools%s · Until removed", tools, future)))
+		must(t, expect.Locator(shown).ToHaveCount(tools))
+	}
+	must(t, expect.Locator(only).ToHaveText("4 allowed"))
+	must(t, issues.Uncheck()) // the pattern still allows it
+	must(t, expect.Locator(mark).ToHaveText("allowed by "+listPattern))
+	must(t, only.Click())
+	want(4, " and future matches")
+
+	must(t, all.Check())
+	must(t, expect.Locator(mark).ToHaveText("allowed by "+listPattern+", "+forgeServer+"__*"))
+	want(5, " and future matches") // also the cleared issue_write
+	must(t, lists.Uncheck())
+	must(t, expect.Locator(mark).ToHaveText("allowed by "+forgeServer+"__*"))
+	want(5, " and future matches")
+	must(t, all.Uncheck()) // the last pattern that covers it
+	must(t, expect.Locator(mark).ToBeHidden())
+	want(3, "")
+	must(t, only.Click())
+	must(t, expect.Locator(only).ToHaveText("3 selected"))
+
+	must(t, issues.Check())
+	must(t, lists.Check())
+	must(t, expect.Locator(only).ToHaveText("4 allowed"))
 }
 
 func TestUIWhitelistPatternWithoutScript(t *testing.T) {

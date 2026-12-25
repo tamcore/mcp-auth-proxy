@@ -72,7 +72,7 @@
       {{template "choiceerr" (.Err "tool")}}
       <div class="mb-2 flex items-center gap-2" data-rule-filter hidden>
         <input class="field min-w-0 flex-1" type="search" autocomplete="off" placeholder="Search servers and tools" aria-label="Search servers and tools" data-rule-search>
-        <button type="button" class="btn-ghost shrink-0" aria-pressed="false" title="Show only the selected tools" data-rule-only></button>
+        <button type="button" class="btn-ghost shrink-0" aria-pressed="false" title="Show only the tools that the rule allows" data-rule-only></button>
       </div>
       <div class="max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700" data-testid="tool-choices">
         {{range .Servers}}
@@ -83,7 +83,8 @@
           {{range .Tools}}
           <label class="flex min-h-10 cursor-pointer items-center gap-2 border-b border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50 has-checked:bg-teal-50/70 dark:border-slate-700 dark:hover:bg-slate-700/50 dark:has-checked:bg-teal-400/10" data-rule-tool>
             <input type="checkbox" name="tool" value="{{.Value}}" aria-label="{{$server}}__{{.Name}}{{if .Missing}}, not offered now{{end}}"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-teal-700 dark:accent-teal-400">
-            <code class="min-w-0 font-mono text-xs wrap-anywhere">{{.Name}}</code>
+            <span class="min-w-0"><code class="font-mono text-xs wrap-anywhere">{{.Name}}</code>
+            <span class="block text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-rule-covered{{if not .Covered}} hidden{{end}}>allowed by {{.Covered}}</span></span>
             {{if .Missing}}<span class="badge ml-auto shrink-0">not offered now</span>{{else if .Writes}}<span class="muted ml-auto shrink-0 text-xs">not read-only</span>{{end}}
           </label>
           {{end}}
@@ -104,7 +105,7 @@
         {{if .Patterns}}
         <ul class="mt-3 space-y-2" aria-label="Patterns" data-testid="rule-patterns">
           {{range .Patterns}}
-          <li class="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700" data-rule-pattern>
+          <li class="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700" data-rule-pattern="{{.Name}}">
             <input type="hidden" name="pattern" value="{{.Value}}">
             <details>
               <summary class="cursor-pointer wrap-anywhere"><code class="font-mono text-xs">{{.Name}}</code> matches {{len .Matches}} {{if eq (len .Matches) 1}}tool{{else}}tools{{end}} now{{with .Writing}}, {{.}} not read-only{{end}}</summary>
@@ -114,7 +115,7 @@
               </ul>
             </details>
             {{with .Problem}}<p class="muted mt-1 text-xs">{{.}}</p>{{end}}
-            <label class="mt-2 flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400"> <span>Include future matching tools<span class="muted block text-xs">A tool that the server adds later and that matches can then be called without a code, also if it changes or deletes data. Without this, only the tools selected above count.</span></span></label>
+            <label class="mt-2 flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400"> <span>Include future matching tools<span class="muted block text-xs">A tool that the server adds later and that matches can then be called without a code, also if it changes or deletes data. To clear a single tool above does not stop this: the list marks what a pattern allows. To take that access away, clear this choice, then only the tools selected above count.</span></span></label>
           </li>
           {{end}}
         </ul>

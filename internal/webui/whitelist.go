@@ -187,7 +187,7 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 		for _, listed := range answers[i].tools {
 			t := store.ToolTarget{Provider: c.Identity, Server: c.Name, Tool: listed.name}
 			s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: listed.name, Writes: !listed.readOnly,
-				Selected: slices.Contains(r.Tools, t)})
+				Selected: slices.Contains(r.Tools, t), Covered: coveredBy(r.Patterns, t)})
 		}
 		for _, t := range r.Tools {
 			if t.Provider == c.Identity && !answers[i].offers(t.Tool) {

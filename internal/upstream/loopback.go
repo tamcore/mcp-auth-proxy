@@ -6,67 +6,75 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
-	"github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
-// callbackResult is the payload delivered by the loopback callback handler.
-type callbackResult struct {
-	query string
-	err   error
+const (
+	callbackTimeout = 5 * time.Minute
+	// answerTimeout bounds the wait for the answer to the browser, which can also
+	// hold spare connections open.
+	answerTimeout = 2 * time.Second
+)
+
+// loopback receives the OAuth callback of one link on a random local port. The
+// browser gets its answer after finish, when the result is known.
+type loopback struct {
+	srv     *http.Server
+	port    int
+	queries chan string
+	result  chan error
+	used    atomic.Bool
 }
 
-// startLoopback starts a loopback-only HTTP server on a random port for the
-// OAuth linking callback. It returns the server, its port, and the channel the
-// callback result is delivered on.
-func startLoopback(ctx context.Context) (*http.Server, int, <-chan callbackResult, error) {
+func startLoopback(name string) (*loopback, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, 0, nil, fmt.Errorf("upstream: loopback listen: %w", err)
+		return nil, fmt.Errorf("upstream: loopback listen: %w", err)
 	}
-	resCh := make(chan callbackResult, 1)
-	pages := ui.New(nil)
+	l := &loopback{port: ln.Addr().(*net.TCPAddr).Port, queries: make(chan string, 1), result: make(chan error, 1)}
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", pages.Static())
 	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		if e := q.Get("error"); e != "" {
-			resCh <- callbackResult{query: r.URL.RawQuery, err: fmt.Errorf("upstream: authorize error: %s", e)}
-			pages.Render(w, http.StatusBadRequest, "result", ui.Page{Title: "Authorization failed", Data: ui.ResultData{
-				Tone: ui.ToneError, Heading: "Authorization failed", Message: "You can close this tab.",
-			}})
+		if !l.used.CompareAndSwap(false, true) {
+			http.Error(w, "This link was already answered.", http.StatusConflict)
 			return
 		}
-		resCh <- callbackResult{query: r.URL.RawQuery}
-		pages.Render(w, http.StatusOK, "result", ui.Page{Title: "Authorization received", Data: ui.ResultData{
-			Tone: ui.ToneOK, Heading: "Authorization received", Message: "You can close this tab.",
-		}})
+		l.queries <- r.URL.RawQuery
+		if err := <-l.result; err != nil {
+			http.Error(w, "Not linked. The terminal shows the reason. You can close this tab.", http.StatusBadGateway)
+			return
+		}
+		// Plain text: the server ends with this answer, so a page could not load its style.
+		_, _ = fmt.Fprintf(w, "Linked upstream %q. You can close this tab.\n", name)
 	})
-	srv := &http.Server{Handler: mux}
-	go func() {
-		_ = srv.Serve(ln)
-	}()
-	go func() {
-		<-ctx.Done()
-		_ = srv.Close()
-	}()
-	return srv, ln.Addr().(*net.TCPAddr).Port, resCh, nil
+	l.srv = &http.Server{Handler: mux}
+	go func() { _ = l.srv.Serve(ln) }()
+	return l, nil
+}
+
+// finish answers the browser, if it came back, and ends the server.
+func (l *loopback) finish(result error) {
+	l.result <- result
+	ctx, cancel := context.WithTimeout(context.Background(), answerTimeout)
+	defer cancel()
+	if err := l.srv.Shutdown(ctx); err != nil {
+		_ = l.srv.Close()
+	}
 }
 
 // waitForCode blocks until the callback arrives or the context ends, and
 // verifies the issuer and the state parameter.
-func waitForCode(ctx context.Context, resCh <-chan callbackResult, wantState string,
-	cfg *config.UpstreamOAuthConfig) (string, error) {
+func (l *loopback) waitForCode(ctx context.Context, wantState string, cfg *config.UpstreamOAuthConfig) (string, error) {
 	select {
-	case res := <-resCh:
-		q, err := cfg.Answer(res.query)
+	case query := <-l.queries:
+		q, err := cfg.Answer(query)
 		if err != nil {
 			return "", fmt.Errorf("upstream: %w", err)
 		}
-		if res.err != nil {
-			return "", res.err
+		if e := q.Get("error"); e != "" {
+			return "", fmt.Errorf("upstream: authorize error: %s", e)
 		}
 		if q.Get("code") == "" {
 			return "", errors.New("upstream: callback missing code")
@@ -77,7 +85,7 @@ func waitForCode(ctx context.Context, resCh <-chan callbackResult, wantState str
 		return q.Get("code"), nil
 	case <-ctx.Done():
 		return "", ctx.Err()
-	case <-time.After(5 * time.Minute):
+	case <-time.After(callbackTimeout):
 		return "", errors.New("upstream: timed out waiting for browser callback")
 	}
 }

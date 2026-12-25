@@ -31,7 +31,7 @@ func openCallback(query func(state string) string) func(string) error {
 		q := u.Query()
 		go func() {
 			resp, err := http.Get(q.Get("redirect_uri") + "?" + query(q.Get("state")))
-			if err == nil { // Link can end before the page is sent
+			if err == nil {
 				_ = resp.Body.Close()
 			}
 		}()

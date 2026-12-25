@@ -49,6 +49,9 @@ jobs:
       - name: Ports follow the listener
         run: ./.github/scripts/assert-chart-ports.sh
 
+      - name: The configuration is a file, not an environment
+        run: ./.github/scripts/assert-chart-config.sh
+
       - name: Config checksum ignores the chart version
         run: |
           set -euo pipefail

@@ -64,8 +64,10 @@ spec:
             - name: ops
               containerPort: 9090
               protocol: TCP
-          {{- if or .Values.extraCACerts .Values.extraEnv }}
           env:
+            # Not the --config flag: commands run with kubectl exec need the path too.
+            - name: MCP_PROXY_CONFIG
+              value: /etc/mcp-auth-proxy/config.yaml
             {{- if .Values.extraCACerts }}
             # Go adds every file in these dirs to the system roots.
             - name: SSL_CERT_DIR
@@ -74,10 +76,6 @@ spec:
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- end }}
-          envFrom:
-            - secretRef:
-                name: {{ include "mcp-auth-proxy.fullname" . }}
           volumeMounts:
             - name: config
               mountPath: /etc/mcp-auth-proxy

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -50,5 +51,7 @@ func newServeLogger() *slog.Logger {
 
 // openStore opens (and migrates) the state database.
 func openStore(ctx context.Context, cfg *config.Config) (*store.Store, error) {
-	return store.Open(ctx, cfg.StateDir+"/proxy.db")
+	return store.Open(ctx, databasePath(cfg))
 }
+
+func databasePath(cfg *config.Config) string { return filepath.Join(cfg.StateDir, "proxy.db") }

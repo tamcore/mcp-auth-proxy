@@ -1,19 +1,24 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os/exec"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 func newUpstreamCmd() *cobra.Command {
-	c := &cobra.Command{Use: "upstream", Short: "Inspect and link upstream MCP servers"}
+	c := newGroup("upstream", "Inspect and link upstream MCP servers")
 	c.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List configured upstreams",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := loadConfig(cmd)
 			if err != nil {
@@ -34,29 +39,9 @@ func newUpstreamCmd() *cobra.Command {
 		},
 	}, &cobra.Command{
 		Use:   "status",
-		Short: "Connect to each upstream and report tool counts",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := loadConfig(cmd)
-			if err != nil {
-				return err
-			}
-			st, err := openStore(cmd.Context(), cfg)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = st.Close() }()
-			pool := upstream.NewPool(cfg.Upstreams, st, nil, newLogger())
-			for _, name := range pool.Names() {
-				u, _ := pool.Get(name)
-				_, tools, err := u.Status(cmd.Context())
-				if err != nil {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\tERROR: %v\n", name, err)
-					continue
-				}
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\tconnected\ttools=%d\n", name, tools)
-			}
-			return nil
-		},
+		Short: "Connect to each upstream and report tool counts; fails if one does not answer",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return runUpstreamStatus(cmd) },
 	}, &cobra.Command{
 		Use:   "link <name>",
 		Short: "Link an OAuth upstream for keys without a user (users link their own account in the web portal)",
@@ -83,6 +68,71 @@ func newUpstreamCmd() *cobra.Command {
 		},
 	})
 	return c
+}
+
+// statusTimeout bounds the check of one upstream.
+const statusTimeout = 15 * time.Second
+
+func runUpstreamStatus(cmd *cobra.Command) error {
+	cfg, err := loadConfig(cmd)
+	if err != nil {
+		return err
+	}
+	st, err := openStore(cmd.Context(), cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	pool := upstream.NewPool(cfg.Upstreams, st, nil, newLogger())
+	failed := 0
+	for _, name := range pool.Names() {
+		line, ok := checkUpstream(cmd.Context(), pool, st, name, statusTimeout)
+		if !ok {
+			failed++
+		}
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", name, line)
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d upstreams failed", failed, len(pool.Names()))
+	}
+	return nil
+}
+
+// checkUpstream says how an upstream answers, and whether that is fine. Without
+// a link of its own, the command line cannot check an OAuth upstream.
+func checkUpstream(ctx context.Context, pool *upstream.Pool, st *store.Store, name string,
+	timeout time.Duration) (line string, ok bool) {
+	u, err := pool.Get(name)
+	if err != nil {
+		return "ERROR: " + err.Error(), false
+	}
+	if u.OAuth() {
+		if _, err := st.GetUpstreamToken(ctx, name, ""); errors.Is(err, store.ErrNotFound) {
+			return "not checked: only linked accounts can use it", true
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	type answer struct {
+		tools int
+		err   error
+	}
+	answers := make(chan answer, 1)
+	go func() { // a stalled server can hold the connection attempt longer than ctx
+		_, tools, err := u.Status(ctx)
+		answers <- answer{tools, err}
+		_ = u.Close()
+	}()
+	a := answer{}
+	select {
+	case a = <-answers:
+	case <-ctx.Done():
+		a.err = fmt.Errorf("no answer within %s", timeout)
+	}
+	if a.err != nil {
+		return "ERROR: " + a.err.Error(), false
+	}
+	return fmt.Sprintf("connected\ttools=%d", a.tools), true
 }
 
 func openBrowser(url string) error {

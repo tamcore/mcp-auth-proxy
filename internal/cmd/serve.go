@@ -31,6 +31,7 @@ import (
 func newServeCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
+		Args:  cobra.NoArgs,
 		Short: "Run the auth proxy HTTP server",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runServe(cmd)

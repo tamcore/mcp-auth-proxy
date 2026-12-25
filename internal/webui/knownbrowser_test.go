@@ -111,7 +111,11 @@ func TestKnownBrowserLogsInWhileTheNameIsUnderAttack(t *testing.T) {
 	}
 
 	hash := "changed"
+<<<<<<< HEAD
 	if _, err := st.SetUserPassword(t.Context(), alice, hash, time.Now().UTC()); err != nil {
+=======
+	if _, err := st.SetUserPassword(t.Context(), alice.ID, hash, time.Now().UTC()); err != nil {
+>>>>>>> 0db25c0 (test: follow the changes on master (#127) (#127))
 		t.Fatal(err)
 	}
 	if code := postLogin(t, ts, "pw", ownerAddress, mark).StatusCode; code != http.StatusTooManyRequests {

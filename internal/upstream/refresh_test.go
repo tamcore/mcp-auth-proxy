@@ -35,12 +35,13 @@ func newRefresher(t *testing.T, answer http.HandlerFunc) *authRoundTripper {
 		answer(w, r)
 	}))
 	t.Cleanup(ts.Close)
-	tok := &store.UpstreamToken{Upstream: rotatingName, AccessToken: oldAccess, RefreshToken: oldRefresh}
+	cfg := config.UpstreamConfig{Name: rotatingName, URL: "http://mcp.invalid", OAuth: &config.UpstreamOAuthConfig{
+		AuthorizeURL: unusedAuthorize, TokenURL: ts.URL, ClientID: testClientID}}
+	tok := &store.UpstreamToken{Upstream: rotatingName, Server: cfg.TokenServer(), AccessToken: oldAccess,
+		RefreshToken: oldRefresh}
 	if err := st.SaveUpstreamToken(t.Context(), tok); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.UpstreamConfig{Name: tok.Upstream, URL: "http://mcp.invalid", OAuth: &config.UpstreamOAuthConfig{
-		AuthorizeURL: unusedAuthorize, TokenURL: ts.URL, ClientID: testClientID}}
 	return &authRoundTripper{up: &Upstream{cfg: cfg, store: st, httpc: ts.Client()}}
 }
 
@@ -217,7 +218,8 @@ func TestRefreshDoesNotUndoAChangeOfTheLink(t *testing.T) {
 			answers <- answer{token.AccessToken, err}
 		}()
 		<-received
-		if err := tc.change(rt.up.store); err != nil {
+		if err := errors.Join(tc.change(rt.up.store), rt.up.store.BindUpstreamTokens(t.Context(),
+			map[string]string{rotatingName: rt.up.cfg.TokenServer()})); err != nil {
 			t.Fatal(err)
 		}
 		close(release)

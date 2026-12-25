@@ -2,14 +2,12 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os/exec"
 	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -86,7 +84,7 @@ func runUpstreamStatus(cmd *cobra.Command) error {
 	pool := upstream.NewPool(cfg.Upstreams, st, nil, newLogger())
 	failed := 0
 	for _, name := range pool.Names() {
-		line, ok := checkUpstream(cmd.Context(), pool, st, name, statusTimeout)
+		line, ok := checkUpstream(cmd.Context(), pool, name, statusTimeout)
 		if !ok {
 			failed++
 		}
@@ -100,14 +98,18 @@ func runUpstreamStatus(cmd *cobra.Command) error {
 
 // checkUpstream says how an upstream answers, and whether that is fine. Without
 // a link of its own, the command line cannot check an OAuth upstream.
-func checkUpstream(ctx context.Context, pool *upstream.Pool, st *store.Store, name string,
+func checkUpstream(ctx context.Context, pool *upstream.Pool, name string,
 	timeout time.Duration) (line string, ok bool) {
 	u, err := pool.Get(name)
 	if err != nil {
 		return "ERROR: " + err.Error(), false
 	}
 	if u.OAuth() {
-		if _, err := st.GetUpstreamToken(ctx, name, ""); errors.Is(err, store.ErrNotFound) {
+		linked, err := u.Linked(ctx)
+		if err != nil {
+			return "ERROR: " + err.Error(), false
+		}
+		if !linked {
 			return "not checked: only linked accounts can use it", true
 		}
 	}

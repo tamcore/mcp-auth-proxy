@@ -69,7 +69,7 @@ func TestRefreshRotationPersists(t *testing.T) {
 	}
 	expired := time.Now().Add(-time.Minute)
 	if err := st.SaveUpstreamToken(ctx, &store.UpstreamToken{
-		Upstream: "api", AccessToken: "at-stale", RefreshToken: "rt-old", ExpiresAt: &expired,
+		Upstream: "api", Server: cfg.TokenServer(), AccessToken: "at-stale", RefreshToken: "rt-old", ExpiresAt: &expired,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestPersistent401IsRetriedOnceWithTheSameBody(t *testing.T) {
 	defer apiSrv.Close()
 	cfg := config.UpstreamConfig{Name: "flaky", URL: apiSrv.URL, OAuth: &config.UpstreamOAuthConfig{
 		AuthorizeURL: unusedAuthorize, TokenURL: tokenSrv.URL, ClientID: testClientID}}
-	stale := &store.UpstreamToken{Upstream: "flaky", AccessToken: "a", RefreshToken: "r"}
+	stale := &store.UpstreamToken{Upstream: "flaky", Server: cfg.TokenServer(), AccessToken: "a", RefreshToken: "r"}
 	if err := st.SaveUpstreamToken(ctx, stale); err != nil {
 		t.Fatal(err)
 	}

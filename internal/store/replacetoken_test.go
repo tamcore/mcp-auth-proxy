@@ -16,6 +16,7 @@ func TestReplaceUpstreamTokenComparesAllValues(t *testing.T) {
 		wantErr error
 	}{
 		"unchanged":           {func(*UpstreamToken) {}, nil},
+		"other server":        {func(u *UpstreamToken) { u.Server = "https://other.example" }, ErrNotFound},
 		"no expiry":           {func(u *UpstreamToken) { u.ExpiresAt = nil }, ErrNotFound},
 		"other expiry":        {func(u *UpstreamToken) { u.ExpiresAt = &later }, ErrNotFound},
 		"other access token":  {func(u *UpstreamToken) { u.AccessToken = "a2" }, ErrNotFound},

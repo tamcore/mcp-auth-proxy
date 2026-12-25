@@ -87,8 +87,12 @@ func TestOAuthUpstreamUsesKeyOwnersToken(t *testing.T) {
 		return k
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	pool := upstream.NewPool([]config.UpstreamConfig{{Name: oauthUp, URL: up.URL, OAuth: &config.UpstreamOAuthConfig{
-		AuthorizeURL: "https://idp/authorize", TokenURL: "https://idp/token", ClientID: "c"}}}, st, nil, logger)
+	cfg := config.UpstreamConfig{Name: oauthUp, URL: up.URL, OAuth: &config.UpstreamOAuthConfig{
+		AuthorizeURL: "https://idp/authorize", TokenURL: "https://idp/token", ClientID: "c"}}
+	if err := st.BindUpstreamTokens(ctx, map[string]string{oauthUp: cfg.TokenServer()}); err != nil {
+		t.Fatal(err)
+	}
+	pool := upstream.NewPool([]config.UpstreamConfig{cfg}, st, nil, logger)
 	g := gate.New(gate.Options{Store: st, Digits: 5, Expiry: time.Minute, MaxAttempts: 3, DefaultTTL: time.Hour,
 		BaseURL: "http://p", SignSecret: []byte("0123456789abcdef0123456789abcdef"), Notifier: &fakeNotifier{}})
 	p := New(Options{Pool: pool, Store: st, Gate: g, Metrics: metrics.New(nil, nil, nil), Logger: logger})

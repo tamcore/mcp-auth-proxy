@@ -104,7 +104,7 @@ func isEventStream(contentType string) bool {
 }
 
 func (rt *authRoundTripper) currentToken(ctx context.Context) (*store.UpstreamToken, error) {
-	tok, err := rt.up.store.GetUpstreamToken(ctx, rt.up.cfg.Name, rt.up.owner)
+	tok, err := rt.up.storedToken(ctx)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, ErrNoToken
@@ -115,7 +115,7 @@ func (rt *authRoundTripper) currentToken(ctx context.Context) (*store.UpstreamTo
 		if err := rt.refresh(ctx, tok); err != nil {
 			rt.up.logger.Warn("upstream token refresh failed", "upstream", rt.up.cfg.Name, "error", scrub.Error(err))
 		}
-		tok2, err2 := rt.up.store.GetUpstreamToken(ctx, rt.up.cfg.Name, rt.up.owner)
+		tok2, err2 := rt.up.storedToken(ctx)
 		if errors.Is(err2, store.ErrNotFound) { // unlinked meanwhile
 			return nil, ErrNoToken
 		}
@@ -161,7 +161,7 @@ func (rt *authRoundTripper) rotate(ctx context.Context, failed *store.UpstreamTo
 	if cfg == nil {
 		return errors.New("upstream: oauth not configured")
 	}
-	tok, err := rt.up.store.GetUpstreamToken(ctx, rt.up.cfg.Name, rt.up.owner)
+	tok, err := rt.up.storedToken(ctx)
 	if errors.Is(err, store.ErrNotFound) {
 		return ErrNoToken
 	}
@@ -188,7 +188,7 @@ func (rt *authRoundTripper) rotate(ctx context.Context, failed *store.UpstreamTo
 		newTok.RefreshToken = tok.RefreshToken // rotation optional; keep old
 	}
 	newTok.Upstream = rt.up.cfg.Name
-	newTok.UserID = rt.up.owner
+	newTok.UserID, newTok.Server = rt.up.owner, rt.up.cfg.TokenServer()
 	if err := rt.up.store.ReplaceUpstreamToken(ctx, tok, newTok); !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
@@ -205,7 +205,8 @@ func sameTokens(a, b *store.UpstreamToken) bool {
 	} else if !a.ExpiresAt.Equal(*b.ExpiresAt) {
 		return false
 	}
-	return a.AccessToken == b.AccessToken && a.RefreshToken == b.RefreshToken && a.UpdatedAt.Equal(b.UpdatedAt)
+	return a.Server == b.Server && a.AccessToken == b.AccessToken &&
+		a.RefreshToken == b.RefreshToken && a.UpdatedAt.Equal(b.UpdatedAt)
 }
 
 // tokenResponse is the OAuth2 token endpoint response.

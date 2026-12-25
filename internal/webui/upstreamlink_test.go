@@ -97,12 +97,19 @@ func TestPortalShowsOwnLinkState(t *testing.T) {
 	if !strings.Contains(body, "not linked") || !strings.Contains(body, `action="/portal/upstream/link"`) {
 		t.Fatal("portal must show link state and a Link button to every user")
 	}
-	if err := st.SaveUpstreamToken(context.Background(),
-		&store.UpstreamToken{Upstream: garmin, UserID: linkAdminID, AccessToken: "at"}); err != nil {
+	c := config.UpstreamConfig{URL: "https://g/mcp", OAuth: &config.UpstreamOAuthConfig{
+		AuthorizeURL: "https://idp/authorize", TokenURL: "https://idp/token"}}
+	for user, server := range map[string]string{linkAdminID: c.TokenServer(), linkUserID: ""} {
+		if err := st.SaveUpstreamToken(t.Context(), &store.UpstreamToken{Upstream: garmin, UserID: user, Server: server,
+			AccessToken: "at"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.BindUpstreamTokens(t.Context(), nil); err != nil { // a start without this upstream
 		t.Fatal(err)
 	}
-	if strings.Contains(portalBody(t, ts, bob), "Re-link") {
-		t.Fatal("alice's link must not show as linked for bob")
+	if body := portalBody(t, ts, bob); strings.Contains(body, "Re-link") || !strings.Contains(body, "not linked") {
+		t.Fatal("bob must link again: his token has no known server, and alice's link is not his")
 	}
 	if !strings.Contains(portalBody(t, ts, login(t, ts, testAlice, linkPw)), "Re-link") {
 		t.Fatal("alice's garmin must show as linked for alice")

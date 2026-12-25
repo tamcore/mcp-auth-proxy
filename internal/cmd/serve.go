@@ -126,7 +126,20 @@ func openState(ctx context.Context, cfg *config.Config, logger *slog.Logger,
 	if err := restrictStateDir(cfg.StateDir, os.Chmod, logger); err != nil {
 		return nil, err
 	}
-	return open(ctx, cfg)
+	st, err := open(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	servers := map[string]string{}
+	for i := range cfg.Upstreams {
+		if u := &cfg.Upstreams[i]; u.OAuth != nil {
+			servers[u.Name] = u.TokenServer()
+		}
+	}
+	if err := st.BindUpstreamTokens(ctx, servers); err != nil {
+		return nil, errors.Join(err, st.Close())
+	}
+	return st, nil
 }
 
 // restrictStateDir creates or tightens the state dir to 0700. A volume root

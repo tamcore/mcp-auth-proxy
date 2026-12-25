@@ -74,9 +74,9 @@ func populatedPortal(tb testing.TB, keys, otherUsers int) (render func() string,
 	seedKeys(tb, st, testAlice, keys)
 	for i := range otherUsers {
 		seedKeys(tb, st, fmt.Sprintf("other%d", i), 1)
-		linkUpstream(tb, st, fmt.Sprintf("other%d", i), "oauth-b")
+		linkUpstream(tb, st, fmt.Sprintf("other%d", i), oauth("oauth-b"))
 	}
-	linkUpstream(tb, st, testAlice, "oauth-a")
+	linkUpstream(tb, st, testAlice, oauth("oauth-a"))
 	alice, err := st.UserByName(tb.Context(), testAlice)
 	if err != nil {
 		tb.Fatal(err)
@@ -94,11 +94,11 @@ func populatedPortal(tb testing.TB, keys, otherUsers int) (render func() string,
 	}, statements
 }
 
-func linkUpstream(tb testing.TB, st *store.Store, user, name string) {
+func linkUpstream(tb testing.TB, st *store.Store, user string, c config.UpstreamConfig) {
 	tb.Helper()
 	now := time.Now().UTC()
-	if err := st.SaveUpstreamToken(tb.Context(), &store.UpstreamToken{Upstream: name, UserID: "u_" + user,
-		AccessToken: "synthetic", CreatedAt: now, UpdatedAt: now}); err != nil {
+	if err := st.SaveUpstreamToken(tb.Context(), &store.UpstreamToken{Upstream: c.Name, UserID: "u_" + user,
+		Server: c.TokenServer(), AccessToken: "synthetic", CreatedAt: now, UpdatedAt: now}); err != nil {
 		tb.Fatal(err)
 	}
 }

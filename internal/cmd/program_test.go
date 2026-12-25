@@ -186,7 +186,7 @@ func TestStalledUpstreamIsNotAwaited(t *testing.T) {
 	t.Cleanup(ts.Close)
 	t.Cleanup(func() { close(release) })
 	pool := upstream.NewPool([]config.UpstreamConfig{{Name: "stalled", URL: ts.URL}}, nil, nil, newLogger())
-	line, ok := checkUpstream(t.Context(), pool, nil, "stalled", 100*time.Millisecond)
+	line, ok := checkUpstream(t.Context(), pool, "stalled", 100*time.Millisecond)
 	if ok || !strings.HasPrefix(line, "ERROR: ") {
 		t.Errorf("%q, %v", line, ok)
 	}

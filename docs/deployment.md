@@ -48,9 +48,9 @@ helm install mcp-auth-proxy oci://ghcr.io/tamcore/charts/mcp-auth-proxy \
   --set 'config.users[0]=alice' --set 'config.admins[0]=alice'
 ```
 
-The values under `config` set every key of the [configuration](configuration.md) except `state_dir` (always `/data`) and `ops_listen_addr` (always port 9090). The keys below `otp` and `audit` have the same names in the chart, for example `config.otp.digits`; all others are written in camel case: `config.sessionTTL`, `config.oauthTokenTTL`, `config.oauthAuthorizeCodeTTL`, `config.oauthClients`. The chart refuses a value that it does not know or that has the wrong type, and a duration without a unit.
+The values under `config` set every key of the [configuration](configuration.md) except `state_dir` (always `/data`) and `ops_listen_addr` (always port 9090). Direct children of `config` use camel case, for example `config.sessionTTL`, `config.oauthTokenTTL`, `config.oauthAuthorizeCodeTTL` and `config.oauthClients`. Nested fields under `otp`, `audit`, `upstreams` and `oauthClients` keep their configuration-file spelling, including `renotify_floor`, `log_responses`, `client_id` and `redirect_uris`. The chart rejects unknown configuration keys, wrong types and durations without units.
 
-`extraEnv` adds environment variables to the container, for example a token from a Secret for an upstream with a `command`. A `MCP_PROXY_*` variable takes precedence over `config`; do not use one for `listen_addr`, `ops_listen_addr` or `state_dir`, because the ports and the volume do not follow it.
+`extraEnv` adds environment variables to the container, for example a token from a Secret for an upstream with a `command`. Helm checks that `extraEnv` is a list of objects. Kubernetes validates each entry. A `MCP_PROXY_*` variable takes precedence over `config`; do not use one for `listen_addr`, `ops_listen_addr` or `state_dir`, because the ports and the volume do not follow it.
 
 The container port follows the port of `config.listenAddr` (default 8080), and the Service and the NetworkPolicy refer to it by name. `service.port` is independent of it. The chart refuses an address that the Service cannot reach, such as a loopback address, and port 9090, which the ops listener uses.
 

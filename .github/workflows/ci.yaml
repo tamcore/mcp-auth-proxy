@@ -130,6 +130,9 @@ jobs:
           golangci-lint run --build-tags e2e ./e2e/
           golangci-lint run --build-tags live ./live/
 
+      - name: Test the size limits
+        run: .github/scripts/test-size-limits.sh
+
   test:
     name: Unit tests
     runs-on: ubuntu-latest

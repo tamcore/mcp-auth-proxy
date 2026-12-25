@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# Fails if a Go file in the current directory has more than 400 lines.
+# Fails if a Go file in the current directory has more than 400 lines, or if a
+# file cannot be read.
 set -euo pipefail
+readonly limit=400
 
-long="$(find . -name '*.go' -exec awk 'END { if (NR > 400) print FILENAME ": " NR " lines" }' {} \;)"
-if [ -n "${long}" ]; then
-  echo "::error::Go files over the limit of 400 lines:"
-  echo "${long}"
-  exit 1
-fi
+files=$(find . -name '*.go') || { echo "::error::cannot list the Go files" >&2; exit 1; }
+[ -n "$files" ] || { echo "::error::no Go files found" >&2; exit 1; }
+status=0
+while IFS= read -r file; do
+  lines=$(awk 'END { print NR }' "$file") || { echo "::error::cannot read $file" >&2; exit 1; }
+  if [ "$lines" -gt "$limit" ]; then
+    echo "::error::$file has $lines lines, the limit is $limit" >&2
+    status=1
+  fi
+done <<<"$files"
+exit "$status"

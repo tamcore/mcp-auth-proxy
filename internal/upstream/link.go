@@ -106,9 +106,9 @@ func (u *Upstream) storedToken(ctx context.Context) (*store.UpstreamToken, error
 }
 
 // TokenFits reports whether a stored token of server is for the upstream as it
-// is configured now.
+// is configured now. A token without a known server never is.
 func TokenFits(server string, c *config.UpstreamConfig) bool {
-	return server == "" || server == c.TokenServer()
+	return server != "" && server == c.TokenServer()
 }
 
 // LinkOptions parameterizes the one-time interactive linking flow.

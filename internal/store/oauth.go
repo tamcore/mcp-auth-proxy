@@ -168,7 +168,7 @@ func (s *Store) AccessTokenByHash(ctx context.Context, hash string, now time.Tim
 type UpstreamToken struct {
 	Upstream     string
 	UserID       string
-	Server       string // see config.UpstreamConfig.TokenServer; empty if not known yet
+	Server       string // see config.UpstreamConfig.TokenServer; empty before BindUpstreamTokens
 	AccessToken  string
 	RefreshToken string
 	ExpiresAt    *time.Time
@@ -231,16 +231,31 @@ ON CONFLICT (upstream, user_id) DO UPDATE SET server = excluded.server, access_t
 	return nil
 }
 
+// unknownServer marks a token whose server cannot be known any more. No
+// upstream has this value, so the user must link the account again.
+const unknownServer = "unknown"
+
 // BindUpstreamTokens records the server of tokens that were stored before the
-// database had this column. servers has the current one of each upstream.
+// database had this column. servers has the current one of each upstream. All
+// others get unknownServer, so that a later start cannot bind them to whatever
+// has their name then.
 func (s *Store) BindUpstreamTokens(ctx context.Context, servers map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin bind upstream tokens: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
 	for upstream, server := range servers {
-		if _, err := s.db.ExecContext(ctx, `UPDATE upstream_tokens SET server = ? WHERE upstream = ? AND server = ''`,
+		if _, err := tx.ExecContext(ctx, `UPDATE upstream_tokens SET server = ? WHERE upstream = ? AND server = ''`,
 			server, upstream); err != nil {
 			return fmt.Errorf("store: bind upstream tokens: %w", err)
 		}
 	}
-	return nil
+	if _, err := tx.ExecContext(ctx, `UPDATE upstream_tokens SET server = ? WHERE server = ''`,
+		unknownServer); err != nil {
+		return fmt.Errorf("store: bind upstream tokens: %w", err)
+	}
+	return tx.Commit()
 }
 
 // ReplaceUpstreamToken stores t in place of old, the token set that it was

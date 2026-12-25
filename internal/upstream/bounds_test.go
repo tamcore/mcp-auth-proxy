@@ -62,7 +62,8 @@ func TestRefreshIsSkippedWhenAnotherRequestAlreadyRotated(t *testing.T) {
 	defer tokenSrv.Close()
 	cfg := config.UpstreamConfig{Name: "rot", URL: "http://unused", OAuth: &config.UpstreamOAuthConfig{
 		AuthorizeURL: unusedAuthorize, TokenURL: tokenSrv.URL, ClientID: testClientID}}
-	rotated := &store.UpstreamToken{Upstream: "rot", AccessToken: "at-new", RefreshToken: "rt-new"}
+	rotated := &store.UpstreamToken{Upstream: "rot", Server: cfg.TokenServer(), AccessToken: "at-new",
+		RefreshToken: "rt-new"}
 	if err := st.SaveUpstreamToken(ctx, rotated); err != nil {
 		t.Fatal(err)
 	}
@@ -93,13 +94,13 @@ func TestFailedRefreshLogsNoProviderText(t *testing.T) {
 	}))
 	t.Cleanup(tokenSrv.Close)
 	expired := time.Now().Add(-time.Hour)
-	if err := st.SaveUpstreamToken(t.Context(), &store.UpstreamToken{Upstream: "odd", AccessToken: "old",
-		RefreshToken: "refresh", ExpiresAt: &expired}); err != nil {
+	cfg := config.UpstreamConfig{Name: "odd", URL: "http://mcp.invalid", OAuth: &config.UpstreamOAuthConfig{
+		AuthorizeURL: unusedAuthorize, TokenURL: tokenSrv.URL, ClientID: testClientID}}
+	if err := st.SaveUpstreamToken(t.Context(), &store.UpstreamToken{Upstream: "odd", Server: cfg.TokenServer(),
+		AccessToken: "old", RefreshToken: "refresh", ExpiresAt: &expired}); err != nil {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
-	cfg := config.UpstreamConfig{Name: "odd", URL: "http://mcp.invalid", OAuth: &config.UpstreamOAuthConfig{
-		AuthorizeURL: unusedAuthorize, TokenURL: tokenSrv.URL, ClientID: testClientID}}
 	rt := &authRoundTripper{up: &Upstream{cfg: cfg, store: st, httpc: tokenSrv.Client(),
 		logger: slog.New(slog.NewJSONHandler(&logs, nil))}}
 	if token, err := rt.currentToken(t.Context()); err != nil || token.AccessToken != "old" {
@@ -155,7 +156,8 @@ func TestSeparateInstancesNeverSpendOneRefreshTokenTwice(t *testing.T) {
 	defer tokenSrv.Close()
 	cfg := config.UpstreamConfig{Name: "rot2", URL: "http://unused", OAuth: &config.UpstreamOAuthConfig{
 		AuthorizeURL: unusedAuthorize, TokenURL: tokenSrv.URL, ClientID: testClientID}}
-	old := &store.UpstreamToken{Upstream: "rot2", AccessToken: "at-old", RefreshToken: "rt-old"}
+	old := &store.UpstreamToken{Upstream: "rot2", Server: cfg.TokenServer(), AccessToken: "at-old",
+		RefreshToken: "rt-old"}
 	if err := st.SaveUpstreamToken(ctx, old); err != nil {
 		t.Fatal(err)
 	}

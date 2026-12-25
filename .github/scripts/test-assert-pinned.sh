@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs assert-pinned.sh and assert-browsers.sh on good and bad copies.
+# Runs assert-pinned.sh on good and bad copies.
 set -euo pipefail
 scripts=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$scripts/../.." && pwd)
@@ -72,22 +72,3 @@ expect "there are no workflows" "a repository without workflows"
 echo 'jobs: {}' >"$work/repo/$ci"
 rm -r "$work/repo/.github/actions"
 expect "the workflows have no steps" "workflows without steps"
-
-cache=$work/cache
-mkdir -p "$cache/ms-playwright/chromium-1/bin" "$cache/ms-playwright-go/1.0"
-echo shell >"$cache/ms-playwright/chromium-1/bin/shell"
-echo node >"$cache/ms-playwright-go/1.0/node"
-: >"$work/sums"
-found=$("$scripts/assert-browsers.sh" "$cache" "$work/sums" 2>&1 >/dev/null | grep -E '^[0-9a-f]{64}  ') || true
-{ echo "# comment"; echo "$found"; } >"$work/sums"
-"$scripts/assert-browsers.sh" "$cache" "$work/sums"
-echo other >"$cache/ms-playwright/chromium-1/bin/shell"
-if "$scripts/assert-browsers.sh" "$cache" "$work/sums" 2>/dev/null; then
-  echo "FAIL: a changed browser is accepted" >&2
-  exit 1
-fi
-if "$scripts/assert-browsers.sh" "$work/nothing" "$work/sums" 2>/dev/null; then
-  echo "FAIL: a missing download is accepted" >&2
-  exit 1
-fi
-echo "ok: changed and missing downloads are refused"

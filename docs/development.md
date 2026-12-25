@@ -33,7 +33,7 @@ helm lint ./charts/mcp-auth-proxy --set config.baseURL=https://mcp.example --set
 | Actions, garmin-mcp | commit | Git |
 | Images, also for QEMU, BuildKit and its SBOM scanner | digest | the registry client |
 | Tailwind, GoReleaser, cosign | version in `env` | the checksums of their release |
-| Chromium and the Playwright driver | `playwright-go` in `go.mod` | `.github/browsers.sha256`, after the download and before the tests |
+| Chromium and the Playwright driver | `playwright-go` in `go.mod` | `.github/browsers.sha256`: the driver before its first start, the browser before the tests (`.github/scripts/install-browsers.sh`) |
 
 Renovate proposes updates for all of them. After an update of `playwright-go`, the e2e job fails and prints the new lines for `.github/browsers.sha256`. Do not copy them without a check against the publishers: Chrome from `storage.googleapis.com/chrome-for-testing-public` (it must be the same archive as the one of Playwright), Node.js from `nodejs.org/dist` with its `SHASUMS256.txt`, and `playwright-core` from npm with its `integrity`. FFmpeg is only at Playwright. The runner image is not fixed.
 

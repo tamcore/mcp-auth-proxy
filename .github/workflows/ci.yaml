@@ -53,6 +53,7 @@ jobs:
         run: |
           .github/scripts/assert-pinned.sh
           .github/scripts/test-assert-pinned.sh
+          .github/scripts/test-install-browsers.sh
 
       # The stylesheet is generated and committed so `go build` needs no Node
       # toolchain; this proves the committed file matches the templates. The
@@ -213,14 +214,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-go
 
-      # No --with-deps: the runner image already has Chrome's shared libraries,
-      # and apt mirrors are a frequent source of flakes.
-      - name: Install Chromium for playwright-go
-        run: go run github.com/mxschmitt/playwright-go/cmd/playwright install --only-shell chromium
-
-      # Playwright does not check what it downloads.
-      - name: Verify the downloaded browser and driver
-        run: .github/scripts/assert-browsers.sh
+      # Playwright does not check what it downloads; the script does.
+      - name: Install and verify Chromium for playwright-go
+        run: .github/scripts/install-browsers.sh
 
       # E2E_RACE also builds the proxy under test with the race detector, which
       # makes the suite two to three times slower.

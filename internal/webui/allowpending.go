@@ -32,7 +32,7 @@ func (ui *WebUI) handleAllowPending(w http.ResponseWriter, r *http.Request) {
 func (ui *WebUI) allowPending(ctx context.Context, user *store.User, id string) (int, view.ResultData, error) {
 	unknown := view.ResultData{Tone: view.ToneError, Heading: "Not found", Message: "This request is unknown."}
 	changed := view.ResultData{Tone: view.ToneError, Heading: "Server or key changed",
-		Message: "No rule was saved, because the server, the linked account or the key changed after this request. " +
+		Message: "No rule was saved, because the server, its account or the key changed after this request. " +
 			"Tell the AI client to try again, then decide the new request."}
 	ch, key, err := ui.requestOf(ctx, user, id)
 	if errors.Is(err, store.ErrNotFound) {

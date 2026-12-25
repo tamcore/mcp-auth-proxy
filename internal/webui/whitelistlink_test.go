@@ -98,3 +98,29 @@ func TestAlwaysAllowNeedsTheLinkOfTheRequest(t *testing.T) {
 	}
 	e.wantStatus(ch.ID, store.ChallengePending)
 }
+
+func TestAnotherConfiguredCredentialNeedsANewDecision(t *testing.T) {
+	const secret = "configured-credential"
+	e := newRuleUI(t)
+	ch := e.block(lampTool)
+	if code, body := e.save(e.form(scopeSelected, aliceKey)); code != http.StatusSeeOther {
+		t.Fatalf("save: %d, %s", code, body)
+	}
+	e.ui.cfg.Upstreams[0].Headers = map[string]string{"Authorization": secret}
+	list, form, portal := e.page(""), e.page("?edit="+e.rules(testAlice)[0].ID), portalBody(t, e.ts, e.alice)
+	if !strings.Contains(list, `data-testid="rule-stale"`) || !strings.Contains(form, "credential changed") {
+		t.Error("the old selection is not marked")
+	}
+	if strings.Contains(portal, allowPath(ch.ID)) {
+		t.Error("Always allow is offered for the old credential")
+	}
+	if code, _ := postForm(t, e.ts, e.alice, allowPath(ch.ID), nil); code != http.StatusConflict {
+		t.Errorf("always allow after the change: %d", code)
+	}
+	for _, body := range []string{list, form, portal} {
+		if strings.Contains(body, secret) || strings.Contains(body, e.ui.cfg.Upstreams[0].Provider()) {
+			t.Error("the page has the credential or its fingerprint")
+		}
+	}
+	e.wantStatus(ch.ID, store.ChallengePending)
+}

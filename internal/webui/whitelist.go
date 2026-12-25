@@ -181,7 +181,7 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 		if t.Provider != last {
 			last = t.Provider
 			out = append(out, view.RuleServer{Name: t.Server, Problem: "This server was removed or replaced, " +
-				"or its account was linked again. Its tools stay in the rule until you clear them, but they allow nothing."})
+				"or its account or credential changed. Its tools stay in the rule until you clear them, but they allow nothing."})
 		}
 		s := &out[len(out)-1]
 		s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: t.Tool, Missing: true, Selected: true})

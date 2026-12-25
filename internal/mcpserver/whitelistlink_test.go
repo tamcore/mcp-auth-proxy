@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -125,6 +126,52 @@ func TestWhitelistRuleSurvivesATokenRefresh(t *testing.T) {
 	}
 	e.want(chat, ghSearch, true)
 	e.want(chat, ghWrite, false)
+}
+
+// TestWhitelistRuleEndsWithTheConfiguredCredential has two accounts at the same
+// address. A second owner has an own server with a rule.
+func TestWhitelistRuleEndsWithTheConfiguredCredential(t *testing.T) {
+	e := newLinkEnv(t)
+	server := func(credential string) config.UpstreamConfig {
+		return config.UpstreamConfig{Name: ghServer, URL: e.server.URL,
+			Headers: map[string]string{"Authorization": "Bearer " + credential, "X-Team": "a"}}
+	}
+	own := &store.UserUpstream{ID: "us_ben", UserID: benID, Name: ghServer, URL: e.url, CreatedAt: time.Now()}
+	if err := e.store.CreateUserUpstream(t.Context(), own); err != nil {
+		t.Fatal(err)
+	}
+	e.restart(server("first"))
+	e.allow([]string{chatKey}, ghSearch)
+	ownServer := own.Config()
+	if err := e.store.SaveToolRule(t.Context(), &store.ToolRule{ID: "r_ben", UserID: benID, AllKeys: true,
+		CreatedAt: time.Now(), Tools: []store.ToolTarget{{Provider: ownServer.Provider(), Server: ghServer,
+			Tool: ghSearch}}}, true); err != nil {
+		t.Fatal(err)
+	}
+	e.want(e.client(chatKey), ghSearch, true)
+	e.want(e.client(codeKey), ghSearch, false)
+	pending, err := e.store.PendingChallenge(t.Context(), codeKey, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.restart(server("first"))
+	e.want(e.client(chatKey), ghSearch, true)
+
+	e.restart(server("second"))
+	e.want(e.client(chatKey), ghSearch, false)
+	e.want(e.client(benRule), ghSearch, true)
+	key, err := e.store.KeyByID(t.Context(), codeKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if now := e.providerOf(t.Context(), key, ghServer); now == pending.Provider || pending.Provider == "" {
+		t.Errorf("the open request is for %q, the server is %q", pending.Provider, now)
+	}
+	e.allow([]string{chatKey}, ghSearch)
+	e.want(e.client(chatKey), ghSearch, true)
+	if !e.reached("first") || !e.reached("second") || strings.Contains(e.logs.String(), "Bearer") {
+		t.Errorf("credentials at the server: %v", e.seen)
+	}
 }
 
 func TestWhitelistRuleNeedsTheSameIssuer(t *testing.T) {

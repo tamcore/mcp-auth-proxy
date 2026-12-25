@@ -1,17 +1,27 @@
 package config
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
-func TestProviderChangesWithTheServerOnly(t *testing.T) {
-	base := UpstreamConfig{Name: "github", URL: "https://mcp.example/mcp"}
+func TestProviderChangesWithTheServerAndTheAccount(t *testing.T) {
+	const secret = "first-credential"
+	header := func(value string) map[string]string { return map[string]string{"Authorization": value} }
+	base := UpstreamConfig{Name: "github", URL: "https://mcp.example/mcp", Headers: header(secret)}
 	same := base
-	same.Headers = map[string]string{"Authorization": "Bearer new"}
 	same.Users = []string{"ann"}
 	if base.Provider() == "" || same.Provider() != base.Provider() {
-		t.Errorf("a new token or user list changed the server: %q, %q", base.Provider(), same.Provider())
+		t.Errorf("a new user list changed the server: %q, %q", base.Provider(), same.Provider())
+	}
+	if strings.Contains(base.Provider(), secret) {
+		t.Error("the credential is readable")
 	}
 	seen := map[string]string{base.Provider(): "the configured server"}
 	for name, u := range map[string]UpstreamConfig{
+		"another credential":      {Name: base.Name, URL: base.URL, Headers: header("second-credential")},
+		"no credential":           {Name: base.Name, URL: base.URL},
 		"another name":            {Name: "github2", URL: base.URL},
 		"another address":         {Name: base.Name, URL: "https://mcp.example/other"},
 		"a command":               {Name: base.Name, Command: []string{"mcp", "a b"}},
@@ -23,5 +33,20 @@ func TestProviderChangesWithTheServerOnly(t *testing.T) {
 			t.Errorf("%s counts as %s", name, other)
 		}
 		seen[u.Provider()] = name
+	}
+}
+
+func TestProviderDoesNotDependOnTheOrderOfHeaders(t *testing.T) {
+	const headers = 20
+	up, down := map[string]string{}, map[string]string{}
+	for i := range headers {
+		up[fmt.Sprint(i)] = "v"
+		down[fmt.Sprint(headers-1-i)] = "v"
+	}
+	a, b := UpstreamConfig{Name: "a", Headers: up}, UpstreamConfig{Name: "a", Headers: down}
+	for range headers {
+		if a.Provider() != b.Provider() {
+			t.Fatal("equal headers give two servers")
+		}
 	}
 }

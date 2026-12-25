@@ -109,7 +109,7 @@ type UpstreamOAuthConfig struct {
 	// Resource is the RFC 8707 resource indicator, byte-exact as the upstream
 	// advertises it in /.well-known/oauth-protected-resource.
 	Resource string `mapstructure:"resource"`
-	// Issuer is optional, see IssuerFits.
+	// Issuer is optional, see Answer.
 	Issuer string `mapstructure:"issuer"`
 }
 
@@ -373,6 +373,9 @@ func (u *UpstreamConfig) validate(i int, seen map[string]bool, users map[string]
 	if u.OAuth != nil {
 		if u.OAuth.AuthorizeURL == "" || u.OAuth.TokenURL == "" || u.OAuth.ClientID == "" {
 			errs = append(errs, fmt.Errorf("%s (%s): oauth requires authorize_url, token_url and client_id", p, u.Name))
+		}
+		if err := u.OAuth.validateIssuer(); err != nil {
+			errs = append(errs, fmt.Errorf("%s (%s): %w", p, u.Name, err))
 		}
 	}
 	return errors.Join(errs...)

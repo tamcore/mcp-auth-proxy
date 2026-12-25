@@ -74,7 +74,7 @@ Instead of the code you can tap **Approve** in the notification; the button URL 
 
 ## Upstream OAuth
 
-Every user links their **own** upstream account in the portal; tokens are stored and refreshed per user and never shared. A key only reaches an OAuth upstream with its owner's token. Register `{base_url}/portal/upstream/callback` as redirect URI at the upstream's authorization server. All upstreams use this one address. If the answer of a server names its issuer (`iss`, RFC 9207), it must have the origin of `authorize_url` or `token_url`; otherwise the link is refused. If your server has another issuer, or serves several tenants, set `oauth.issuer`: then every answer must name exactly that issuer. The CLI `upstream link` (loopback redirect) links the slot used by keys without a user.
+Every user links their **own** upstream account in the portal; tokens are stored and refreshed per user and never shared. A key only reaches an OAuth upstream with its owner's token. Register `{base_url}/portal/upstream/callback` as redirect URI at the upstream's authorization server. All upstreams use this one address. If the answer of a server names its issuer (`iss`, RFC 9207), it must be exactly the expected one; otherwise the link is refused. The expected issuer is the scheme and host of `authorize_url`, for example `https://idp.example.com`. If your server has another issuer, for example with the path of a tenant or a trailing slash, set `oauth.issuer` to exactly that value: then every answer must name it. The metadata of the server shows it as `issuer`. A server that does not send `iss` works without this setting. The CLI `upstream link` (loopback redirect) links the slot used by keys without a user.
 
 ## Tool definitions
 

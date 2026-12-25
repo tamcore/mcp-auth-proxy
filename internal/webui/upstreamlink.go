@@ -109,9 +109,9 @@ func (ui *WebUI) handleUpstreamCallback(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "unknown upstream", http.StatusNotFound)
 		return
 	}
-	if !c.OAuth.IssuerFits(strings.Join(q["iss"], " "), q.Has("iss")) {
-		ui.logger.Error("upstream link refused: the answer names another issuer, or none; see oauth.issuer",
-			"upstream", l.name, "user", user.Username, "issuer", scrub.URL(q.Get("iss")))
+	if _, err := c.OAuth.Answer(r.URL.RawQuery); err != nil {
+		ui.logger.Error("upstream link refused", "upstream", l.name, "user", user.Username,
+			"error", err, "issuer", scrub.URL(q.Get("iss")))
 		ui.renderPortal(w, r, user, http.StatusBadRequest,
 			view.PortalData{Error: "Linking " + l.name + " was refused: the answer did not come from its authorization server."})
 		return

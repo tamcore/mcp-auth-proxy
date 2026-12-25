@@ -244,7 +244,9 @@ func (s *Store) Migrate(ctx context.Context, fsys fs.FS) error {
 	return nil
 }
 
-// backup snapshots an existing database before it is migrated to version.
+// backup snapshots an existing database before it is migrated to version. It
+// replaces an older snapshot of the same upgrade, which can be from before a
+// return to the old version and then lacks all later data.
 // ponytail: one file per upgrade is kept; prune by hand if the volume fills.
 func (s *Store) backup(ctx context.Context, version int) error {
 	if s.path == "" {
@@ -252,13 +254,6 @@ func (s *Store) backup(ctx context.Context, version int) error {
 	}
 	dst := fmt.Sprintf("%s.pre-v%04d.bak", s.path, version)
 	s.snapshot = dst
-	if snapshotAt(ctx, dst, version-1) { // an earlier, failed attempt already took it
-		if err := os.Chmod(dst, 0o600); err != nil {
-			return fmt.Errorf("store: restrict backup %04d: %w", version, err)
-		}
-		return nil
-	}
-	_ = os.Remove(dst) // empty, corrupt or from another schema version
 	// VACUUM INTO keeps the mode of an existing empty file, so the copy is never readable by others.
 	tmp := dst + ".tmp"
 	_ = os.Remove(tmp)
@@ -273,21 +268,6 @@ func (s *Store) backup(ctx context.Context, version int) error {
 		return fmt.Errorf("store: backup before migration %04d: %w", version, err)
 	}
 	return nil
-}
-
-// snapshotAt reports whether path is a readable database at schema version v.
-func snapshotAt(ctx context.Context, path string, v int) bool {
-	if _, err := os.Stat(path); err != nil {
-		return false
-	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
-	if err != nil {
-		return false
-	}
-	defer func() { _ = db.Close() }()
-	var got int
-	err = db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&got)
-	return err == nil && got == v
 }
 
 // matchApplied refuses a database whose recorded migrations are not exactly

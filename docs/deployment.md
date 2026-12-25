@@ -101,4 +101,6 @@ This is intended and not redacted: a secret that a client passes as an argument,
 
 ## Upgrades and backups
 
-Schema migrations run on start and are forward-only. Before it migrates an existing database, the proxy writes a snapshot `proxy.db.pre-v<N>.bak` next to it; prune old snapshots by hand. A build refuses a database newer than itself, and one whose recorded migrations (name and checksum) differ from its own. A leftover snapshot is reused only if it is a valid database at the expected version. Back up `proxy.db`, `sign.secret` and `vapid.json` together.
+Schema migrations run on start and are forward-only. Before it migrates an existing database, the proxy writes a snapshot `proxy.db.pre-v<N>.bak` next to it; prune old snapshots by hand. A build refuses a database newer than itself, and one whose recorded migrations (name and checksum) differ from its own. Each upgrade writes a new snapshot of the current data and replaces an older one of the same version step. Back up `proxy.db`, `sign.secret` and `vapid.json` together.
+
+To return to an older version, stop the proxy, move `proxy.db` with its `-wal` and `-shm` files away, copy the snapshot to `proxy.db`, and start the older version. Everything that changed after the upgrade is only in the files that you moved away. The next upgrade replaces the snapshot, so copy it first if you still need it.

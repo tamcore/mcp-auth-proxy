@@ -192,6 +192,34 @@ func TestStalledUpstreamIsNotAwaited(t *testing.T) {
 	}
 }
 
+func TestDoctorNamesAWrongConfigurationOnce(t *testing.T) {
+	p := newProgram(t, "")
+	const cause = "session_ttl"
+	for name, text := range map[string]string{
+		"wrong value": "users: [alice]\nsession_ttl: 30\n", "no YAML": "session_ttl: [\n", "no file": "",
+	} {
+		if err := os.Remove(p.config); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if text != "" {
+			if err := os.WriteFile(p.config, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, stdout, stderr := p.run(t, "doctor")
+		if code != 1 || strings.Count(stdout+stderr, "FAIL\tconfig: ") != 1 || strings.Count(stdout+stderr, "\n") != 2 ||
+			stderr != errDoctor.Error()+"\n" {
+			t.Errorf("%s: exit code %d, output %q, error %q", name, code, stdout, stderr)
+		}
+		if n := strings.Count(stdout+stderr, cause); name == "wrong value" && n != 1 {
+			t.Errorf("the setting is named %d times: %q, %q", n, stdout, stderr)
+		}
+		if _, err := os.Stat(p.state); err == nil {
+			t.Errorf("%s: doctor created the state directory", name)
+		}
+	}
+}
+
 func TestDoctor(t *testing.T) {
 	broken := func(change func(t *testing.T, db string)) func(*testing.T, program) {
 		return func(t *testing.T, p program) {

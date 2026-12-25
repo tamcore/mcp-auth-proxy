@@ -14,6 +14,8 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
+var errDoctor = errors.New("doctor: one or more checks failed")
+
 func newDoctorCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "doctor",
@@ -38,14 +40,14 @@ func runDoctor(cmd *cobra.Command) error {
 	cfg, err := loadConfig(cmd)
 	check("config", err)
 	if err != nil {
-		return err
+		return errDoctor // the check has named the cause
 	}
 	check("state dir", checkStateDir(cfg.StateDir))
 	check("sign secret", checkSignSecret(cfg.StateDir))
 	check("database", store.CheckDatabase(cmd.Context(), databasePath(cfg)))
 	check("users", usersSanity(cfg))
 	if failed {
-		return fmt.Errorf("doctor: one or more checks failed")
+		return errDoctor
 	}
 	return nil
 }

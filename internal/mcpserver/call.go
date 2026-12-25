@@ -9,7 +9,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
-	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // maxCallTime ends a call that an upstream never answers while its client
@@ -28,7 +27,7 @@ func WithRequest(ctx context.Context) context.Context {
 // is over. The SDK can take some seconds longer to cancel the call at a stalled
 // upstream; nobody waits for that.
 func (p *Proxy) callUpstream(ctx context.Context, key *store.Key,
-	upstreamName, toolName string, args json.RawMessage) (*mcp.CallToolResult, error) {
+	upstreamName, toolName, pinned string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, p.callTimeout)
 	defer cancel()
 	if request, ok := ctx.Value(requestKey{}).(context.Context); ok {
@@ -41,10 +40,7 @@ func (p *Proxy) callUpstream(ctx context.Context, key *store.Key,
 	answers := make(chan answer, 1)
 	go func() {
 		var a answer
-		a.err = p.useUpstream(ctx, key, upstreamName, func(u *upstream.Upstream) (err error) {
-			a.res, err = u.Call(ctx, toolName, args)
-			return err
-		})
+		a.res, a.err = p.forward(ctx, key, upstreamName, toolName, pinned, args)
 		answers <- a
 	}()
 	select {

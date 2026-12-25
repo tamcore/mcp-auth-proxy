@@ -145,7 +145,7 @@ func TestToolRuleFollowsTheCurrentAccessOfTheKey(t *testing.T) {
 	access(ruleGitHub)
 	wantMatch(t, st, annKey, target(search), digestRule)
 	for _, off := range []bool{true, false} {
-		if err := st.SetUserDisabled(t.Context(), annID, off); err != nil {
+		if err := st.SetUserDisabled(t.Context(), annID, off, nowUTC()); err != nil {
 			t.Fatal(err)
 		}
 		wantMatch(t, st, annKey, target(search), map[bool]string{false: digestRule}[off])

@@ -13,7 +13,7 @@ func TestStoreFailureKeepsTheCodeUsable(t *testing.T) {
 	p, notifier, key := newTestProxy(t, echoUpstream(t).URL)
 	var logs bytes.Buffer
 	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	if _, err := p.gate.Block(t.Context(), key, "echo__echo"); err != nil {
+	if _, err := p.gate.Block(t.Context(), key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	code := notifier.last().PendingOTP

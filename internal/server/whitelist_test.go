@@ -56,13 +56,13 @@ func TestWhitelistComesAfterEveryOtherCheck(t *testing.T) {
 	if err := srv.store.UpdateKeyNetworks(t.Context(), key, *key.UserID, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.store.SetUserDisabled(t.Context(), *key.UserID, true); err != nil {
+	if err := srv.store.SetUserDisabled(t.Context(), *key.UserID, true, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if got := status(); got != http.StatusUnauthorized {
 		t.Errorf("with a disabled account: %d", got)
 	}
-	if err := srv.store.SetUserDisabled(t.Context(), *key.UserID, false); err != nil {
+	if err := srv.store.SetUserDisabled(t.Context(), *key.UserID, false, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := srv.store.RevokeKey(t.Context(), key.ID, time.Now()); err != nil {

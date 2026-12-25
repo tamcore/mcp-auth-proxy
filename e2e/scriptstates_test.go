@@ -20,7 +20,7 @@ type scriptAction struct{ path, button, request, status string }
 
 func scriptActions() map[string]scriptAction {
 	return map[string]scriptAction{
-		"add passkey":  {settingsPage, "[data-passkey-add]", "**/settings/passkeys/begin", "[data-passkey-error]"},
+		"add passkey":  {settingsPage, "[data-passkey-add]", "**/settings/passkeys/confirm", "[data-passkey-error]"},
 		"tools dialog": {"/", "[data-tools=echo]", "**/portal/upstream/tools?*", "[data-tools-status]"},
 		"device":       {settingsPage, "[data-push-enable]", subscribeRoute, "[data-push-status]"},
 	}

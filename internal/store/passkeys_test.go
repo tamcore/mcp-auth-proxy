@@ -74,8 +74,11 @@ func assertPasskeyUseAndDelete(t *testing.T, st *Store, pk *Passkey, now time.Ti
 func TestPasskeyIsNotAddedAfterAnAccountChange(t *testing.T) {
 	now := nowUTC()
 	for name, change := range map[string]func(*Store) error{
-		"password": func(s *Store) error { _, err := s.SetUserPassword(t.Context(), "u_race", "new", now); return err },
-		"disable":  func(s *Store) error { return s.SetUserDisabled(t.Context(), "u_race", true, now) },
+		"password": func(s *Store) error {
+			_, err := s.SetUserPassword(t.Context(), &User{ID: "u_race", PasswordHash: "old"}, "new", now)
+			return err
+		},
+		"disable": func(s *Store) error { return s.SetUserDisabled(t.Context(), "u_race", true, now) },
 		"disable and enable": func(s *Store) error {
 			return errors.Join(s.SetUserDisabled(t.Context(), "u_race", true, now),
 				s.SetUserDisabled(t.Context(), "u_race", false, now))

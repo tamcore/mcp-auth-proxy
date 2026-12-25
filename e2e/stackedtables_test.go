@@ -23,7 +23,7 @@ func seedActivity(t *testing.T, st *store.Store) []string {
 	must(t, st.CreateUser(t.Context(), &store.User{ID: "u_long", Username: longUser, PasswordHash: "x", CreatedAt: now}))
 	alice, err := st.UserByName(t.Context(), "alice")
 	must(t, err)
-	seedKeys(t, st, "alice", 0, 6, func(i int) string { return fmt.Sprintf("Claude on laptop %d", i) })
+	seedKeys(t, st, 0, 6, func(i int) string { return fmt.Sprintf("Claude on laptop %d", i) })
 	values := []string{longName("label_"), longName("echo__tool_"), longName(`{"text":"argument_`), longName("response_")}
 	outcomes := []string{store.AuditSuccess, store.AuditToolError, store.AuditFailed, ""}
 	for i := range 2 * len(outcomes) {

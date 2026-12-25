@@ -1,1 +1,5 @@
-# linux-x64, playwright-go v0.6401.0. See .github/scripts/assert-browsers.sh.
+# linux-x64, playwright-go v0.6401.0: checksums of folders built from the files of the publishers.
+# See .github/scripts/assert-browsers.sh and docs/development.md.
+3e4f52a7436a6939c04423d40f86c2d91850295bda9eeaceafe72a024674191a  ms-playwright/chromium_headless_shell-1248
+c5a95556160c0accb3dd25f9dc70bd76e4b06359372bc56a791503be2649f86e  ms-playwright/ffmpeg-1013
+ad9fc6da25e2a9ab904c5e48a6434e80c017c59bf1a3ec6b23b14411aa7f6bf1  ms-playwright-go/1.64.1

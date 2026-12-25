@@ -145,10 +145,9 @@ func (ui *WebUI) handleDeleteUpstream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
-	if err := ui.store.DeleteUserUpstream(r.Context(), user.ID, r.PostForm.Get("id")); err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return
+	err := ui.store.DeleteUserUpstream(r.Context(), user.ID, r.PostForm.Get("id"))
+	if err == nil {
+		ui.upstreamsChanged(user.ID)
 	}
-	ui.upstreamsChanged(user.ID)
-	http.Redirect(w, r, "/", http.StatusFound)
+	ui.afterRemoval(w, r, "server", "/", err)
 }

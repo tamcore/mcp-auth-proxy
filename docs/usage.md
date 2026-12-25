@@ -26,7 +26,7 @@ At `{base_url}/login` a user logs in with username and password, or with a passk
 
 - create API keys for the globally configured MCP servers available to them, and change a key's servers later; optionally set a per-key session TTL (1m to 168h in whole seconds, e.g. `90s` or `1h30m`; empty follows `session_ttl`; a change applies from the next authorization); each key is one row with its servers, when it was last seen and when its session ends; **Manage** on the row has everything else: authorize, edit and revoke;
 - run the OAuth flow for registered clients;
-- revoke keys, delete own servers, unlink accounts and delete passkeys; the portal asks for a confirmation that names the target and the keys it affects
+- revoke keys, delete own servers, unlink accounts and delete passkeys; the portal asks for a confirmation that names the target and the keys it affects. Removing something that is already gone returns to the list;
 - add their **own** MCP servers (stored in the database, visible only to them); a URL server must answer MCP `initialize` and `tools/list` when it is added, so the proxy never talks to other URLs on a user's behalf; an own server takes precedence over a configured one with the same name, and the portal lists each name once with the server that is used. After an own server is deleted, keys that have its name use the configured one, or show the name as unavailable if there is none;
 - link their own account at an OAuth upstream ("Link my account");
 - view their **audit log**: which client called which tool with which parameters and how the call ended: success, an error from the tool, or no answer from the server (responses optional via `audit.log_responses`). The log and the counts on the admin page cover the same time, `audit.retention` (default 30 days). Older entries are removed on start and then every hour, or more often for a retention below an hour. The log has 100 calls per page.
@@ -54,7 +54,7 @@ Under **Settings** (`/settings`) users change their password (all their other br
 
    > Blocked: tool "echo__echo" on key "claude-laptop" requires a one-time code. Ask the owner for the 5-digit code from their phone notification or the web portal (expires …). Then call the `auth` tool with that code (argument `otp`) and retry this exact tool call.
 
-3. You get an ntfy push with the 5-digit code (3-minute expiry, 3 attempts) and Approve/Deny buttons; the portal shows the same request. The code and Approve both authorize the whole key for its session length, not only the tool that asked. An opened Approve or Deny link first shows the key, the tool, the expiry and the session length, and decides nothing until you confirm. A new blocked call within 30s does not push again.
+3. You get an ntfy push with the 5-digit code (3-minute expiry, 3 attempts) and Approve/Deny buttons; the portal shows the same request. The code and Approve both authorize the whole key for its session length, not only the tool that asked. An opened Approve or Deny link first shows the key, the tool, the expiry and the session length, and decides nothing until you confirm. A decision that is sent again names the earlier one, "Already approved" or "Already denied", and changes nothing. A new blocked call within 30s does not push again.
 4. The client calls `auth` with `{"otp": "12345"}`. On success:
 
    > Session authorized until 2025-01-01T20:00:00Z. Retry the tool call you were blocked on.

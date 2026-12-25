@@ -278,9 +278,8 @@ func TestApproveDenySignature(t *testing.T) {
 	if err != nil || sess.Origin != store.OriginApprove {
 		t.Fatalf("session origin: %+v %v", sess, err)
 	}
-	// Double approve is not pending anymore.
-	if err := e2.gate.Approve(ctx, ch2.ID, e2.gate.sig(ch2.ID)); !errors.Is(err, ErrNotPending) {
-		t.Fatalf("want ErrNotPending, got %v", err)
+	if err := e2.gate.Approve(ctx, ch2.ID, e2.gate.sig(ch2.ID)); !errors.Is(err, ErrApproved) {
+		t.Fatalf("second approve: want ErrApproved, got %v", err)
 	}
 }
 

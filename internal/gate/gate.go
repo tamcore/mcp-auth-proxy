@@ -28,6 +28,9 @@ var (
 	ErrExhausted    = errors.New("gate: challenge exhausted")
 	ErrBadSignature = errors.New("gate: missing or invalid signature")
 	ErrNotPending   = errors.New("gate: challenge is not pending")
+	// ErrApproved, ErrDenied: somebody already decided the challenge.
+	ErrApproved = errors.New("gate: challenge already approved")
+	ErrDenied   = errors.New("gate: challenge already denied")
 	// ErrSuperseded: a newer request or a change of the key's authorization
 	// replaced the challenge before anyone decided it.
 	ErrSuperseded = errors.New("gate: challenge superseded")
@@ -282,7 +285,20 @@ func (g *Gate) undecided(ctx context.Context, id string, err error) error {
 	if !errors.Is(err, store.ErrNotPending) {
 		return err
 	}
-	if ch, lerr := g.store.ChallengeByID(ctx, id); lerr == nil && ch.Status == store.ChallengeSuperseded {
+	if ch, lerr := g.store.ChallengeByID(ctx, id); lerr == nil {
+		return closedError(ch.Status)
+	}
+	return ErrNotPending
+}
+
+// closedError explains why a challenge no longer waits for a decision.
+func closedError(status string) error {
+	switch status {
+	case store.ChallengeApproved:
+		return ErrApproved
+	case store.ChallengeDenied:
+		return ErrDenied
+	case store.ChallengeSuperseded:
 		return ErrSuperseded
 	}
 	return ErrNotPending

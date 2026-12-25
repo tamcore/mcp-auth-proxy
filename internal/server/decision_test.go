@@ -152,11 +152,42 @@ func TestLinkThatDecidesNothingShowsNoContext(t *testing.T) {
 	}{
 		"wrong signature": {withOtherSignature(link), http.StatusForbidden},
 		"no signature":    {link[:strings.Index(link, "?")], http.StatusForbidden},
-		"decided before":  {link, http.StatusNotFound},
+		"decided before":  {link, http.StatusGone},
 	} {
 		code, body := send(t, ts, http.MethodGet, tc.link)
 		if code != tc.want || strings.Contains(body, "laptop") || strings.Contains(body, "<form method=\"post\"") {
 			t.Errorf("%s: status %d, want %d without a form or the key", name, code, tc.want)
+		}
+	}
+}
+
+func TestRepeatedDecisionNamesTheEarlierOne(t *testing.T) {
+	s := newTestSrv(t)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	challenges := openRequests(t, s)
+	for id, tc := range map[string]struct{ first, want, status string }{
+		shortKey:   {s.gate.ApproveURL(challenges[shortKey].ID), "Already approved", store.ChallengeApproved},
+		defaultKey: {s.gate.DenyURL(challenges[defaultKey].ID), "Already denied", store.ChallengeDenied},
+	} {
+		if code, _ := send(t, ts, http.MethodPost, tc.first); code != http.StatusOK {
+			t.Fatalf("%s: first decision: status %d", id, code)
+		}
+		before, _ := s.webuiStore().GetSession(t.Context(), id, time.Now().UTC())
+		for _, link := range []string{s.gate.ApproveURL(challenges[id].ID), s.gate.DenyURL(challenges[id].ID)} {
+			for _, method := range []string{http.MethodPost, http.MethodGet} {
+				code, body := send(t, ts, method, link)
+				if code != http.StatusGone || !strings.Contains(body, tc.want) || strings.Contains(body, "Not found") {
+					t.Errorf("%s: %s after the decision: status %d without %q", id, method, code, tc.want)
+				}
+			}
+		}
+		after, _ := s.webuiStore().GetSession(t.Context(), id, time.Now().UTC())
+		if (before == nil) != (after == nil) || before != nil && *before != *after {
+			t.Errorf("%s: the session changed from %+v to %+v", id, before, after)
+		}
+		if got, err := s.webuiStore().ChallengeByID(t.Context(), challenges[id].ID); err != nil || got.Status != tc.status {
+			t.Errorf("%s: %+v, %v, want status %s", id, got, err, tc.status)
 		}
 	}
 }

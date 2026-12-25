@@ -36,7 +36,10 @@
       return false;
     }
     const focused = region.contains(document.activeElement) && document.activeElement.closest("form")?.action;
+    // A decision that still waits for its answer must not be sent again.
+    const sent = [...region.querySelectorAll("form[data-sent]")].map((f) => f.action);
     region.replaceChildren(...next.childNodes);
+    for (const f of region.querySelectorAll("form")) if (sent.includes(f.action)) f.dataset.sent = "1";
     region.hidden = next.hidden;
     region.dataset.rev = next.dataset.rev;
     window.proxyUI.localTimes();

@@ -40,10 +40,8 @@ func (g *Gate) openChallenge(ctx context.Context, id, sig string) (*store.Challe
 		return nil, err
 	}
 	switch {
-	case ch.Status == store.ChallengeSuperseded:
-		return nil, ErrSuperseded
 	case ch.Status != store.ChallengePending:
-		return nil, ErrNotPending
+		return nil, closedError(ch.Status)
 	case !g.now().Before(ch.ExpiresAt):
 		return nil, ErrExpired
 	}

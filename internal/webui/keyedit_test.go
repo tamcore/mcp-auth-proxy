@@ -108,8 +108,9 @@ func TestRemoveRevokedKeyAndAuthzExpiry(t *testing.T) {
 	if !strings.Contains(portalBody(t, ts, bob), `action="/portal/key/delete"`) {
 		t.Fatal("revoked key must offer Remove")
 	}
-	if code := remove(login(t, ts, testAlice, linkPw)); code != http.StatusNotFound {
-		t.Fatalf("foreign key removal: want 404, got %d", code)
+	remove(login(t, ts, testAlice, linkPw))
+	if _, err := st.KeyByID(ctx, key.ID); err != nil {
+		t.Fatalf("another user removed the key: %v", err)
 	}
 	if code := remove(bob); code != http.StatusSeeOther {
 		t.Fatalf("revoked key removal: want 303, got %d", code)

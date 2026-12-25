@@ -17,6 +17,7 @@ import (
 const (
 	minPasswordLen   = 8
 	maxPasswordBytes = 72 // bcrypt rejects longer passwords
+	settingsPath     = "/settings"
 )
 
 func (ui *WebUI) handleSettings(w http.ResponseWriter, r *http.Request) {

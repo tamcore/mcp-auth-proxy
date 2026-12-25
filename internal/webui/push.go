@@ -133,14 +133,9 @@ func (ui *WebUI) handlePushDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseForm()
 	id := r.PostForm.Get("id")
-	if err := ui.store.DeletePushSubscription(r.Context(), id, user.ID); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			http.Error(w, "not found", http.StatusNotFound)
-			return
-		}
-		http.Error(w, "could not remove the device", http.StatusInternalServerError)
-		return
+	err := ui.store.DeletePushSubscription(r.Context(), id, user.ID)
+	if err == nil {
+		ui.logger.Info("push device removed", "user", user.Username, "subscription", id)
 	}
-	ui.logger.Info("push device removed", "user", user.Username, "subscription", id)
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	ui.afterRemoval(w, r, "device", settingsPath, err)
 }

@@ -26,6 +26,7 @@ const (
 	cursorKey, benRule   = "k_cursor", "k_ben"
 	digestID, codePrompt = "r_digest", "requires a one-time code"
 	argMark              = "argument-mark"
+	probeKey             = "probe"
 )
 
 func digestTools() []string { return []string{ghSearch, "list_issues", "list_pull_requests"} }
@@ -98,7 +99,7 @@ func (e *ruleEnv) use(c config.UpstreamConfig, key string) {
 func (e *ruleEnv) allow(keys []string, tools ...string) {
 	e.t.Helper()
 	owner := annID
-	probe := &store.Key{ID: "probe", UserID: &owner}
+	probe := &store.Key{ID: probeKey, UserID: &owner}
 	r := &store.ToolRule{ID: digestID, UserID: owner, KeyIDs: keys, AllKeys: keys == nil, CreatedAt: time.Now()}
 	for _, tool := range tools {
 		r.Tools = append(r.Tools, store.ToolTarget{Provider: e.providerOf(e.t.Context(), probe, ghServer),

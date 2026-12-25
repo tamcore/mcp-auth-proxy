@@ -48,9 +48,14 @@ func Resolve(configured []config.UpstreamConfig, own []*store.UserUpstream, user
 	return out
 }
 
-// Reaches reports whether t is a tool of exactly one of these servers and links.
-func Reaches(servers []Reachable, t store.ToolTarget) bool {
-	return t.Provider != "" && slices.ContainsFunc(servers, func(r Reachable) bool {
-		return r.Name == t.Server && r.Identity == t.Provider
+// Reaches reports whether one of these servers and links is exactly this one.
+func Reaches(servers []Reachable, provider, server string) bool {
+	return IndexOf(servers, provider, server) >= 0
+}
+
+// IndexOf returns the index of exactly this server and link, or -1.
+func IndexOf(servers []Reachable, provider, server string) int {
+	return slices.IndexFunc(servers, func(r Reachable) bool {
+		return provider != "" && r.Name == server && r.Identity == provider
 	})
 }

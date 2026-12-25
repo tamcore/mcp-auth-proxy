@@ -258,7 +258,7 @@ func assertUpgradedView(t *testing.T, st *Store, start time.Time) {
 	for _, p := range pending {
 		got[p.ID] = true
 	}
-	if len(got) != 0 { // migration 0021 ends open requests
+	if len(got) != 0 { // migration 0022 ends open requests
 		t.Errorf("open requests on the portal: %v", got)
 	}
 	stats, err := st.ActivityStats(t.Context(), now, time.Time{})

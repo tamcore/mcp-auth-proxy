@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -188,21 +189,32 @@ func TestWhitelistFormRefusesIncompleteAndForeignChoices(t *testing.T) {
 	}
 }
 
+// saveUnavailable gives alice a rule with a tool that is not offered and a key
+// that is then revoked, and replaces the server.
+func (e *ruleUI) saveUnavailable() {
+	e.t.Helper()
+	ctx, now := e.t.Context(), time.Now()
+	if err := errors.Join(
+		e.st.SaveToolRule(ctx, &store.ToolRule{ID: "r_old", UserID: "u_" + testAlice, Name: digest,
+			KeyIDs: []string{aliceKey, aliceTablet}, Tools: []store.ToolTarget{e.target(lampTool), e.target("gone")},
+			CreatedAt: now}, true),
+		e.st.RevokeKey(ctx, aliceTablet, now),
+		e.st.CreateUserUpstream(ctx, &store.UserUpstream{ID: ownLamp, UserID: "u_" + testAlice, Name: lamp,
+			URL: e.lamp.URL, CreatedAt: now}),
+	); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
 func TestWhitelistKeepsWhatIsUnavailableUntilItIsCleared(t *testing.T) {
 	e := newRuleUI(t)
 	form := e.form(scopeSelected, aliceKey, aliceTablet)
 	gone := e.ui.toolValue(e.target("gone")) // the server does not offer it now
 	form.Add(toolField, gone)
-	if code, body := e.save(form); code != http.StatusSeeOther {
-		t.Fatalf("add: %d %s", code, body)
+	if code, body := e.save(form); code != http.StatusBadRequest || !strings.Contains(body, "does not offer lamp__gone") {
+		t.Fatalf("a tool that is not offered: %d %s", code, body)
 	}
-	if err := e.st.RevokeKey(t.Context(), aliceTablet, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	own := &store.UserUpstream{ID: ownLamp, UserID: "u_" + testAlice, Name: lamp, URL: e.lamp.URL, CreatedAt: time.Now()}
-	if err := e.st.CreateUserUpstream(t.Context(), own); err != nil { // replaces the configured one
-		t.Fatal(err)
-	}
+	e.saveUnavailable()
 	id := e.rules(testAlice)[0].ID
 	if body := e.page(""); !strings.Contains(body, "rule-stale") || !strings.Contains(body, "(revoked)") {
 		t.Error("the list does not mark what is unavailable")

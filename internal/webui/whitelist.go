@@ -1,16 +1,15 @@
 package webui
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
@@ -25,6 +24,12 @@ const (
 	clientField    = "client"
 	toolField      = "tool"
 	maxRuleNameLen = 80
+	maxPatterns    = 20
+
+	patternField    = "pattern"     // the patterns that the form shows
+	futureField     = "future"      // those that also cover future tools
+	newPatternField = "new_pattern" // text for one more
+	previewField    = "preview"     // the button for it
 )
 
 // whitelist is what the page and its form work on: the user's rules, keys and
@@ -34,13 +39,17 @@ type whitelist struct {
 	keys    []*store.Key
 	servers []upstream.Reachable
 	value   func(store.ToolTarget) string // toolValue
+	sign    func(string) string
+	// catalog asks the servers for their tools, once.
+	catalog func() []listing
 }
 
 func (ui *WebUI) loadWhitelist(ctx context.Context, user *store.User) (*whitelist, error) {
 	rules, rulesErr := ui.store.ListToolRules(ctx, user.ID)
 	keys, keysErr := ui.store.KeysOfUser(ctx, user.ID)
 	servers, serversErr := ui.userServers(ctx, user)
-	return &whitelist{rules: rules, keys: keys, servers: servers, value: ui.toolValue},
+	return &whitelist{rules: rules, keys: keys, servers: servers, value: ui.toolValue, sign: ui.sessions.sign,
+			catalog: sync.OnceValue(func() []listing { return ui.toolCatalog(ctx, user, servers) })},
 		errors.Join(rulesErr, keysErr, serversErr)
 }
 
@@ -54,10 +63,11 @@ func (l *whitelist) rule(id string) *store.ToolRule {
 
 func newRuleID() string { return "r_" + strings.ToLower(rand.Text()[:16]) }
 
-// toolValue names a tool of an exact server in the form. The provider is keyed,
-// because it is a fingerprint of an address or command that the page hides.
+// toolValue names a tool of an exact server in the form. The hash is keyed: only
+// a tool that a page showed has a value, and the page hides the provider, which
+// is a fingerprint of an address or command.
 func (ui *WebUI) toolValue(t store.ToolTarget) string {
-	return ui.sessions.sign("rule-tool\x00" + t.Provider)[:32] + " " + t.Tool
+	return ui.sessions.sign(fmt.Sprintf("rule-tool\x00%q %q %q", t.Provider, t.Server, t.Tool))[:32] + " " + t.Tool
 }
 
 // handleWhitelist shows the rules, and the form for a new or an existing one.
@@ -79,7 +89,11 @@ func (ui *WebUI) handleWhitelist(w http.ResponseWriter, r *http.Request) {
 	} else if q.Has("add") {
 		open = &store.ToolRule{}
 	}
-	ui.renderWhitelist(w, r, user, list, open, nil)
+	if open == nil {
+		ui.renderWhitelist(w, user, list, nil)
+		return
+	}
+	ui.renderWhitelist(w, user, list, &ruleForm{rule: open})
 }
 
 func (ui *WebUI) whitelistFor(w http.ResponseWriter, r *http.Request, user *store.User) (*whitelist, bool) {
@@ -92,23 +106,36 @@ func (ui *WebUI) whitelistFor(w http.ResponseWriter, r *http.Request, user *stor
 	return list, true
 }
 
-// renderWhitelist shows the page with the form for open, if any, and the error
-// that refused it.
-func (ui *WebUI) renderWhitelist(w http.ResponseWriter, r *http.Request, user *store.User, list *whitelist,
-	open *store.ToolRule, invalid *fieldError) {
+// ruleForm is the open form. shown has the patterns on it that the rule does not
+// have, text what the user entered as a new one, invalid why it was refused.
+type ruleForm struct {
+	rule    *store.ToolRule
+	shown   []store.ToolPattern
+	text    string
+	invalid *fieldError
+	// warning says what changed in the selection since the user saw it. unseen
+	// has the submitted values of the patterns that this is about: a preview of
+	// another pattern does not count as a review of them.
+	warning string
+	unseen  map[store.ToolPattern]string
+}
+
+// renderWhitelist shows the page, with the form if it is not nil.
+func (ui *WebUI) renderWhitelist(w http.ResponseWriter, user *store.User, list *whitelist, form *ruleForm) {
 	data := view.WhitelistData{}
 	for _, rule := range list.rules {
 		data.Rules = append(data.Rules, list.listed(rule))
 	}
 	status := http.StatusOK
-	if open != nil {
-		answers := ui.toolCatalog(r.Context(), user, list.servers)
+	if form != nil {
+		open := form.rule
 		data.Editor = &view.RuleEditor{ID: open.ID, Name: open.Name, AllKeys: open.AllKeys,
-			Keys: list.keyChoices(open), Servers: list.toolChoices(open, answers)}
-	}
-	if invalid != nil {
-		data.Editor.Field, data.Editor.Message = invalid.field, invalid.message
-		status = http.StatusBadRequest
+			Keys: list.keyChoices(open), Servers: list.toolChoices(open, list.catalog()),
+			Patterns: list.patternRows(form), PatternText: form.text, Warning: form.warning}
+		if form.invalid != nil {
+			data.Editor.Field, data.Editor.Message = form.invalid.field, form.invalid.message
+			status = http.StatusBadRequest
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store") // the list must show what applies now
 	ui.pages.Render(w, status, "whitelist", page("Tool whitelist", user, data))
@@ -122,9 +149,14 @@ func (l *whitelist) listed(r *store.ToolRule) view.Rule {
 		}
 	}
 	for _, t := range r.Tools {
-		missing := !upstream.Reaches(l.servers, t)
+		missing := !upstream.Reaches(l.servers, t.Provider, t.Server)
 		out.Stale = out.Stale || missing
 		out.Tools = append(out.Tools, view.RuleTool{Name: t.FullName(), Missing: missing})
+	}
+	for _, p := range r.Patterns {
+		missing := !upstream.Reaches(l.servers, p.Provider, p.Server)
+		out.Stale = out.Stale || missing
+		out.Patterns = append(out.Patterns, view.RulePattern{Name: p.FullName(), Future: true, Missing: missing})
 	}
 	return out
 }
@@ -156,12 +188,13 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 	for i := range l.servers {
 		c := &l.servers[i]
 		s := view.RuleServer{Name: c.Name, Problem: answers[i].problem}
-		for _, name := range answers[i].tools {
-			t := store.ToolTarget{Provider: c.Identity, Server: c.Name, Tool: name}
-			s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: name, Selected: slices.Contains(r.Tools, t)})
+		for _, listed := range answers[i].tools {
+			t := store.ToolTarget{Provider: c.Identity, Server: c.Name, Tool: listed.name}
+			s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: listed.name, Writes: !listed.readOnly,
+				Selected: slices.Contains(r.Tools, t), Covered: coveredBy(r.Patterns, t)})
 		}
 		for _, t := range r.Tools {
-			if t.Provider == c.Identity && !slices.Contains(answers[i].tools, t.Tool) {
+			if t.Provider == c.Identity && !answers[i].offers(t.Tool) {
 				s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: t.Tool, Missing: true, Selected: true})
 			}
 		}
@@ -169,7 +202,7 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 	}
 	last := ""
 	for _, t := range r.Tools { // sorted by server and provider
-		if upstream.Reaches(l.servers, t) {
+		if upstream.Reaches(l.servers, t.Provider, t.Server) {
 			continue
 		}
 		if t.Provider != last {
@@ -181,76 +214,6 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 		s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: t.Tool, Missing: true, Selected: true})
 	}
 	return out
-}
-
-// parseRule reads the form. The rule has the valid input also if the form is
-// refused. saved is the rule that it replaces, nil for a new one: what the user
-// cannot choose any more may only stay.
-func (l *whitelist) parseRule(f url.Values, saved *store.ToolRule) (*store.ToolRule, *fieldError) {
-	if saved == nil {
-		saved = &store.ToolRule{}
-	}
-	scope := f.Get(scopeField)
-	r := &store.ToolRule{ID: f.Get("id"), Name: strings.TrimSpace(f.Get(nameField)), AllKeys: scope == scopeAll}
-	var badKeys, badTools *fieldError
-	r.KeyIDs, badKeys = l.chosenKeys(scope, f[clientField], saved)
-	r.Tools, badTools = l.chosenTools(f[toolField], saved)
-	if utf8.RuneCountInString(r.Name) > maxRuleNameLen {
-		return r, &fieldError{nameField, "Use at most 80 characters for the name."}
-	}
-	return r, cmp.Or(badKeys, badTools)
-}
-
-func (l *whitelist) chosenKeys(scope string, chosen []string, saved *store.ToolRule) ([]string, *fieldError) {
-	var ids []string
-	for _, k := range l.keys {
-		if slices.Contains(chosen, k.ID) && (!k.Revoked() || slices.Contains(saved.KeyIDs, k.ID)) {
-			ids = append(ids, k.ID)
-		}
-	}
-	isUnknown := func(id string) bool { return !slices.Contains(ids, id) }
-	switch {
-	case scope == scopeAll:
-		return ids, nil
-	case scope != scopeSelected:
-		return ids, &fieldError{scopeField, "Choose selected clients or all your clients."}
-	case slices.ContainsFunc(chosen, isUnknown):
-		return ids, &fieldError{scopeField, "A selected client is not available any more. Check the selection."}
-	case len(ids) == 0:
-		return ids, &fieldError{scopeField, "Choose at least one client."}
-	}
-	return ids, nil
-}
-
-func (l *whitelist) chosenTools(chosen []string, saved *store.ToolRule) (tools []store.ToolTarget, bad *fieldError) {
-	for _, value := range chosen {
-		t, ok := l.chosenTool(value, saved)
-		if !ok {
-			bad = &fieldError{toolField, "The server of a selected tool changed after you opened the form. " +
-				"Check the selection."}
-		} else if !slices.Contains(tools, t) {
-			tools = append(tools, t)
-		}
-	}
-	if len(chosen) == 0 {
-		bad = &fieldError{toolField, "Choose at least one tool."}
-	}
-	return tools, bad
-}
-
-func (l *whitelist) chosenTool(value string, saved *store.ToolRule) (store.ToolTarget, bool) {
-	_, tool, _ := strings.Cut(value, " ")
-	for i := range l.servers {
-		t := store.ToolTarget{Provider: l.servers[i].Identity, Server: l.servers[i].Name, Tool: tool}
-		if tool != "" && t.Provider != "" && l.value(t) == value {
-			return t, true
-		}
-	}
-	i := slices.IndexFunc(saved.Tools, func(t store.ToolTarget) bool { return l.value(t) == value })
-	if i < 0 {
-		return store.ToolTarget{}, false
-	}
-	return saved.Tools[i], true
 }
 
 // handleSaveRule creates a rule, or replaces the one that the form names.
@@ -273,11 +236,16 @@ func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this rule does not exist any more", http.StatusNotFound)
 		return
 	}
-	rule, invalid := list.parseRule(r.PostForm, saved)
-	if invalid != nil {
-		ui.renderWhitelist(w, r, user, list, rule, invalid)
+	form := list.parseRule(r.PostForm, saved)
+	if text := strings.TrimSpace(r.PostForm.Get(newPatternField)); text != "" || r.PostForm.Has(previewField) {
+		ui.renderWhitelist(w, user, list, list.preview(text, form))
 		return
 	}
+	if form.invalid != nil {
+		ui.renderWhitelist(w, user, list, form.reviewed())
+		return
+	}
+	rule := form.rule
 	rule.UserID, rule.CreatedAt = user.ID, time.Now().UTC()
 	if saved == nil {
 		rule.ID = newRuleID()
@@ -296,11 +264,11 @@ func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.logger.Info("tool rule saved", "rule", rule.ID, "user", user.Username, "all_keys", rule.AllKeys,
-		"keys", rule.KeyIDs, "tools", fullNames(rule.Tools))
+		"keys", rule.KeyIDs, "tools", fullNames(rule.Tools), "future_patterns", fullNames(rule.Patterns))
 	http.Redirect(w, r, whitelistPath+"#"+rule.ID, http.StatusSeeOther)
 }
 
-func fullNames(tools []store.ToolTarget) []string {
+func fullNames[T interface{ FullName() string }](tools []T) []string {
 	out := make([]string, len(tools))
 	for i, t := range tools {
 		out[i] = t.FullName()

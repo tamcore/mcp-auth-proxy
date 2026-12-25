@@ -174,7 +174,7 @@ func TestRequestIsForOneServer(t *testing.T) {
 
 func TestMigrationKeepsSessionsAndEndsRequests(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "proxy.db")
-	old, now := openBefore(t, path, "0021_server_sessions.sql"), nowUTC()
+	old, now := openBefore(t, path, "0022_server_sessions.sql"), nowUTC()
 	seedTwoServers(t, old)
 	end := now.Add(time.Hour)
 	for _, q := range []struct {

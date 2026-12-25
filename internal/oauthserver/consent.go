@@ -1,7 +1,6 @@
 package oauthserver
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/ui"
-	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // AuthorizeURI rebuilds the local authorize request that a consent form was
@@ -39,10 +37,6 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 	if g.user != nil {
 		account = g.user.Username
 	}
-	allowed := make([]string, len(g.allowed))
-	for i, t := range g.allowed {
-		allowed[i] = t.FullName()
-	}
 	s.pages.Render(w, status, "consent", ui.Page{Title: "Authorize identity", Data: ui.ConsentData{
 		Client:        name,
 		ClientID:      p.clientID,
@@ -51,44 +45,13 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 		State:         p.state,
 		Account:       account,
 		Servers:       g.servers,
-		Allowed:       allowed,
+		Allowed:       g.effective.toolNames(),
+		Patterns:      s.patternsOn(r.Context(), g),
 		SessionTTL:    ui.FormatDuration(s.cfg.SessionTTL),
 		Grantee:       g.ref(),
 		Changed:       changed,
 		Label:         r.PostForm.Get("label"),
 	}})
-}
-
-// allowedByRules returns the tools that rules for all clients of the user let a
-// new key with these servers call without a code. Like the gate, it ignores what
-// a rule has for another server or link.
-func (s *Server) allowedByRules(ctx context.Context, user *store.User, servers []string) ([]store.ToolTarget, error) {
-	rules, err := s.store.ListToolRules(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	reachable, err := upstream.ReachableBy(ctx, s.store, user, s.cfg.Upstreams)
-	if err != nil {
-		return nil, err
-	}
-	var out []store.ToolTarget
-	for _, rule := range rules {
-		for _, t := range rule.Tools {
-			if rule.AllKeys && slices.Contains(servers, t.Server) && upstream.Reaches(reachable, t) {
-				out = append(out, t)
-			}
-		}
-	}
-	slices.SortFunc(out, func(a, b store.ToolTarget) int { return strings.Compare(a.FullName(), b.FullName()) })
-	return slices.Compact(out), nil
-}
-
-// grantee is who gets the new key, for which servers, and which tools the key can
-// call at once. user is nil only if the server runs without accounts.
-type grantee struct {
-	user    *store.User
-	servers []string
-	allowed []store.ToolTarget
 }
 
 var errNoAccount = errors.New("no account for the request")
@@ -106,18 +69,22 @@ func (s *Server) granteeOf(r *http.Request) (*grantee, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &grantee{user: u, servers: servers, allowed: allowed}, nil
+	return &grantee{user: u, servers: servers, effective: *allowed}, nil
 }
 
-// ref identifies the account, the servers and the tools that a consent page
-// showed, so that its form cannot grant anything else.
+// ref identifies the account, the servers, the tools and the patterns that a
+// consent page showed, so that its form cannot grant anything else. A pattern
+// covers tools that come later, so its current matches are not part of it.
 func (g *grantee) ref() string {
 	parts := slices.Clone(g.servers)
 	if g.user != nil {
 		parts = append(parts, "", g.user.ID)
 	}
-	for _, t := range g.allowed {
-		parts = append(parts, t.Provider, t.Server, t.Tool)
+	for _, t := range g.effective.tools {
+		parts = append(parts, "tool", t.Provider, t.Server, t.Tool)
+	}
+	for _, p := range g.effective.patterns {
+		parts = append(parts, "pattern", p.Provider, p.Server, p.Pattern)
 	}
 	return store.HashSecret(strings.Join(parts, "\x00"))
 }

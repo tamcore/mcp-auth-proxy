@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -77,8 +78,35 @@ func (ui *WebUI) serverTools(ctx context.Context, user *store.User,
 
 // listing is what one server answered for the rule editor.
 type listing struct {
-	tools   []string
+	tools   []listedTool
 	problem string
+}
+
+// listedTool is a tool that a server offers. readOnly is the server's claim.
+type listedTool struct {
+	name     string
+	readOnly bool
+}
+
+func (l *listing) offers(tool string) bool {
+	return slices.ContainsFunc(l.tools, func(t listedTool) bool { return t.name == tool })
+}
+
+// ToolNames asks servers of the user at the same time for the names of their
+// tools. A server that did not answer in time is missing in the result.
+func (ui *WebUI) ToolNames(ctx context.Context, user *store.User, servers []upstream.Reachable) map[string][]string {
+	out := map[string][]string{}
+	for i, answer := range ui.toolCatalog(ctx, user, servers) {
+		if answer.problem != "" {
+			continue
+		}
+		names := make([]string, len(answer.tools))
+		for j, t := range answer.tools {
+			names[j] = t.name
+		}
+		out[servers[i].Name] = names
+	}
+	return out
 }
 
 func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []upstream.Reachable) []listing {
@@ -94,7 +122,7 @@ func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []up
 			tools, problem := ui.serverTools(ctx, user, c.UpstreamConfig)
 			out[i].problem = problem
 			for _, t := range tools {
-				out[i].tools = append(out[i].tools, t.Name)
+				out[i].tools = append(out[i].tools, listedTool{t.Name, t.Annotations != nil && t.Annotations.ReadOnlyHint})
 			}
 		})
 	}

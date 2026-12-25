@@ -230,6 +230,14 @@ type AdminData struct {
 	Retention string
 }
 
+// ConsentPattern is a pattern with the tools that it matches now. Unknown says
+// that the server did not answer.
+type ConsentPattern struct {
+	Name    string
+	Matches []string
+	Unknown bool
+}
+
 // ConsentData feeds consent.tmpl.
 type ConsentData struct {
 	Client        string
@@ -243,6 +251,8 @@ type ConsentData struct {
 	// Allowed lists the tools that whitelist rules for all clients of the
 	// account let the new key call without a code.
 	Allowed []string
+	// Patterns are those of the same rules that also cover future tools.
+	Patterns []ConsentPattern
 	// Grantee binds the form to the account and servers on the page.
 	Grantee string
 	// Changed says that they differ from those on the submitted page.

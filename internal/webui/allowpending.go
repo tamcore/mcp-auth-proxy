@@ -93,10 +93,12 @@ func markWhitelisted(keys []view.Key, rules []*store.ToolRule, servers []upstrea
 	for i := range keys {
 		k := &keys[i]
 		k.Whitelisted = !k.Revoked && slices.ContainsFunc(rules, func(r *store.ToolRule) bool {
+			covers := func(provider, server string) bool {
+				return k.Has(server) && upstream.Reaches(servers, provider, server)
+			}
 			return (r.AllKeys || slices.Contains(r.KeyIDs, k.ID)) &&
-				slices.ContainsFunc(r.Tools, func(t store.ToolTarget) bool {
-					return k.Has(t.Server) && upstream.Reaches(servers, t)
-				})
+				(slices.ContainsFunc(r.Tools, func(t store.ToolTarget) bool { return covers(t.Provider, t.Server) }) ||
+					slices.ContainsFunc(r.Patterns, func(p store.ToolPattern) bool { return covers(p.Provider, p.Server) }))
 		})
 	}
 }

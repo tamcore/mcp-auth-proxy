@@ -111,10 +111,12 @@ window.matchMedia = (q) => q.includes("standalone") ? { matches: true, addEventL
 }
 
 // markControls gives each control in main that Tab must reach a name without
-// any of its content, and returns the names.
+// any of its content, and returns the names. A radio group is one stop: its
+// checked button.
 const markControls = `() => [...document.querySelectorAll(
     "main :is(a[href], button, input, select, textarea, summary, [tabindex]):not([type=hidden], [tabindex='-1'])")]
   .filter((el) => el.checkVisibility() && !el.disabled)
+  .filter((el) => el.type !== "radio" || el.checked || !el.form.querySelector('[name="' + el.name + '"]:checked'))
   .map((el, i) => (el.dataset.testControl = i + " " + el.tagName.toLowerCase() + (el.type ? ":" + el.type : "")))`
 
 // tabbedControl returns the name of the focused control and whether its focus

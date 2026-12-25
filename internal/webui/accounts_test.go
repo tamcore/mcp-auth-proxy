@@ -87,7 +87,7 @@ func TestFullCeremonyMapDropsTheOldestInsteadOfRefusing(t *testing.T) {
 	for range maxCeremonies {
 		c.m[strings.Repeat("x", len(c.m)+1)] = ceremony{deadline: time.Now().Add(time.Duration(len(c.m)+1) * time.Second)}
 	}
-	if err := c.start(httptest.NewRecorder(), &webauthn.SessionData{}, ""); err != nil {
+	if err := c.start(httptest.NewRecorder(), loginCeremony, &webauthn.SessionData{}, ""); err != nil {
 		t.Fatalf("a flood must not lock out a new login: %v", err)
 	}
 	if _, ok := c.m["x"]; ok || len(c.m) != maxCeremonies {
@@ -97,9 +97,9 @@ func TestFullCeremonyMapDropsTheOldestInsteadOfRefusing(t *testing.T) {
 
 func TestLoginFloodCannotEvictARegistration(t *testing.T) {
 	c := &ceremonies{m: map[string]ceremony{}}
-	c.m["reg"] = ceremony{userID: "u1", deadline: time.Now().Add(time.Second)}
+	c.m["reg"] = ceremony{kind: registerCeremony, owner: "u1", deadline: time.Now().Add(time.Second)}
 	for range maxCeremonies + 5 {
-		if err := c.start(httptest.NewRecorder(), &webauthn.SessionData{}, ""); err != nil {
+		if err := c.start(httptest.NewRecorder(), loginCeremony, &webauthn.SessionData{}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

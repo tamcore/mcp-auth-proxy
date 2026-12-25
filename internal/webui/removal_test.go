@@ -21,11 +21,11 @@ func seedRemovable(t *testing.T, st *store.Store) map[string]string {
 		UserID: &alice.ID}
 	server := &store.UserUpstream{ID: "us_gone", UserID: alice.ID, Name: "mine", URL: "https://mcp.example/1"}
 	device := &store.PushSubscription{ID: "ps_gone", UserID: alice.ID, Endpoint: "https://push.example/a", CreatedAt: now}
-	passkey := &store.Passkey{ID: []byte("pk_gone"), UserID: alice.ID, Name: "n", Credential: "{}", CreatedAt: now}
+	passkey := &store.Passkey{ID: []byte("pk_gone"), Name: "n", Credential: "{}", CreatedAt: now}
 	for _, err := range []error{
 		st.CreateKey(t.Context(), key), st.RevokeKey(t.Context(), key.ID, now),
 		st.CreateUserUpstream(t.Context(), server), st.SavePushSubscription(t.Context(), device),
-		st.AddPasskey(t.Context(), passkey),
+		st.AddPasskey(t.Context(), alice, passkey),
 	} {
 		if err != nil {
 			t.Fatal(err)

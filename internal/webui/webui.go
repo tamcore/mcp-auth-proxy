@@ -32,6 +32,7 @@ type WebUI struct {
 	webauthn   *webauthn.WebAuthn
 	ceremonies *ceremonies
 	logins     *loginLimiter
+	confirms   *loginLimiter // by user ID
 	// passwordChecks holds a token per running bcrypt comparison.
 	passwordChecks chan struct{}
 	logger         *slog.Logger
@@ -68,6 +69,7 @@ func New(st *store.Store, cfg *config.Config, signSecret []byte, pages *view.Ren
 		webauthn:       wa,
 		ceremonies:     &ceremonies{m: map[string]ceremony{}, secure: secure},
 		logins:         newLoginLimiter(nil),
+		confirms:       newLoginLimiter(nil),
 		passwordChecks: make(chan struct{}, maxPasswordChecks),
 		store:          st,
 		cfg:            cfg,
@@ -117,6 +119,7 @@ func (ui *WebUI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /portal/pending", ui.handlePendingIDs)
 	mux.HandleFunc("GET /settings", ui.handleSettings)
 	mux.HandleFunc("POST /settings/password", ui.handlePasswordChange)
+	mux.HandleFunc("POST /settings/passkeys/confirm", ui.handlePasskeyConfirm)
 	mux.HandleFunc("POST /settings/passkeys/begin", ui.handlePasskeyBegin)
 	mux.HandleFunc("POST /settings/passkeys/finish", ui.handlePasskeyFinish)
 	mux.HandleFunc("POST /settings/passkeys/delete", ui.handlePasskeyDelete)

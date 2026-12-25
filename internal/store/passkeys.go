@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -19,13 +20,21 @@ type Passkey struct {
 
 const passkeyColumns = `id, user_id, name, credential, created_at, last_used_at`
 
-// AddPasskey stores a newly registered passkey.
-func (s *Store) AddPasskey(ctx context.Context, p *Passkey) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO passkeys (id, user_id, name, credential, created_at) VALUES (?, ?, ?, ?, ?)`,
-		p.ID, p.UserID, p.Name, p.Credential, FormatTime(p.CreatedAt))
+// AddPasskey stores a newly registered passkey of user. If the password was
+// changed, the user disabled or their logins ended since user was read, it
+// stores nothing and returns ErrNotFound, so a passkey cannot slip in beside a
+// reset.
+func (s *Store) AddPasskey(ctx context.Context, user *User, p *Passkey) error {
+	res, err := s.db.ExecContext(ctx, `
+INSERT INTO passkeys (id, user_id, name, credential, created_at)
+SELECT ?, id, ?, ?, ? FROM users
+WHERE id = ? AND password_hash = ? AND disabled = 0 AND sessions_since IS ?`,
+		p.ID, p.Name, p.Credential, FormatTime(p.CreatedAt), user.ID, user.PasswordHash, formatExpiry(user.SessionsSince))
 	if err != nil {
 		return fmt.Errorf("store: add passkey: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, ErrNotFound)
 	}
 	return nil
 }
@@ -54,12 +63,16 @@ func (s *Store) PasskeyByID(ctx context.Context, id []byte) (*Passkey, error) {
 	return scanPasskey(s.db.QueryRowContext(ctx, `SELECT `+passkeyColumns+` FROM passkeys WHERE id = ?`, id))
 }
 
-// MarkPasskeyUsed stores the updated credential (sign count) after a login.
+// MarkPasskeyUsed stores the updated credential (sign count) after a login. A
+// passkey that was removed meanwhile returns ErrNotFound.
 func (s *Store) MarkPasskeyUsed(ctx context.Context, id []byte, credential string, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE passkeys SET credential = ?, last_used_at = ? WHERE id = ?`,
+	res, err := s.db.ExecContext(ctx, `UPDATE passkeys SET credential = ?, last_used_at = ? WHERE id = ?`,
 		credential, FormatTime(at), id)
 	if err != nil {
 		return fmt.Errorf("store: mark passkey used: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, ErrNotFound)
 	}
 	return nil
 }

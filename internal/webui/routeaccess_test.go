@@ -35,7 +35,8 @@ func TestSignedOutRequestsReachNoPortalRoute(t *testing.T) {
 	for _, route := range []string{
 		"GET /", "GET /portal/audit", "GET /portal/pending", "GET /portal/upstream/tools", "GET /portal/upstream/callback",
 		"GET /settings", "GET /admin", "POST /admin/disable", "POST /admin/invite", "POST /settings/password",
-		"POST /settings/passkeys/begin", "POST /settings/passkeys/finish", "POST /settings/passkeys/delete",
+		"POST /settings/passkeys/begin", "POST /settings/passkeys/confirm",
+		"POST /settings/passkeys/finish", "POST /settings/passkeys/delete",
 		"POST /portal/key", "POST /portal/key/revoke", "POST /portal/key/upstreams", "POST /portal/key/ttl",
 		"POST /portal/key/networks", "POST /portal/key/delete", "POST /portal/key/end-session",
 		"POST /portal/key/authorize", "POST /portal/upstream", "POST /portal/upstream/delete",

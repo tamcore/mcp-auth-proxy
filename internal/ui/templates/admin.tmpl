@@ -8,7 +8,7 @@
     <code class="mono min-w-0 flex-1">{{.Invite}}</code>
     <button type="button" class="btn-ghost" data-copy="{{.Invite}}">Copy</button>
   </div>
-  <p class="muted mt-3">Shown once. Single-use, expires in 7 days. {{if .InviteResets}}The current password works until the link is used.{{else}}Earlier links for this user no longer work.{{end}}</p>
+  <p class="muted mt-3">Shown once. Single-use, expires in 7 days. {{if .InviteResets}}The current password and passkeys work until the link is used; then they are replaced and removed.{{else}}Earlier links for this user no longer work.{{end}}</p>
 </section>
 {{end}}
 <section class="card p-0 sm:p-0" aria-labelledby="users">

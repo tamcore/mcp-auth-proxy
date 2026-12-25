@@ -46,9 +46,7 @@ func TestUICancelledPasskeyLoginCanBeRepeated(t *testing.T) {
 	addVirtualAuthenticator(t, page)
 	uiAcceptInvite(t, page, logs, "alice")
 	gotoPath(t, page, "/settings")
-	must(t, page.Locator("#passkey-name").Fill("e2e key"))
-	must(t, clickButton(page, "Add passkey"))
-	must(t, expect.Locator(page.GetByText("Passkey added.")).ToBeVisible())
+	uiAddPasskey(t, page, "alice-password-1")
 	must(t, clickButton(page, logoutButton))
 
 	_, err := page.Evaluate(`() => {

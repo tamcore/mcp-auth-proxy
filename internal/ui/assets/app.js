@@ -128,8 +128,13 @@
     dec: (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer,
   };
 
+  // body is JSON text, or form fields with their own content type.
   const postJSON = (url, body) =>
-    requestJSON(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    requestJSON(url, {
+      method: "POST",
+      headers: typeof body === "string" ? { "Content-Type": "application/json" } : {},
+      body,
+    });
 
   const showError = (msg) => {
     const el = document.querySelector("[data-passkey-error]");
@@ -160,8 +165,32 @@
     showAll("[data-install]", false);
   };
 
+  // assertPasskey asks for a passkey and returns the answer to the challenge.
+  const assertPasskey = async (publicKey) => {
+    publicKey.challenge = b64.dec(publicKey.challenge);
+    for (const c of publicKey.allowCredentials || []) c.id = b64.dec(c.id);
+    const cred = await navigator.credentials.get({ publicKey });
+    const r = cred.response;
+    return JSON.stringify({
+      id: cred.id,
+      rawId: b64.enc(cred.rawId),
+      type: cred.type,
+      response: {
+        authenticatorData: b64.enc(r.authenticatorData),
+        clientDataJSON: b64.enc(r.clientDataJSON),
+        signature: b64.enc(r.signature),
+        userHandle: r.userHandle ? b64.enc(r.userHandle) : null,
+      },
+      clientExtensionResults: cred.getClientExtensionResults(),
+    });
+  };
+
   const addPasskey = async () => {
-    const { publicKey } = await postJSON("/settings/passkeys/begin");
+    const password = document.getElementById("passkey-current");
+    const proof = password.value
+      ? new URLSearchParams({ current: password.value })
+      : await assertPasskey((await postJSON("/settings/passkeys/confirm")).publicKey);
+    const { publicKey } = await postJSON("/settings/passkeys/begin", proof);
     publicKey.challenge = b64.dec(publicKey.challenge);
     publicKey.user.id = b64.dec(publicKey.user.id);
     for (const c of publicKey.excludeCredentials || []) c.id = b64.dec(c.id);
@@ -184,22 +213,7 @@
 
   const loginWithPasskey = async (next) => {
     const { publicKey } = await postJSON("/login/passkey/begin");
-    publicKey.challenge = b64.dec(publicKey.challenge);
-    for (const c of publicKey.allowCredentials || []) c.id = b64.dec(c.id);
-    const cred = await navigator.credentials.get({ publicKey });
-    const r = cred.response;
-    const body = JSON.stringify({
-      id: cred.id,
-      rawId: b64.enc(cred.rawId),
-      type: cred.type,
-      response: {
-        authenticatorData: b64.enc(r.authenticatorData),
-        clientDataJSON: b64.enc(r.clientDataJSON),
-        signature: b64.enc(r.signature),
-        userHandle: r.userHandle ? b64.enc(r.userHandle) : null,
-      },
-      clientExtensionResults: cred.getClientExtensionResults(),
-    });
+    const body = await assertPasskey(publicKey);
     const { redirect } = await postJSON(`/login/passkey/finish?next=${encodeURIComponent(next || "/")}`, body);
     location.assign(redirect);
   };

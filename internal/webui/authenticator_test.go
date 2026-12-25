@@ -21,6 +21,8 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
+const typeField = "type"
+
 // authenticator is a software passkey for the relying party of the test UI.
 type authenticator struct {
 	key   *ecdsa.PrivateKey
@@ -58,7 +60,11 @@ func (a *authenticator) store(t *testing.T, st *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddPasskey(context.Background(), &store.Passkey{ID: a.id, UserID: a.user, Name: string(a.id),
+	user, err := st.UserByID(context.Background(), a.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddPasskey(context.Background(), user, &store.Passkey{ID: a.id, Name: string(a.id),
 		Credential: string(raw), CreatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +79,7 @@ func (a *authenticator) authData(host string, extraFlags byte) []byte {
 
 func clientData(t *testing.T, ceremony, challenge, origin string) []byte {
 	t.Helper()
-	raw, err := json.Marshal(map[string]string{"type": ceremony, "challenge": challenge, "origin": origin})
+	raw, err := json.Marshal(map[string]string{typeField: ceremony, "challenge": challenge, "origin": origin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +98,7 @@ func (a *authenticator) assertion(t *testing.T, challenge string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(map[string]any{"id": b64(a.id), "rawId": b64(a.id), "type": "public-key",
+	raw, err := json.Marshal(map[string]any{"id": b64(a.id), "rawId": b64(a.id), typeField: "public-key",
 		"response": map[string]string{"authenticatorData": b64(auth), "clientDataJSON": b64(client),
 			"signature": b64(sig), "userHandle": b64([]byte(a.user))}})
 	if err != nil {

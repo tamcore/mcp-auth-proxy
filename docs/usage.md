@@ -58,14 +58,15 @@ A whitelist rule lets clients call tools without a one-time code, also without a
 How a rule applies:
 
 - One rule must cover both the key and the tool. The proxy never combines the client of one rule with the tool of another one. Several rules add up, so a tool stays allowed while another rule covers it.
-- A rule covers the server that you selected, not its name. If another server takes the name, for example an own server that replaces a configured one, or a configured server with a new address or command, the rule does not cover it, and the page marks the tools as unavailable. They stay in the rule until you clear them. A new token or header does not change the server. If you link another account at an OAuth server, the rules for that server also apply to the new account.
+- A rule covers the server that you selected, not its name. If another server takes the name, for example an own server that replaces a configured one, or a configured server with a new address or command, the rule does not cover it, and the page marks the tools as unavailable. They stay in the rule until you clear them. A new header does not change the server.
+- At an OAuth server, a rule also belongs to the link of your account. A token refresh keeps it. After you link again, also the same account, or after a change of the issuer, the rule does not cover the server any more: edit it and select the tools again.
 - A rule gives no access. Revoked keys, disabled accounts, the networks and the servers of a key and the link to an OAuth server count as before. Keys without an owner have no rules.
 - The proxy reads the rules on every call, so a change applies to the next call. If it cannot read them, the call needs a code.
 - An allowed call never starts or extends a session and never touches an open request. Every other call follows the approval rules below.
 
 An OAuth client that signs in again gets a new key, and a rule for selected clients does not cover it. Select the new key, or use a static key for unattended jobs.
 
-**Always allow** on an open request in the portal saves a rule for exactly the key and the tool on that card, and ends the request without a session: its code and links stop working. Tell the client to try again; the proxy never repeats a blocked call. If a rule already covers the call, no second one is added. The button is missing if the server changed after the request. Codes and the links in notifications cannot make a rule.
+**Always allow** on an open request in the portal saves a rule for exactly the key and the tool on that card, and ends the request without a session: its code and links stop working. Tell the client to try again; the proxy never repeats a blocked call. If a rule already covers the call, no second one is added. The button is missing if the server or the linked account changed after the request. Codes and the links in notifications cannot make a rule.
 
 The service log has a line `gate skipped: tool whitelist` with the rule ID, the key ID and the tool for every allowed call, and a line for every saved or removed rule. The audit log shows the calls like all others.
 

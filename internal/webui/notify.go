@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/ntfy"
 	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
@@ -200,7 +199,7 @@ func (ui *WebUI) deliveryOf(id string) string {
 }
 
 // notifyAndPending fills the push target status and the pending requests.
-func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, servers []config.UpstreamConfig,
+func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, servers []reachable,
 	d *view.PortalData) {
 	d.NoChannel = !ui.hasChannel(r.Context(), user)
 	d.PendingRev = ui.pendingRev(nil)

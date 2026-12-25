@@ -1,5 +1,6 @@
 -- Rules of an owner that let calls skip the one-time code. provider identifies
--- the server behind a name, so a replacement of the same name never matches.
+-- the server behind a name and the user's link there, so a replacement of the
+-- same name and another linked account never match.
 -- all_keys is a stored choice: a rule without keys covers none.
 CREATE TABLE tool_rules (
     id         TEXT PRIMARY KEY,
@@ -27,3 +28,7 @@ CREATE TABLE tool_rule_tools (
 -- The server that a blocked call was for. Empty for older requests and for a
 -- server that could not be identified; no rule can be made from those.
 ALTER TABLE challenges ADD COLUMN provider TEXT NOT NULL DEFAULT '';
+
+-- Identifies a link of an account. A refresh keeps it, a new link gets another one.
+ALTER TABLE upstream_tokens ADD COLUMN link_id TEXT NOT NULL DEFAULT '';
+UPDATE upstream_tokens SET link_id = lower(hex(randomblob(16)));

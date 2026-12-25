@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
@@ -33,7 +32,7 @@ func (ui *WebUI) handleAllowPending(w http.ResponseWriter, r *http.Request) {
 func (ui *WebUI) allowPending(ctx context.Context, user *store.User, id string) (int, view.ResultData, error) {
 	unknown := view.ResultData{Tone: view.ToneError, Heading: "Not found", Message: "This request is unknown."}
 	changed := view.ResultData{Tone: view.ToneError, Heading: "Server or key changed",
-		Message: "No rule was saved, because the server or the key changed after this request. " +
+		Message: "No rule was saved, because the server, the linked account or the key changed after this request. " +
 			"Tell the AI client to try again, then decide the new request."}
 	ch, key, err := ui.requestOf(ctx, user, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -89,7 +88,7 @@ func (ui *WebUI) requestOf(ctx context.Context, user *store.User, id string) (*s
 
 // markWhitelisted marks the keys that can call at least one tool without a code
 // because of a rule.
-func markWhitelisted(keys []view.Key, rules []*store.ToolRule, servers []config.UpstreamConfig) {
+func markWhitelisted(keys []view.Key, rules []*store.ToolRule, servers []reachable) {
 	for i := range keys {
 		k := &keys[i]
 		k.Whitelisted = !k.Revoked && slices.ContainsFunc(rules, func(r *store.ToolRule) bool {

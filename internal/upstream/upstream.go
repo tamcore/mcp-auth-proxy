@@ -82,9 +82,6 @@ func (u *Upstream) WithOwner(userID string) *Upstream {
 // OAuth reports whether the upstream authenticates with per-user OAuth tokens.
 func (u *Upstream) OAuth() bool { return u.cfg.OAuth != nil }
 
-// Provider identifies the server itself, see config.UpstreamConfig.Provider.
-func (u *Upstream) Provider() string { return u.cfg.Provider() }
-
 // NewFromConfig builds a single Upstream from a config (also used for
 // database-defined per-user upstreams).
 func NewFromConfig(c config.UpstreamConfig, st *store.Store, httpc *http.Client, logger *slog.Logger) *Upstream {

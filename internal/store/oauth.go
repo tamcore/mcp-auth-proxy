@@ -168,6 +168,7 @@ func (s *Store) AccessTokenByHash(ctx context.Context, hash string, now time.Tim
 type UpstreamToken struct {
 	Upstream     string
 	UserID       string
+	LinkID       string // set by SaveUpstreamToken; a refresh keeps it
 	Server       string // see config.UpstreamConfig.TokenServer; empty before BindUpstreamTokens
 	AccessToken  string
 	RefreshToken string
@@ -176,16 +177,23 @@ type UpstreamToken struct {
 	UpdatedAt    time.Time
 }
 
+// UpstreamLink is one link of a user's account at a server. Linking again, also
+// the same account, makes a new ID.
+type UpstreamLink struct{ Server, ID string }
+
+// Link returns the link that the token set belongs to.
+func (t *UpstreamToken) Link() UpstreamLink { return UpstreamLink{Server: t.Server, ID: t.LinkID} }
+
 // GetUpstreamToken loads a user's stored token set for an upstream.
 func (s *Store) GetUpstreamToken(ctx context.Context, upstream, userID string) (*UpstreamToken, error) {
 	var t UpstreamToken
 	var expires any
 	var created, updated string
 	err := scanOne(ctx, s,
-		`SELECT upstream, user_id, server, access_token, refresh_token, expires_at, created_at, updated_at
+		`SELECT upstream, user_id, link_id, server, access_token, refresh_token, expires_at, created_at, updated_at
 FROM upstream_tokens WHERE upstream = ? AND user_id = ?`,
 		[]any{upstream, userID},
-		&t.Upstream, &t.UserID, &t.Server, &t.AccessToken, &t.RefreshToken, &expires, &created, &updated)
+		&t.Upstream, &t.UserID, &t.LinkID, &t.Server, &t.AccessToken, &t.RefreshToken, &expires, &created, &updated)
 	if err != nil {
 		return nil, err
 	}
@@ -213,15 +221,17 @@ func formatExpiry(at *time.Time) any {
 	return FormatTime(*at)
 }
 
-// SaveUpstreamToken upserts a user's (possibly rotated) token set.
+// SaveUpstreamToken stores the token set of a new link in place of any other.
+// A refresh of the same link uses ReplaceUpstreamToken.
 func (s *Store) SaveUpstreamToken(ctx context.Context, t *UpstreamToken) error {
 	expires := formatExpiry(t.ExpiresAt)
 	now := FormatTime(nowUTC())
 	_, err := s.db.ExecContext(ctx, `
 INSERT INTO upstream_tokens
-    (upstream, user_id, server, access_token, refresh_token, expires_at, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (upstream, user_id) DO UPDATE SET server = excluded.server, access_token = excluded.access_token,
+    (upstream, user_id, link_id, server, access_token, refresh_token, expires_at, created_at, updated_at)
+VALUES (?, ?, lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?)
+ON CONFLICT (upstream, user_id) DO UPDATE SET link_id = excluded.link_id,
+    server = excluded.server, access_token = excluded.access_token,
     refresh_token = excluded.refresh_token,
     expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
 		t.Upstream, t.UserID, t.Server, t.AccessToken, t.RefreshToken, expires, now, now)

@@ -10,7 +10,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
@@ -85,14 +84,14 @@ func (ui *WebUI) handleUpstreamTools(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: "could not load your servers"})
 		return
 	}
-	i := slices.IndexFunc(servers, func(c config.UpstreamConfig) bool { return c.Name == name })
+	i := slices.IndexFunc(servers, func(c reachable) bool { return c.Name == name })
 	if i < 0 {
 		writeJSON(w, http.StatusNotFound, map[string]string{errorField: "unknown server"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), toolsTimeout)
 	defer cancel()
-	tools, problem := ui.serverTools(ctx, user, servers[i])
+	tools, problem := ui.serverTools(ctx, user, servers[i].UpstreamConfig)
 	if problem != "" {
 		writeJSON(w, http.StatusBadGateway, map[string]string{errorField: problem})
 		return

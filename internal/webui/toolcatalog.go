@@ -21,37 +21,49 @@ const (
 	catalogTimeout   = 8 * time.Second
 )
 
+// reachable is a server that the user's calls reach now. provider is
+// upstream.ProviderOf, empty for a server that needs a link and has none.
+type reachable struct {
+	config.UpstreamConfig
+	provider string
+}
+
 // userServers returns the servers that the user's calls reach, once per name:
 // like in the proxy, a runnable own server wins over a configured one.
-func (ui *WebUI) userServers(ctx context.Context, user *store.User) ([]config.UpstreamConfig, error) {
+func (ui *WebUI) userServers(ctx context.Context, user *store.User) ([]reachable, error) {
 	own, err := ui.store.ListUserUpstreams(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
-	return resolvedServers(ui.allowedUpstreams(user.Username), own, user.Admin), nil
+	linked, err := ui.store.LinkedUpstreams(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	return resolvedServers(ui.allowedUpstreams(user.Username), own, user.Admin, linked), nil
 }
 
 func resolvedServers(configured []config.UpstreamConfig, own []*store.UserUpstream,
-	admin bool) []config.UpstreamConfig {
-	out := make([]config.UpstreamConfig, 0, len(own)+len(configured))
+	admin bool, linked map[string]store.UpstreamLink) []reachable {
+	out := make([]reachable, 0, len(own)+len(configured))
 	for _, u := range own {
 		if runnable(u, admin) {
-			out = append(out, u.Config())
+			c := u.Config()
+			out = append(out, reachable{c, c.Provider()})
 		}
 	}
 	for _, c := range configured {
-		if !slices.ContainsFunc(out, func(o config.UpstreamConfig) bool { return o.Name == c.Name }) {
-			out = append(out, c)
+		if !slices.ContainsFunc(out, func(o reachable) bool { return o.Name == c.Name }) {
+			out = append(out, reachable{c, upstream.ProviderOf(&c, linked[c.Name])})
 		}
 	}
 	return out
 }
 
 // targetOf splits the full name of a tool that was bound to provider. It fails
-// if that server is not the one that the user reaches by this name now.
-func targetOf(servers []config.UpstreamConfig, provider, fullName string) (store.ToolTarget, bool) {
+// if that server or link is not the one that the user reaches by this name now.
+func targetOf(servers []reachable, provider, fullName string) (store.ToolTarget, bool) {
 	for i := range servers {
-		if servers[i].Provider() != provider {
+		if provider == "" || servers[i].provider != provider {
 			continue
 		}
 		tool, ok := strings.CutPrefix(fullName, servers[i].Name+store.NamespaceSep)
@@ -69,7 +81,7 @@ func (ui *WebUI) serverTools(ctx context.Context, user *store.User,
 		up = upstream.NewFromConfig(c, ui.store, ui.egress, ui.logger).Track(ui.Processes)
 	}
 	if up.OAuth() {
-		if _, err := ui.store.GetUpstreamToken(ctx, c.Name, user.ID); err != nil {
+		if linked, err := up.Linked(ctx); err != nil || !linked {
 			return nil, c.Name + " is not linked for your account."
 		}
 	}
@@ -103,7 +115,7 @@ type listing struct {
 	problem string
 }
 
-func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []config.UpstreamConfig) []listing {
+func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []reachable) []listing {
 	ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
 	defer cancel()
 	out := make([]listing, len(servers))
@@ -113,7 +125,7 @@ func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []co
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			tools, problem := ui.serverTools(ctx, user, c)
+			tools, problem := ui.serverTools(ctx, user, c.UpstreamConfig)
 			out[i].problem = problem
 			for _, t := range tools {
 				out[i].tools = append(out[i].tools, t.Name)

@@ -15,7 +15,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
-var errProviderChanged = fmt.Errorf("%w: another server took its name during the call", errNotConfigured)
+var errProviderChanged = fmt.Errorf("%w: the server or the linked account changed during the call", errNotConfigured)
 
 type trustedClientKey struct{}
 
@@ -54,9 +54,9 @@ func (p *Proxy) gateBlocked(ctx context.Context, key *store.Key, who metrics.Who
 	return "", errorResult(msg)
 }
 
-// providerOf identifies the server that the key's calls reach by this name. It
-// is empty for a key without an owner and when the server cannot be resolved:
-// no rule covers that.
+// providerOf identifies the server that the key's calls reach by this name, and
+// the linked account there. It is empty for a key without an owner, without a
+// link and when the server cannot be resolved: no rule covers that.
 func (p *Proxy) providerOf(ctx context.Context, key *store.Key, name string) string {
 	if key.UserID == nil {
 		return ""
@@ -71,7 +71,11 @@ func (p *Proxy) providerOf(ctx context.Context, key *store.Key, name string) str
 		p.logger.Warn("whitelist not used", "key", key.ID, "upstream", name, "error", err)
 		return ""
 	}
-	return u.Provider()
+	provider, err := u.Provider(ctx)
+	if err != nil {
+		p.logger.Error("whitelist not used", "key", key.ID, "upstream", name, "error", err)
+	}
+	return provider
 }
 
 // ruleAllows reports whether a whitelist rule of the key's owner covers this
@@ -97,10 +101,17 @@ func (p *Proxy) ruleAllows(ctx context.Context, key *store.Key, t store.ToolTarg
 func (p *Proxy) forward(ctx context.Context, key *store.Key, upstreamName, toolName, pinned string,
 	args json.RawMessage) (res *mcp.CallToolResult, err error) {
 	err = p.useUpstream(ctx, key, upstreamName, func(u *upstream.Upstream) (err error) {
-		if pinned != "" && u.Provider() != pinned {
+		if pinned == "" {
+			res, err = u.Call(ctx, toolName, args)
+			return err
+		}
+		if now, err := u.Provider(ctx); err != nil || now != pinned {
+			return errors.Join(errProviderChanged, err)
+		}
+		res, err = u.Call(upstream.Pin(ctx, pinned), toolName, args)
+		if errors.Is(err, upstream.ErrOtherProvider) {
 			return errProviderChanged
 		}
-		res, err = u.Call(ctx, toolName, args)
 		return err
 	})
 	return res, err

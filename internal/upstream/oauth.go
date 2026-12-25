@@ -71,9 +71,12 @@ func (rt *authRoundTripper) token(ctx context.Context) (*store.UpstreamToken, er
 	}
 	token, err := rt.currentToken(ctx)
 	if errors.Is(err, ErrNoToken) {
-		return &store.UpstreamToken{}, nil
+		token, err = &store.UpstreamToken{}, nil
 	}
-	return token, err
+	if err != nil {
+		return nil, err
+	}
+	return token, rt.up.checkPin(ctx, token.Link())
 }
 
 func (rt *authRoundTripper) send(req *http.Request, token string) (*http.Response, error) {

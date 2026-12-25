@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
@@ -32,7 +31,7 @@ const (
 type whitelist struct {
 	rules   []*store.ToolRule
 	keys    []*store.Key
-	servers []config.UpstreamConfig
+	servers []reachable
 	value   func(store.ToolTarget) string // toolValue
 }
 
@@ -60,10 +59,10 @@ func (ui *WebUI) toolValue(t store.ToolTarget) string {
 	return ui.sessions.sign("rule-tool\x00" + t.Provider)[:32] + " " + t.Tool
 }
 
-// isCurrent reports whether the user's calls reach this exact server.
-func isCurrent(servers []config.UpstreamConfig, t store.ToolTarget) bool {
-	return slices.ContainsFunc(servers, func(c config.UpstreamConfig) bool {
-		return c.Name == t.Server && c.Provider() == t.Provider
+// isCurrent reports whether the user's calls reach this exact server and link.
+func isCurrent(servers []reachable, t store.ToolTarget) bool {
+	return slices.ContainsFunc(servers, func(c reachable) bool {
+		return c.Name == t.Server && c.provider == t.Provider
 	})
 }
 
@@ -164,11 +163,11 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 		c := &l.servers[i]
 		s := view.RuleServer{Name: c.Name, Problem: answers[i].problem}
 		for _, name := range answers[i].tools {
-			t := store.ToolTarget{Provider: c.Provider(), Server: c.Name, Tool: name}
+			t := store.ToolTarget{Provider: c.provider, Server: c.Name, Tool: name}
 			s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: name, Selected: slices.Contains(r.Tools, t)})
 		}
 		for _, t := range r.Tools {
-			if t.Provider == c.Provider() && !slices.Contains(answers[i].tools, t.Tool) {
+			if t.Provider == c.provider && !slices.Contains(answers[i].tools, t.Tool) {
 				s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: t.Tool, Missing: true, Selected: true})
 			}
 		}
@@ -181,8 +180,8 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 		}
 		if t.Provider != last {
 			last = t.Provider
-			out = append(out, view.RuleServer{Name: t.Server, Problem: "This server was removed or replaced. " +
-				"Its tools stay in the rule until you clear them, but they allow nothing."})
+			out = append(out, view.RuleServer{Name: t.Server, Problem: "This server was removed or replaced, " +
+				"or its account was linked again. Its tools stay in the rule until you clear them, but they allow nothing."})
 		}
 		s := &out[len(out)-1]
 		s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: t.Tool, Missing: true, Selected: true})
@@ -248,8 +247,8 @@ func (l *whitelist) chosenTools(chosen []string, saved *store.ToolRule) (tools [
 func (l *whitelist) chosenTool(value string, saved *store.ToolRule) (store.ToolTarget, bool) {
 	_, tool, _ := strings.Cut(value, " ")
 	for i := range l.servers {
-		t := store.ToolTarget{Provider: l.servers[i].Provider(), Server: l.servers[i].Name, Tool: tool}
-		if tool != "" && l.value(t) == value {
+		t := store.ToolTarget{Provider: l.servers[i].provider, Server: l.servers[i].Name, Tool: tool}
+		if tool != "" && t.Provider != "" && l.value(t) == value {
 			return t, true
 		}
 	}

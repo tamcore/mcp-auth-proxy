@@ -22,7 +22,7 @@
       <ul class="col-span-2 row-start-3 flex min-w-0 flex-col items-start gap-1 md:col-span-1 md:row-start-auto" aria-label="Tools" data-testid="rule-tools">
         {{range .Tools}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}</li>
         {{end}}
-        {{if .Stale}}<li class="muted text-xs" data-testid="rule-stale">Unavailable: the server was removed or replaced. The rule never covers another server of the same name.</li>{{end}}
+        {{if .Stale}}<li class="muted text-xs" data-testid="rule-stale">Unavailable: the server was removed or replaced, or its account was linked again. The rule never covers another server or account. Edit it to select the tools again.</li>{{end}}
       </ul>
       <div class="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 md:col-start-auto md:row-start-auto">
         <a href="/portal/whitelist?edit={{.ID}}" class="btn-ghost no-underline" aria-label="Edit {{.Name}}">Edit</a>

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -105,6 +106,25 @@ func (u *Upstream) stop(t *testing.T, ups ...*Upstream) {
 	}
 }
 
+// suspend stops a process and waits until it is stopped: the signal takes effect
+// later, and until then the process can still answer.
+func suspend(t *testing.T, pid int) {
+	t.Helper()
+	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		state, err := exec.CommandContext(t.Context(), "ps", "-o", "state=", "-p", strconv.Itoa(pid)).Output()
+		if err != nil {
+			t.Fatalf("read the state of the process: %v", err)
+		}
+		if strings.HasPrefix(string(state), "T") {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestHungStdioServerIsReplaced(t *testing.T) {
 	u, logs := newStdio(t, modeServe)
 	u.pingTimeout = 200 * time.Millisecond
@@ -112,9 +132,7 @@ func TestHungStdioServerIsReplaced(t *testing.T) {
 	u.mu.Lock()
 	hung := u.child
 	u.mu.Unlock()
-	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
-		t.Fatal(err)
-	}
+	suspend(t, pid)
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	if _, err := u.Call(ctx, toolPID, nil); !errors.Is(err, context.DeadlineExceeded) {

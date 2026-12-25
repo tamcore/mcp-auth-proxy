@@ -128,6 +128,5 @@ func (ui *WebUI) renderAdmin(w http.ResponseWriter, r *http.Request, admin *stor
 	if ui.cfg.Audit.Enabled {
 		data.Retention = retentionLabel(ui.cfg.Audit.Retention)
 	}
-	w.Header().Set("Cache-Control", "no-store") // invite links
 	ui.pages.Render(w, http.StatusOK, "admin", page("Admin", admin, data))
 }

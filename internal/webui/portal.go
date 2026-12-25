@@ -91,7 +91,6 @@ func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *stor
 			data.Keys[i].AuthorizedUntil = &end
 		}
 	}
-	w.Header().Set("Cache-Control", "no-store") // tokens and one-time codes
 	ui.pages.Render(w, status, "portal", page("mcp-auth-proxy", user, data))
 }
 

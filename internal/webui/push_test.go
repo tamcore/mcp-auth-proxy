@@ -91,7 +91,7 @@ func TestPushSubscribeTestsBeforeSaving(t *testing.T) {
 	del := url.Values{"id": {subs[0].ID}}
 	bob := login(t, ts, testBob, "pw-bob")
 	postStatus(t, ts, bob, "/portal/push/delete", del)
-	if subs, _ := st.ListPushSubscriptions(ctx, alice.ID); len(subs) != 1 {
+	if subs, _ := st.ListPushSubscriptions(t.Context(), alice.ID); len(subs) != 1 {
 		t.Fatal("another user removed the device")
 	}
 	if code := postStatus(t, ts, cookie, "/portal/push/delete", del); code != http.StatusSeeOther {

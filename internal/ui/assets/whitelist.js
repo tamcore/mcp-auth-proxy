@@ -81,7 +81,15 @@
   });
   form.addEventListener("change", (e) => {
     summarize();
-    if (onlySelected && e.target.name === "future") filter(); // a cleared tool stays in view
+    if (!onlySelected || !["tool", "future"].includes(e.target.name)) return;
+    filter();
+    const row = e.target.closest("[data-rule-tool]");
+    if (!row?.hidden) return;
+    // The cleared tool left the view: the focus goes to the next one.
+    const rows = [...form.querySelectorAll("[data-rule-tool]")];
+    const at = rows.indexOf(row);
+    const next = [...rows.slice(at), ...rows.slice(0, at).reverse()].find((r) => !r.hidden);
+    (next ? next.querySelector("input") : only).focus();
   });
   window.addEventListener("pageshow", summarize); // the browser may restore choices
   summarize();

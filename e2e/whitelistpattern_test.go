@@ -95,6 +95,11 @@ func wantCoverageInTheForm(t *testing.T, page playwright.Page, pattern playwrigh
 	must(t, expect.Locator(mark).ToHaveText("allowed by "+listPattern))
 	must(t, only.Click())
 	want(4, " and future matches")
+	must(t, issues.Check())
+	must(t, issues.Uncheck()) // stays in the view, because the pattern covers it
+	must(t, expect.Locator(issues).ToBeFocused())
+	want(4, " and future matches")
+	wantFocusAfterClearing(t, page, summary, only)
 
 	must(t, all.Check())
 	must(t, expect.Locator(mark).ToHaveText("allowed by "+listPattern+", "+forgeServer+"__*"))
@@ -111,6 +116,28 @@ func wantCoverageInTheForm(t *testing.T, page playwright.Page, pattern playwrigh
 	must(t, issues.Check())
 	must(t, lists.Check())
 	must(t, expect.Locator(only).ToHaveText("4 allowed"))
+}
+
+// wantFocusAfterClearing clears tools that no pattern covers, by keyboard in the
+// view of the allowed ones, and selects them again.
+func wantFocusAfterClearing(t *testing.T, page playwright.Page, summary, only playwright.Locator) {
+	t.Helper()
+	shown := page.Locator("[data-rule-tool]:visible")
+	read, last := checkbox(page, forgeServer+"__issue_read"), checkbox(page, forgeServer+"__"+searchTool)
+	for i, step := range []struct {
+		clear, focused playwright.Locator
+	}{{read, checkbox(page, forgeServer+"__"+issuesTool)}, {last, checkbox(page, forgeServer+"__"+pullsTool)}} {
+		must(t, step.clear.Press("Space"))
+		must(t, expect.Locator(step.clear).ToBeHidden())
+		must(t, expect.Locator(step.focused).ToBeFocused())
+		must(t, expect.Locator(shown).ToHaveCount(3-i))
+		want := fmt.Sprintf("1 client · %d tools and future matches · Until removed", 3-i)
+		must(t, expect.Locator(summary).ToHaveText(want))
+	}
+	must(t, only.Click())
+	must(t, read.Check())
+	must(t, last.Check())
+	must(t, only.Click())
 }
 
 func TestUIWhitelistPatternWithoutScript(t *testing.T) {

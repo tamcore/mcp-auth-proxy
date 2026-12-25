@@ -43,12 +43,6 @@ linters:
       - linters: [funlen]
         path: ^internal/cmd/(key|serve|upstream)\.go$
         text: "'(runKeyCreate|runServe|newUpstreamCmd)'"
-      - linters: [funlen]
-        path: ^internal/config/config\.go$
-        text: "'Load'"
-      - linters: [funlen]
-        path: ^e2e/multiuser_test\.go$
-        text: "'startMultiUserEnvAt'"
 
 formatters:
   enable:

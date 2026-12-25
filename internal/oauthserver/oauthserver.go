@@ -25,6 +25,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/identity"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 	"github.com/tamcore/mcp-auth-proxy/internal/ui"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
@@ -60,10 +61,10 @@ type Server struct {
 	// CurrentUser resolves the logged-in web user for consent; set by the
 	// server package. Nil means single-user mode (no user binding).
 	CurrentUser func(*http.Request) *store.User
-	// ToolNames asks servers of the user for their tools, for the consent page. The
+	// Offered asks servers of the user for their tools, for the consent page. The
 	// result is by server name, without those that did not answer. Set by the
 	// server package; nil means that the tools are not known.
-	ToolNames func(context.Context, *store.User, []upstream.Reachable) map[string][]string
+	Offered func(context.Context, *store.User, []upstream.Reachable) map[string][]toolselect.Tool
 }
 
 // New builds the AS. The store's clients are synced to config: configured ones

@@ -11,6 +11,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -168,7 +169,7 @@ func TestServerSessionEndsWithTheLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := len(e.ntf.calls)
-	res, err := e.callProxied(t.Context(), key, ghServer, ghSearch, nil)
+	res, err := e.callProxied(t.Context(), key, ghServer, ghSearch, toolselect.Call{})
 	if err != nil || !res.IsError || len(e.ntf.calls) != sent ||
 		!strings.Contains(res.Content[0].(*mcp.TextContent).Text, "not available for this key") {
 		t.Errorf("without a link: %+v, %v, %d requests", res, err, len(e.ntf.calls)-sent)

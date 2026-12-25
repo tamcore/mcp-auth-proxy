@@ -1,0 +1,128 @@
+package webui
+
+import (
+	"encoding/json"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
+	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
+)
+
+const (
+	sampleField     = "sample"      // the arguments of a call to try
+	sampleToolField = "sample_tool" // its tool
+	checkField      = "check"       // the button for it
+	maxSample       = 16 << 10
+)
+
+// sampleCall is a call that the user wants to compare with the open form. It is
+// never sent.
+type sampleCall struct {
+	tool, arguments   string
+	isFilled, isAsked bool
+}
+
+func sampleOf(f url.Values) sampleCall {
+	return sampleCall{tool: f.Get(sampleToolField), arguments: f.Get(sampleField), isFilled: f.Has(sampleField),
+		isAsked: f.Has(checkField)}
+}
+
+// sample returns the part of the form to try a call, nil without conditions. Only
+// a form that did not have it yet gets an example.
+func (l *whitelist) sample(form *ruleForm, cards []view.RuleConditions) *view.RuleSample {
+	out := &view.RuleSample{Arguments: form.sample.arguments}
+	for _, c := range cards {
+		for _, t := range c.Tools {
+			name := c.Server + toolselect.Sep + t.Name
+			if !t.Missing && !slices.Contains(out.Tools, name) {
+				out.Tools = append(out.Tools, name)
+			}
+		}
+	}
+	out.Tool = form.sample.tool
+	out.IsGone = !slices.Contains(out.Tools, out.Tool)
+	if form.sample.isAsked {
+		l.judge(form.rule, out)
+		return out
+	}
+	if len(out.Tools) == 0 {
+		return nil
+	}
+	if out.IsGone {
+		out.Tool, out.IsGone = out.Tools[0], false
+	}
+	if !form.sample.isFilled {
+		out.Arguments = exampleFor(cards[0].Conditions)
+	}
+	return out
+}
+
+// exampleFor returns arguments for which the conditions hold.
+func exampleFor(text string) string {
+	conditions, _ := toolselect.ParseConditions(text)
+	args := map[string]string{}
+	for _, c := range conditions {
+		args[c.Field] = c.Text
+		if c.Wildcard {
+			args[c.Field] = strings.ReplaceAll(c.Text, toolselect.Any, "example")
+		}
+	}
+	out, _ := json.MarshalIndent(args, "", "  ")
+	return string(out)
+}
+
+// judge decides like the gate, but with the form instead of the saved rules.
+func (l *whitelist) judge(rule *store.ToolRule, out *view.RuleSample) {
+	out.IsChecked = true
+	switch {
+	case out.IsGone:
+		out.Reasons = []string{"This tool is not in the list above any more. Choose another one."}
+		return
+	case len(out.Arguments) > maxSample:
+		out.Reasons = []string{"The arguments are too long to try."}
+		return
+	}
+	for i := range l.servers {
+		name, ok := strings.CutPrefix(out.Tool, l.servers[i].Name+toolselect.Sep)
+		if !ok {
+			continue
+		}
+		for _, t := range l.catalog()[i].tools {
+			if t.Name == name {
+				l.judgeTool(rule, &l.servers[i], t, out)
+			}
+		}
+	}
+	if len(out.Reasons) == 0 {
+		out.Reasons = []string{"The tool is not selected."}
+	}
+}
+
+func (l *whitelist) judgeTool(rule *store.ToolRule, server *upstream.Reachable, t listedTool, out *view.RuleSample) {
+	target := store.ToolTarget{Provider: server.Identity, Server: server.Name, Tool: t.Name}
+	if allowsAny(rule, target) {
+		out.IsAllowed = true
+		out.Reasons = append(out.Reasons, "This rule also allows the tool with any arguments.")
+	}
+	for _, p := range rule.Patterns {
+		if p.Conditions == "" || p.Provider != target.Provider || p.Server != target.Server ||
+			!toolselect.Match(p.Pattern, t.Name) {
+			continue
+		}
+		conditions, err := toolselect.ParseConditions(p.Conditions)
+		if err != nil {
+			continue
+		}
+		holds, why := conditions.Hold(json.RawMessage(out.Arguments), t.Schema)
+		if holds {
+			out.IsAllowed, why = true, "matches"
+		}
+		if reason := p.FullName() + ": " + why + "."; !slices.Contains(out.Reasons, reason) {
+			out.Reasons = append(out.Reasons, reason)
+		}
+	}
+}

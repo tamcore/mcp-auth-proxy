@@ -15,6 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 )
 
 // namedUpstream answers its tool with name, after hold if that is not nil.
@@ -61,7 +62,7 @@ func TestChangeOfServersDoesNotWaitForACall(t *testing.T) {
 	}
 	started, hold := make(chan struct{}), make(chan struct{})
 	call := func() string {
-		res, err := p.callProxied(t.Context(), key, mineName, echoToolName, nil)
+		res, err := p.callProxied(t.Context(), key, mineName, echoToolName, toolselect.Call{})
 		if err != nil || res.IsError {
 			t.Errorf("call: %+v, %v", res, err)
 			return ""

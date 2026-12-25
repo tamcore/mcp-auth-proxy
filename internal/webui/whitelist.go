@@ -27,7 +27,7 @@ const (
 	maxPatterns    = 20
 
 	patternField    = "pattern"     // the patterns that the form shows
-	futureField     = "future"      // those that also cover future tools
+	futureField     = "future"      // those that also cover future tools, and tools with conditions
 	newPatternField = "new_pattern" // text for one more
 	previewField    = "preview"     // the button for it
 )
@@ -118,6 +118,7 @@ type ruleForm struct {
 	// another pattern does not count as a review of them.
 	warning string
 	unseen  map[store.ToolPattern]string
+	sample  sampleCall
 }
 
 // renderWhitelist shows the page, with the form if it is not nil.
@@ -131,7 +132,9 @@ func (ui *WebUI) renderWhitelist(w http.ResponseWriter, user *store.User, list *
 		open := form.rule
 		data.Editor = &view.RuleEditor{ID: open.ID, Name: open.Name, AllKeys: open.AllKeys,
 			Keys: list.keyChoices(open), Servers: list.toolChoices(open, list.catalog()),
-			Patterns: list.patternRows(form), PatternText: form.text, Warning: form.warning}
+			Patterns: list.patternRows(form), PatternText: form.text, Warning: form.warning,
+			Conditions: list.conditionCards(form)}
+		data.Editor.Sample = list.sample(form, data.Editor.Conditions)
 		if form.invalid != nil {
 			data.Editor.Field, data.Editor.Message = form.invalid.field, form.invalid.message
 			status = http.StatusBadRequest
@@ -153,7 +156,13 @@ func (l *whitelist) listed(r *store.ToolRule) view.Rule {
 		out.Stale = out.Stale || missing
 		out.Tools = append(out.Tools, view.RuleTool{Name: t.FullName(), Missing: missing})
 	}
+	var isStale bool
+	out.Conditions, isStale = l.listedConditions(r)
+	out.Stale = out.Stale || isStale
 	for _, p := range r.Patterns {
+		if p.Conditions != "" {
+			continue
+		}
 		missing := !upstream.Reaches(l.servers, p.Provider, p.Server)
 		out.Stale = out.Stale || missing
 		out.Patterns = append(out.Patterns, view.RulePattern{Name: p.FullName(), Future: true, Missing: missing})
@@ -189,8 +198,8 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 		c := &l.servers[i]
 		s := view.RuleServer{Name: c.Name, Problem: answers[i].problem}
 		for _, listed := range answers[i].tools {
-			t := store.ToolTarget{Provider: c.Identity, Server: c.Name, Tool: listed.name}
-			s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: listed.name, Writes: !listed.readOnly,
+			t := store.ToolTarget{Provider: c.Identity, Server: c.Name, Tool: listed.Name}
+			s.Tools = append(s.Tools, view.RuleTool{Value: l.value(t), Name: listed.Name, Writes: !listed.readOnly,
 				Selected: slices.Contains(r.Tools, t), Covered: coveredBy(r.Patterns, t)})
 		}
 		for _, t := range r.Tools {
@@ -241,8 +250,8 @@ func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 		ui.renderWhitelist(w, user, list, list.preview(text, form))
 		return
 	}
-	if form.invalid != nil {
-		ui.renderWhitelist(w, user, list, form.reviewed())
+	if form.sample.isAsked || form.invalid != nil {
+		ui.renderWhitelist(w, user, list, form.unsaved())
 		return
 	}
 	rule := form.rule
@@ -264,14 +273,22 @@ func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.logger.Info("tool rule saved", "rule", rule.ID, "user", user.Username, "all_keys", rule.AllKeys,
-		"keys", rule.KeyIDs, "tools", fullNames(rule.Tools), "future_patterns", fullNames(rule.Patterns))
+		"keys", rule.KeyIDs, "tools", fullNames(rule.Tools), "patterns", logNames(rule.Patterns))
 	http.Redirect(w, r, whitelistPath+"#"+rule.ID, http.StatusSeeOther)
 }
 
-func fullNames[T interface{ FullName() string }](tools []T) []string {
+func fullNames(tools []store.ToolTarget) []string {
 	out := make([]string, len(tools))
 	for i, t := range tools {
 		out[i] = t.FullName()
+	}
+	return out
+}
+
+func logNames(patterns []store.ToolPattern) []string {
+	out := make([]string, len(patterns))
+	for i, p := range patterns {
+		out[i] = p.LogName()
 	}
 	return out
 }

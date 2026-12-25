@@ -21,6 +21,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/metrics"
 	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -128,11 +129,13 @@ func (p *Proxy) audit(ctx context.Context, key *store.Key,
 	}
 }
 
+// callProxied sends the arguments of a call on as they are, if the gate lets it.
 func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
-	upstreamName, toolName string, args json.RawMessage) (*mcp.CallToolResult, error) {
+	upstreamName, toolName string, call toolselect.Call) (*mcp.CallToolResult, error) {
+	args := call.Arguments
 	fullName := upstreamName + NamespaceSep + toolName
 	who := metrics.WhoOf(ctx, p.store, key)
-	pinned, blocked := p.gateBlocked(ctx, key, who, upstreamName, toolName)
+	pinned, blocked := p.gateBlocked(ctx, key, who, upstreamName, toolName, call)
 	if blocked != nil {
 		return blocked, nil
 	}

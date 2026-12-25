@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 )
 
 // callEnds is far below the time that the upstream of these tests needs.
@@ -126,7 +127,7 @@ func TestCallWithoutAnAnswerEndsAtTheLimit(t *testing.T) {
 	p, key, _, _, ended := stuckCalls(t)
 	p.callTimeout = 200 * time.Millisecond
 	start := time.Now()
-	res, err := p.callProxied(t.Context(), key, echoToolName, echoToolName, nil)
+	res, err := p.callProxied(t.Context(), key, echoToolName, echoToolName, toolselect.Call{})
 	if err != nil || !res.IsError || time.Since(start) > callEnds {
 		t.Fatalf("after %v: %+v, %v", time.Since(start), res, err)
 	}

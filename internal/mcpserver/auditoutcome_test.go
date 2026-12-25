@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 )
 
 // failingEcho serves an echo tool that answers "bad" with an error.
@@ -126,7 +127,7 @@ func TestBlockedStoreDoesNotHoldTheResult(t *testing.T) {
 		})
 		p.auditEnabled, p.logResponses, p.recordTimeout = tc.audit, tc.responses, 100*time.Millisecond
 		start := time.Now()
-		res, err := p.callProxied(t.Context(), key, "echo", echoToolName, nil)
+		res, err := p.callProxied(t.Context(), key, "echo", echoToolName, toolselect.Call{})
 		took := time.Since(start)
 		if err != nil || res.IsError || res.Content[0].(*mcp.TextContent).Text != "answer" {
 			t.Errorf("%+v: the result was lost: %+v, %v", tc, res, err)
@@ -149,7 +150,7 @@ func TestCancelledCallIsRecordedOnce(t *testing.T) {
 			<-returned // no answer before the client gave up
 		})
 		p.auditEnabled, p.logResponses = tc.audit, tc.responses
-		res, err := p.callProxied(ctx, key, "echo", echoToolName, nil)
+		res, err := p.callProxied(ctx, key, "echo", echoToolName, toolselect.Call{})
 		close(returned)
 		if err != nil || !res.IsError {
 			t.Fatalf("%+v: a cancelled call gave %+v, %v", tc, res, err)

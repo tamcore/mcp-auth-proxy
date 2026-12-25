@@ -12,6 +12,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -84,27 +85,28 @@ type listing struct {
 
 // listedTool is a tool that a server offers. readOnly is the server's claim.
 type listedTool struct {
-	name     string
+	toolselect.Tool
 	readOnly bool
 }
 
 func (l *listing) offers(tool string) bool {
-	return slices.ContainsFunc(l.tools, func(t listedTool) bool { return t.name == tool })
+	return slices.ContainsFunc(l.tools, func(t listedTool) bool { return t.Name == tool })
 }
 
-// ToolNames asks servers of the user at the same time for the names of their
-// tools. A server that did not answer in time is missing in the result.
-func (ui *WebUI) ToolNames(ctx context.Context, user *store.User, servers []upstream.Reachable) map[string][]string {
-	out := map[string][]string{}
+// Offered asks servers of the user at the same time for their tools. A server
+// that did not answer in time is missing in the result.
+func (ui *WebUI) Offered(ctx context.Context, user *store.User,
+	servers []upstream.Reachable) map[string][]toolselect.Tool {
+	out := map[string][]toolselect.Tool{}
 	for i, answer := range ui.toolCatalog(ctx, user, servers) {
 		if answer.problem != "" {
 			continue
 		}
-		names := make([]string, len(answer.tools))
+		tools := make([]toolselect.Tool, len(answer.tools))
 		for j, t := range answer.tools {
-			names[j] = t.name
+			tools[j] = t.Tool
 		}
-		out[servers[i].Name] = names
+		out[servers[i].Name] = tools
 	}
 	return out
 }
@@ -122,7 +124,9 @@ func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []up
 			tools, problem := ui.serverTools(ctx, user, c.UpstreamConfig)
 			out[i].problem = problem
 			for _, t := range tools {
-				out[i].tools = append(out[i].tools, listedTool{t.Name, t.Annotations != nil && t.Annotations.ReadOnlyHint})
+				out[i].tools = append(out[i].tools, listedTool{
+					Name: t.Name, Schema: toolselect.ReadSchema(t.InputSchema),
+					readOnly: t.Annotations != nil && t.Annotations.ReadOnlyHint})
 			}
 		})
 	}

@@ -13,6 +13,8 @@ type Rule struct {
 	Keys     []RuleKey
 	Tools    []RuleTool
 	Patterns []RulePattern
+	// Conditions are the entries that also depend on the arguments.
+	Conditions []RuleConditions
 	// Stale says that at least one tool or pattern belongs to a removed or
 	// replaced server.
 	Stale bool
@@ -30,8 +32,51 @@ type RuleKey struct {
 type RuleTool struct {
 	Value, Name               string
 	Missing, Selected, Writes bool
-	// Covered names the patterns for future tools that also allow the tool.
+	// Covered names the patterns for future tools that also allow the tool with
+	// any arguments.
 	Covered string
+
+	// The rest is only for a tool with conditions. Optional and Others name the
+	// fields of the conditions that a call can leave out, and the fields that
+	// they do not compare. Why says why the tool is Missing. AnyValue is the
+	// value of the choice of the same tool with any arguments, and IsAny says that
+	// the same rule allows it like that.
+	Optional, Others, Why, AnyValue string
+	IsAny                           bool
+	// By lists the patterns with the same conditions that match the tool.
+	By []RulePattern
+	// Grants are other rules that allow the tool with any arguments.
+	Grants []RuleGrant
+}
+
+// RuleGrant is another rule of the user. KeyIDs are its keys, separated by
+// spaces, or * for all.
+type RuleGrant struct{ Rule, Clients, KeyIDs string }
+
+// RuleMisfit is a tool with a matching name that cannot meet the conditions.
+type RuleMisfit struct{ Name, Why string }
+
+// RuleConditions is what a rule has for one server and one set of conditions.
+// Required and Optional count the tools whose calls always or not always have
+// all of the fields.
+type RuleConditions struct {
+	Server, Conditions string
+	Tools              []RuleTool
+	Patterns           []RulePattern
+	Excluded           []RuleMisfit
+	Problem            string
+	Required, Optional int
+	Missing            bool
+}
+
+// RuleSample is a call that the user can compare with the open form. IsGone says
+// that Tool is none of the Tools any more.
+type RuleSample struct {
+	Tools                []string
+	Tool, Arguments      string
+	IsChecked, IsAllowed bool
+	IsGone               bool
+	Reasons              []string
 }
 
 // RulePattern is a pattern of a rule or in the editor. Value names it, its exact
@@ -42,6 +87,8 @@ type RulePattern struct {
 	Matches         []RuleTool
 	Problem         string
 	Future, Missing bool
+	// Fields names the fields that conditions can use.
+	Fields string
 }
 
 // Writing counts the matches that are not read-only.
@@ -71,6 +118,8 @@ type RuleEditor struct {
 	Servers     []RuleServer
 	Patterns    []RulePattern
 	PatternText string
+	Conditions  []RuleConditions
+	Sample      *RuleSample
 	// Warning says what changed in the selection since the user saw it.
 	Warning        string
 	Field, Message string

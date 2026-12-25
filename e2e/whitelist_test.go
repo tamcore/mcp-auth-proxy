@@ -19,6 +19,7 @@ const (
 	addRule       = "Add rule"
 	saveRule      = "Save changes"
 	removeRule    = "Remove"
+	viewRule      = "View rule"
 	digestName    = "GitHub digest"
 	searchTool    = "search_repositories"
 	issuesTool    = "list_issues"
@@ -46,10 +47,17 @@ func forgeUpstream(t *testing.T) string {
 func whitelistPortal(t *testing.T, opts playwright.BrowserNewContextOptions,
 	labels ...string) (page playwright.Page, clients []*mcp.ClientSession) {
 	t.Helper()
+	return forgePortal(t, opts, forgeUpstream(t), labels...)
+}
+
+// forgePortal is whitelistPortal with another server behind the name github.
+func forgePortal(t *testing.T, opts playwright.BrowserNewContextOptions, url string,
+	labels ...string) (page playwright.Page, clients []*mcp.ClientSession) {
+	t.Helper()
 	e, logs := startMultiUserEnv(t)
 	page = newPage(t, e, opts)
 	uiAcceptInvite(t, page, logs, "alice")
-	uiAddServer(t, page, forgeServer, forgeUpstream(t))
+	uiAddServer(t, page, forgeServer, url)
 	for _, label := range labels {
 		clients = append(clients, e.mcpClient(t, uiNewToken(t, page, label)))
 	}
@@ -191,11 +199,11 @@ func TestUIAlwaysAllowAddsOneRule(t *testing.T) {
 	result := page.GetByTestId("result")
 	must(t, expect.Locator(result).ToHaveAttribute("data-tone", "ok"))
 	must(t, expect.Locator(result).ToContainText("No session started."))
-	wantContrast(t, "view rule", result.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: "View rule"}))
+	wantContrast(t, "view rule", result.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: viewRule}))
 	if err := postDecision(page, link); err == nil {
 		t.Error("the old approve link still works")
 	}
-	must(t, result.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: "View rule"}).Click())
+	must(t, result.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: viewRule}).Click())
 	row := ruleRow(page, forgeServer+"__"+searchTool)
 	must(t, expect.Locator(row.GetByTestId("rule-clients")).ToContainText("ChatGPT"))
 	must(t, expect.Locator(row.GetByTestId("rule-tools").Locator("code")).ToHaveText(forgeServer+"__"+searchTool))

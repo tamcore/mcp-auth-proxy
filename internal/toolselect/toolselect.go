@@ -1,6 +1,7 @@
 // Package toolselect reads and matches tool selectors of whitelist rules, such as
-// github__list_*. A selector names one exact server; only the name of the tool
-// there can have wildcards.
+// github__list_*(owner="tamcore"). A selector names one exact server; only the
+// name of the tool there can have wildcards. Its conditions compare arguments of
+// a call.
 package toolselect
 
 import (
@@ -15,16 +16,20 @@ const (
 	Sep = "__"
 	// Any stands for zero or more characters of a tool name.
 	Any = "*"
-	// MaxLen bounds the text of a selector, and with it the cost of a match.
+	// MaxLen bounds a selector without its conditions, and with it the cost of a
+	// match.
 	MaxLen = 256
 )
 
 // Selector is a parsed selector. Tool is a pattern if it contains Any, and the
 // exact name of a tool if not.
-type Selector struct{ Server, Tool string }
+type Selector struct {
+	Server, Tool string
+	Conditions   Conditions
+}
 
 // String returns the canonical form.
-func (s Selector) String() string { return s.Server + Sep + s.Tool }
+func (s Selector) String() string { return s.Server + Sep + s.Tool + s.Conditions.String() }
 
 // IsPattern reports whether a tool part has a wildcard.
 func IsPattern(tool string) bool { return strings.Contains(tool, Any) }
@@ -33,41 +38,69 @@ func IsPattern(tool string) bool { return strings.Contains(tool, Any) }
 // tools of a server. The errors are for the user who wrote the text.
 func Parse(text string, servers []string) (Selector, error) {
 	text = strings.TrimSpace(text)
-	switch {
-	case text == "":
+	if text == "" {
 		return Selector{}, errors.New("enter a pattern such as github__list_*")
-	case len(text) > MaxLen:
-		return Selector{}, fmt.Errorf("a pattern has at most %d characters", MaxLen)
 	}
-	var found []Selector
-	for _, server := range servers {
-		if tool, ok := strings.CutPrefix(text, server+Sep); ok && tool != "" {
-			found = append(found, Selector{server, tool})
+	type candidate struct{ server, tool, conditions string }
+	var found []candidate
+	add := func(server, rest string) {
+		tool, conditions := cutConditions(rest)
+		if tool != "" {
+			found = append(found, candidate{server, tool, conditions})
 		}
 	}
 	for _, server := range servers {
-		if text == server+"_"+Any {
-			found = append(found, Selector{server, Any})
+		if rest, ok := strings.CutPrefix(text, server+Sep); ok {
+			add(server, rest)
 		}
 	}
-	switch {
-	case len(found) == 1:
-		return found[0], checkTool(found[0].Tool)
-	case strings.ContainsAny(text, "()"):
-		return Selector{}, errCondition
-	case len(found) == 0:
+	for _, server := range servers {
+		if rest, ok := strings.CutPrefix(text, server+"_"+Any); ok && isEndOrConditions(rest) {
+			add(server, Any+rest)
+		}
+	}
+	switch len(found) {
+	case 1:
+		out := Selector{Server: found[0].server, Tool: found[0].tool}
+		if len(out.String()) > MaxLen {
+			return Selector{}, fmt.Errorf("a pattern has at most %d characters before its conditions", MaxLen)
+		}
+		if err := checkTool(out.Tool); err != nil {
+			return Selector{}, err
+		}
+		if found[0].conditions == "" {
+			return out, nil
+		}
+		conditions, err := ParseConditions(found[0].conditions)
+		if err != nil { // never the pattern without its conditions
+			return Selector{}, err
+		}
+		out.Conditions = conditions
+		return out, nil
+	case 0:
 		return Selector{}, errors.New("start with the exact name of one of your servers and two underscores, " +
 			"such as github__list_*; the name of the server cannot have a wildcard")
 	}
 	return Selector{}, fmt.Errorf("the text can mean %s of %s or %s of %s: select the tools in the list instead",
-		found[0].Tool, found[0].Server, found[1].Tool, found[1].Server)
+		found[0].tool, found[0].server, found[1].tool, found[1].server)
 }
 
-var errCondition = errors.New("conditions in parentheses are not supported: the pattern was not used")
+// cutConditions splits what follows the server at the first parenthesis.
+func cutConditions(rest string) (tool, conditions string) {
+	i := strings.IndexByte(rest, '(')
+	if i < 0 {
+		return rest, ""
+	}
+	return strings.TrimRight(rest[:i], " "), rest[i:]
+}
+
+func isEndOrConditions(rest string) bool {
+	return rest == "" || strings.HasPrefix(strings.TrimLeft(rest, " "), "(")
+}
 
 func checkTool(tool string) error {
-	if strings.ContainsAny(tool, "()") {
-		return errCondition
+	if strings.Contains(tool, ")") {
+		return errors.New("a closing parenthesis has no opening one")
 	}
 	if strings.ContainsFunc(tool, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }) {
 		return errors.New("the name of a tool has no spaces: enter one pattern at a time")

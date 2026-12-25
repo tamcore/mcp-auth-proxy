@@ -191,7 +191,7 @@ func TestToolNeedsItsOwnCheckbox(t *testing.T) {
 	}
 }
 
-func TestToolNamesAsksAllServersAtOnce(t *testing.T) {
+func TestOfferedAsksAllServersAtOnce(t *testing.T) {
 	e := newForgeUI(t)
 	release := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
@@ -210,7 +210,7 @@ func TestToolNamesAsksAllServersAtOnce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
 	begin := time.Now()
-	got := e.ui.ToolNames(ctx, alice, servers)
+	got := e.ui.Offered(ctx, alice, servers)
 	if took := time.Since(begin); took > 2*limit-limit/10 {
 		t.Errorf("two slow servers took %v, the limit for all is %v", took, limit)
 	}

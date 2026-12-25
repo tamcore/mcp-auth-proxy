@@ -12,6 +12,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/metrics"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -29,7 +30,7 @@ func WithTrustedClient(ctx context.Context, addr netip.Addr) context.Context {
 // pinned, if set, is the only server that the call may go to, because a session
 // or a rule of the owner allowed it for this one.
 func (p *Proxy) gateBlocked(ctx context.Context, key *store.Key, who metrics.Who,
-	upstreamName, toolName string) (pinned string, blocked *mcp.CallToolResult) {
+	upstreamName, toolName string, call toolselect.Call) (pinned string, blocked *mcp.CallToolResult) {
 	fullName := upstreamName + NamespaceSep + toolName
 	if addr, ok := ctx.Value(trustedClientKey{}).(netip.Addr); ok {
 		p.logger.Info("gate skipped: trusted network", "key", key.ID, "tool", fullName, "client", addr.String())
@@ -38,7 +39,7 @@ func (p *Proxy) gateBlocked(ctx context.Context, key *store.Key, who metrics.Who
 	target := store.ToolTarget{Provider: p.providerOf(ctx, key, upstreamName), Server: upstreamName, Tool: toolName}
 	if all, ok := p.gate.Check(ctx, key.ID, target); all {
 		return "", nil
-	} else if ok || p.ruleAllows(ctx, key, target) {
+	} else if ok || p.ruleAllows(ctx, key, target, call) {
 		return target.Provider, nil
 	}
 	if target.Provider == "" { // nothing says what an approval would be for
@@ -88,11 +89,11 @@ func (p *Proxy) providerOf(ctx context.Context, key *store.Key, name string) str
 
 // ruleAllows reports whether a whitelist rule of the key's owner covers this
 // call. It changes no session and no pending request. An error allows nothing.
-func (p *Proxy) ruleAllows(ctx context.Context, key *store.Key, t store.ToolTarget) bool {
+func (p *Proxy) ruleAllows(ctx context.Context, key *store.Key, t store.ToolTarget, call toolselect.Call) bool {
 	if t.Provider == "" || key.UserID == nil {
 		return false
 	}
-	rule, err := p.store.MatchToolRule(ctx, key.ID, t)
+	rule, err := p.store.MatchToolRule(ctx, key.ID, t, &call)
 	if errors.Is(err, store.ErrNotFound) {
 		return false
 	}

@@ -29,7 +29,8 @@ func (l *whitelist) parseRule(f url.Values, saved *store.ToolRule) *ruleForm {
 	}
 	scope := f.Get(scopeField)
 	r := &store.ToolRule{ID: f.Get("id"), Name: strings.TrimSpace(f.Get(nameField)), AllKeys: scope == scopeAll}
-	form := &ruleForm{rule: r, shown: l.shownPatterns(f[patternField]), unseen: map[store.ToolPattern]string{}}
+	form := &ruleForm{rule: r, shown: l.shownPatterns(f[patternField]), unseen: map[store.ToolPattern]string{},
+		sample: sampleOf(f)}
 	var badKeys, badTools, badPatterns *fieldError
 	r.KeyIDs, badKeys = l.chosenKeys(scope, f[clientField], saved)
 	sub := submission{saved: saved, wider: !saved.AllKeys && (r.AllKeys ||
@@ -51,10 +52,15 @@ func (l *whitelist) parseRule(f url.Values, saved *store.ToolRule) *ruleForm {
 	return form
 }
 
-// reviewed returns the form for a page that shows the new state with the reason
-// why it was not saved. The next submission is about this state.
-func (f *ruleForm) reviewed() *ruleForm {
+// unsaved returns the form for a page that shows why it was not saved, and the
+// new state: the next submission is about this state. After a sample call it
+// says nothing yet about refused input.
+func (f *ruleForm) unsaved() *ruleForm {
 	out := *f
+	if f.sample.isAsked {
+		out.invalid = nil
+		return &out
+	}
 	out.warning = strings.TrimSpace(strings.Replace(f.warning, f.invalid.message, "", 1)) // shown at its field
 	out.unseen = nil
 	return &out

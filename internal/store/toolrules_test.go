@@ -59,7 +59,7 @@ func saveRule(t *testing.T, st *Store, r ToolRule, isNew bool) {
 // wantMatch checks which rule lets the key call the tool; empty stands for none.
 func wantMatch(t *testing.T, st *Store, keyID string, tool ToolTarget, want string) {
 	t.Helper()
-	got, err := st.MatchToolRule(t.Context(), keyID, tool)
+	got, err := st.MatchToolRule(t.Context(), keyID, tool, nil)
 	if want == "" && errors.Is(err, ErrNotFound) && got == "" {
 		return
 	}
@@ -153,7 +153,7 @@ func TestToolRuleFollowsTheCurrentAccessOfTheKey(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	id, err := st.MatchToolRule(t.Context(), annKey, target(search))
+	id, err := st.MatchToolRule(t.Context(), annKey, target(search), nil)
 	if err == nil || errors.Is(err, ErrNotFound) || id != "" {
 		t.Errorf("a store failure gave rule %q, %v", id, err)
 	}

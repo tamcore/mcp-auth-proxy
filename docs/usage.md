@@ -52,8 +52,8 @@ Open requests are always listed at the top of the portal with their code and App
 
 A whitelist rule lets clients call tools without a one-time code, also without a session, until you remove it. Use it for jobs that run while nobody can approve, for example a daily summary of issues. On the **Whitelist** page you see, add, edit and remove all your rules. A rule has:
 
-- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools and the patterns for future tools that the new client can use at once. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
-- **Tools**: exact tools of exact servers, with any arguments. New tools of a server are never added by themselves, except with a pattern for future tools, see below.
+- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools, the patterns for future tools and the conditions with which the new client can call at once. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
+- **Tools**: exact tools of exact servers, with any arguments unless you add conditions. New tools of a server are never added by themselves, except with a pattern for future tools, see below.
 
 **Select by pattern** ticks many tools at once. Enter the name of one of your servers, two underscores and a pattern for the tool; `*` stands for any characters, also none, and everything else is literal:
 
@@ -64,11 +64,27 @@ A whitelist rule lets clients call tools without a one-time code, also without a
 | `github__*_read` | tools of `github` whose names end with `_read` |
 | `github__get_file_contents` | one tool |
 
-The server cannot have a wildcard, and conditions on arguments are not supported. **Select matches** shows the tools and marks those that the server does not call read-only (that is the claim of the server). It saves nothing: check the selection, clear what you do not want, then save.
+The server cannot have a wildcard. **Select matches** shows the tools and marks those that the server does not call read-only (that is the claim of the server). It saves nothing: check the selection, clear what you do not want, then save.
 
 - By default, the rule has only the tools that you see selected. A tool that the server adds later is not part of it, also if it matches.
 - **Include future matching tools** is a separate choice for each pattern. Then every tool of this server that matches can be called without a code as soon as the server offers it, also one that changes or deletes data. The list marks such a rule with "and future tools". In the form, each tool that such a pattern allows is marked "allowed by …", also if its own box is clear. To take the access away, clear the choice at the pattern; the tools with a ticked box stay. This choice is independent of **All my clients**, which is about future keys.
 - When you save, the proxy asks the server again. If the matches changed, or the server does not answer, it saves nothing and shows what changed. To give more clients to a rule, everything that the rule has must be available and seen like this too. Renaming the rule, or removing clients or tools, also works while a server is away.
+
+**Conditions** limit a pattern or a tool to calls with matching arguments. Put them in parentheses after it:
+
+| Pattern | Allows |
+|---------|--------|
+| `github__pull_request_read(owner="me", repo="proxy", method="get_diff")` | one tool, one repository, one method |
+| `github__list_*(owner="me", repo~="mcp-*")` | list tools for repositories whose names start with `mcp-` |
+| `kb__bm_read(project="notes")` | reads in one project |
+
+- `=` compares the whole text exactly, also a `*` in it. `~=` compares with a pattern in which `*` stands for any characters. Case matters in both. The text is a JSON string in double quotes. All conditions must hold for the same call, and there can be up to 8.
+- A condition works only on a top-level field that the tool declares as text. If a call leaves the field out, or sends it as `null`, a number or a list, it does not match. It does not match either if any object in the arguments has a field twice. After **Select matches** without conditions, the form names the fields that the tools have.
+- The form shows which tools always have the fields, which can leave them out, and which do not have them. The last ones are left out: these conditions do not allow them. It saves exactly the tools that are ticked under **Tools with conditions**. **Include future tools** works as for other patterns, but a new tool must have the same fields too. Each tool in the list is marked with the patterns that allow it, also if its own box is clear.
+- **Try a call** compares arguments that you enter with the open form and explains the result for this rule alone. It sends and saves nothing. After a change, compare again.
+- Entries do not mix: a call must meet all conditions of one entry. A tool that is also allowed without conditions, in this or in another rule, stays allowed with any arguments. The form marks that, for another rule with its name and its clients. **Always allow** always means one tool with any arguments.
+
+> **A match does not prove what a call affects.** The proxy compares only the arguments; the server decides what to do with them. For example, `pull_request_review_write` of the GitHub server finds the thread for `resolve_thread` and `unresolve_thread` by `threadId` alone and ignores `owner` and `repo`, `fork_repository` can write to another organization, and `bm_move` of Basic Memory can write to another `destination_project`. The form lists the fields that are not compared for each tool that is not read-only. Select single tools rather than `*`, and add a condition for the method.
 
 How a rule applies:
 

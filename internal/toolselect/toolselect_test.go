@@ -44,7 +44,7 @@ func TestMatchCoversTheWholeName(t *testing.T) {
 
 func TestParseNamesOneServer(t *testing.T) {
 	servers := []string{"kb", github, myKB, "a", "a__b", "under_", "My Server"}
-	for text, want := range map[string]Selector{
+	for text, want := range map[string][2]string{
 		"kb__*":                     {"kb", "*"},
 		" github_* ":                {github, "*"},
 		"github__list_*":            {github, lists},
@@ -57,7 +57,7 @@ func TestParseNamesOneServer(t *testing.T) {
 		"under__*":                  {"under_", "*"},
 		"github__a.b/*":             {github, "a.b/*"},
 	} {
-		if got, err := Parse(text, servers); err != nil || got != want {
+		if got, err := Parse(text, servers); err != nil || got.Server != want[0] || got.Tool != want[1] {
 			t.Errorf("%q: %+v, %v", text, got, err)
 		}
 	}
@@ -73,8 +73,9 @@ func TestParseNamesOneServer(t *testing.T) {
 		"GitHub__*":                              exactServer,
 		"a__b__*":                                "can mean b__* of a or * of a__b",
 		"a__b_*":                                 "can mean b_* of a or * of a__b",
-		`github__*(owner="tamcore")`:             "conditions in parentheses",
-		"github__*(":                             "conditions in parentheses",
+		`github__*(owner="tamcore"`:              "close the parenthesis",
+		`github__*(owner)`:                       "use = for exactly this text",
+		"github__*(":                             "has the form",
 		"github__list_* github__x":               "no spaces",
 		"github__a\x00*":                         "no spaces",
 		"github__" + strings.Repeat("a", MaxLen): "at most 256",
@@ -118,7 +119,7 @@ func FuzzParse(f *testing.F) {
 			return
 		}
 		again, err := Parse(got.String(), servers)
-		if err != nil || again != got {
+		if err != nil || again.String() != got.String() {
 			t.Errorf("%q is %+v, and its canonical form is %+v, %v", text, got, again, err)
 		}
 		if strings.ContainsAny(got.Tool, "() ") || strings.Contains(got.Server, Any) {

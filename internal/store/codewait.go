@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -23,9 +22,9 @@ func (e *WaitError) Error() string {
 
 // codeWait returns the wrong codes of a key since its last session, or a
 // WaitError if its codes are not accepted at now.
-func codeWait(ctx context.Context, tx *sql.Tx, keyID string, now time.Time) (failures int, err error) {
+func codeWait(ctx context.Context, q rowQuerier, keyID string, now time.Time) (failures int, err error) {
 	var until any
-	err = tx.QueryRowContext(ctx, `SELECT code_failures, code_wait_until FROM keys WHERE id = ?`, keyID).
+	err = q.QueryRowContext(ctx, `SELECT code_failures, code_wait_until FROM keys WHERE id = ?`, keyID).
 		Scan(&failures, &until)
 	if isNoRows(err) {
 		return 0, ErrNotFound
@@ -43,19 +42,39 @@ func codeWait(ctx context.Context, tx *sql.Tx, keyID string, now time.Time) (fai
 	return failures, nil
 }
 
-// afterClosed returns a WaitError if the key's newest request was denied or
-// used up and is younger than floor.
+// CodeWait returns a WaitError if the codes of the key are not accepted at now.
+func (s *Store) CodeWait(ctx context.Context, keyID string, now time.Time) error {
+	_, err := codeWait(ctx, s.db, keyID, now)
+	return err
+}
+
+// afterClosed returns a WaitError if the key's last request was denied or used
+// up and was created less than floor ago.
 func afterClosed(ctx context.Context, tx *sql.Tx, keyID string, now time.Time, floor time.Duration) error {
-	newest, err := getChallenge(ctx, tx, `key_id = ? ORDER BY rowid DESC LIMIT 1`, []any{keyID})
-	if errors.Is(err, ErrNotFound) {
-		return nil
+	var stored any
+	err := tx.QueryRowContext(ctx, `SELECT request_closed_at FROM keys WHERE id = ?`, keyID).Scan(&stored)
+	if isNoRows(err) {
+		return ErrNotFound
 	}
+	if err != nil {
+		return fmt.Errorf("store: read closed request: %w", err)
+	}
+	closed, err := optionalTime(stored)
 	if err != nil {
 		return err
 	}
-	isClosed := newest.Status == ChallengeDenied || newest.Status == ChallengeExhausted
-	if until := newest.CreatedAt.Add(floor); isClosed && now.Before(until) {
-		return &WaitError{Until: until}
+	if closed != nil && now.Before(closed.Add(floor)) {
+		return &WaitError{Until: closed.Add(floor)}
+	}
+	return nil
+}
+
+// noteClosed keeps with the key when its denied or used up request was created.
+func noteClosed(ctx context.Context, tx *sql.Tx, challengeID string) error {
+	if _, err := tx.ExecContext(ctx, `
+UPDATE keys SET request_closed_at = (SELECT created_at FROM challenges WHERE id = ?1)
+WHERE id = (SELECT key_id FROM challenges WHERE id = ?1)`, challengeID); err != nil {
+		return fmt.Errorf("store: note closed request: %w", err)
 	}
 	return nil
 }
@@ -107,10 +126,11 @@ func (s *Store) ReserveAttempt(ctx context.Context, ch *Challenge, maxAttempts i
 	return n, tx.Commit()
 }
 
-func forgetWrongCodes(ctx context.Context, tx *sql.Tx, keyID string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE keys SET code_failures = 0, code_wait_until = NULL WHERE id = ?`,
-		keyID); err != nil {
-		return fmt.Errorf("store: forget wrong codes: %w", err)
+// forgetWaits ends every wait of a key: it has a session.
+func forgetWaits(ctx context.Context, tx *sql.Tx, keyID string) error {
+	if _, err := tx.ExecContext(ctx, `
+UPDATE keys SET code_failures = 0, code_wait_until = NULL, request_closed_at = NULL WHERE id = ?`, keyID); err != nil {
+		return fmt.Errorf("store: forget waits: %w", err)
 	}
 	return nil
 }

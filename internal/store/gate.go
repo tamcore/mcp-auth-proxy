@@ -126,7 +126,7 @@ ON CONFLICT (key_id) DO UPDATE SET created_at = excluded.created_at,
 	if err := supersedePending(ctx, tx, sess.KeyID, sess.CreatedAt); err != nil {
 		return err
 	}
-	if err := forgetWrongCodes(ctx, tx, sess.KeyID); err != nil {
+	if err := forgetWaits(ctx, tx, sess.KeyID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -340,7 +340,20 @@ SELECT ?, id, ?, ?, ?, ?, ?, ? FROM keys WHERE id = ? AND revoked_at IS NULL`,
 // ResolveChallenge moves a pending challenge to status, or returns
 // ErrNotPending if another request resolved it first.
 func (s *Store) ResolveChallenge(ctx context.Context, id, status string) error {
-	return resolveChallenge(ctx, s.db, id, status)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin resolve challenge: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := resolveChallenge(ctx, tx, id, status); err != nil {
+		return err
+	}
+	if status == ChallengeDenied || status == ChallengeExhausted {
+		if err := noteClosed(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // execer is the database or a transaction on it.

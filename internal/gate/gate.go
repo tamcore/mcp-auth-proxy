@@ -5,6 +5,7 @@
 package gate
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -189,14 +190,14 @@ func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Tim
 	now := g.now()
 	ch, err := g.store.PendingChallengeAny(ctx, key.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		return time.Time{}, ErrNoChallenge
+		return time.Time{}, g.waitOr(ctx, key, now, ErrNoChallenge)
 	}
 	if err != nil {
 		return time.Time{}, err
 	}
 	if !now.Before(ch.ExpiresAt) {
 		_ = g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted)
-		return time.Time{}, ErrExpired
+		return time.Time{}, g.waitOr(ctx, key, now, ErrExpired)
 	}
 	if !hmac.Equal([]byte(store.HashSecret(otp)), []byte(ch.OTPHash)) {
 		return time.Time{}, g.recordWrongAttempt(ctx, ch, now)
@@ -205,6 +206,11 @@ func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Tim
 		return g.store.GrantSessionByCode(ctx, sess, ch.ID, g.maxAttempts)
 	})
 	return expires, notPending(err, ErrExhausted)
+}
+
+// waitOr returns the wait after wrong codes if there is one, or else reason.
+func (g *Gate) waitOr(ctx context.Context, key *store.Key, now time.Time, reason error) error {
+	return cmp.Or(g.store.CodeWait(ctx, key.ID, now), reason)
 }
 
 func (g *Gate) recordWrongAttempt(ctx context.Context, ch *store.Challenge, now time.Time) error {

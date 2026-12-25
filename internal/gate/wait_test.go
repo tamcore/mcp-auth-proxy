@@ -25,12 +25,6 @@ func (e *testEnv) guess(t *testing.T) (checked int, next time.Time) {
 		switch {
 		case errors.Is(err, ErrWrongCode), errors.Is(err, ErrExhausted):
 			checked++
-		case errors.Is(err, ErrNoChallenge): // used up; the next call names the time
-			key, err := e.st.KeyByID(t.Context(), e.key.ID)
-			if err != nil || key.CodeWaitUntil == nil {
-				t.Fatalf("no wait after wrong codes: %v", err)
-			}
-			return checked, *key.CodeWaitUntil
 		default:
 			t.Fatal(err)
 		}
@@ -126,6 +120,79 @@ func TestClosedRequestIsNotReplacedWithinTheFloor(t *testing.T) {
 	if _, err := e.gate.Block(t.Context(), e.key, "echo"); err != nil || e.ntf.count() != 2 {
 		t.Errorf("after the floor: %d notifications, %v", e.ntf.count(), err)
 	}
+}
+
+// TestFloorSurvivesTheRemovalOfTheRequest has a floor that is longer than the
+// time for which requests are kept, and a restart of the proxy.
+func TestFloorSurvivesTheRemovalOfTheRequest(t *testing.T) {
+	const floor = 10 * time.Minute
+	for name, closeRequest := range map[string]func(t *testing.T, e *testEnv){
+		"denied": func(t *testing.T, e *testEnv) {
+			ch := e.block(t)
+			if err := e.gate.Deny(t.Context(), ch.ID, e.gate.sig(ch.ID)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"used up": func(t *testing.T, e *testEnv) { e.guess(t) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "proxy.db")
+			e := newTestEnvAt(t, path)
+			begin := e.gate.now()
+			start := func(at time.Time) { // a new proxy on the same database
+				st, err := store.Open(t.Context(), path)
+				if err := errors.Join(err, e.st.Close()); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = st.Close() })
+				e.st = st
+				e.gate = New(Options{Store: e.st, Digits: 5, Expiry: 3 * time.Minute, MaxAttempts: 3, RenotifyFloor: floor,
+					DefaultTTL: time.Hour, Notifier: e.ntf, SignSecret: []byte("secret"), Now: func() time.Time { return at }})
+			}
+			start(begin)
+			closeRequest(t, e)
+			if _, err := e.st.DB().ExecContext(t.Context(), `DELETE FROM challenges`); err != nil {
+				t.Fatal(err)
+			}
+			other := &store.Key{ID: "k_free", Kind: store.KeyKindStatic, Label: "o", SecretHash: "h_free", CreatedAt: begin}
+			if err := e.st.CreateKey(t.Context(), other); err != nil {
+				t.Fatal(err)
+			}
+			start(begin.Add(floor - time.Second))
+			msg, err := e.gate.Block(t.Context(), e.key, "echo")
+			if err != nil || !strings.Contains(msg, "denied or used up") || e.ntf.count() != 1 {
+				t.Errorf("within the floor: %q, %d notifications, %v", msg, e.ntf.count(), err)
+			}
+			if _, err := e.gate.Block(t.Context(), other, "echo"); err != nil || e.ntf.count() != 2 {
+				t.Errorf("another key: %d notifications, %v", e.ntf.count(), err)
+			}
+			start(begin.Add(floor))
+			for range 2 { // the second call shares the request
+				if _, err := e.gate.Block(t.Context(), e.key, "echo"); err != nil || e.ntf.count() != 3 {
+					t.Errorf("after the floor: %d notifications, %v", e.ntf.count(), err)
+				}
+			}
+		})
+	}
+}
+
+func TestVerifyNamesTheWaitWithoutAnOpenRequest(t *testing.T) {
+	e := newTestEnv(t)
+	_, until := e.guess(t) // uses up the only request
+	wait, ok := errors.AsType[*store.WaitError](verifyError(t, e))
+	if !ok || !wait.WrongCodes || !wait.Until.Equal(until) {
+		t.Errorf("during the wait: %+v", wait)
+	}
+	e.advance(firstWait)
+	if err := verifyError(t, e); !errors.Is(err, ErrNoChallenge) {
+		t.Errorf("after the wait: %v", err)
+	}
+}
+
+func verifyError(t *testing.T, e *testEnv) error {
+	t.Helper()
+	_, err := e.gate.Verify(t.Context(), e.key, "12345")
+	return err
 }
 
 func TestWaitGrowsToItsLimit(t *testing.T) {

@@ -188,15 +188,16 @@ func TestViewChangesWithTheLogin(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: SessionCookie, Value: value})
 		return s.View(r)
 	}
-	alice := s.Issue("alice")
-	if again := s.Issue("alice"); view(alice) != view(again) || view(alice) == view(s.Issue("bob")) {
+	issue := func(name string) string { return s.IssueFor(&store.User{Username: name}) }
+	alice := issue(testAlice)
+	if again := issue(testAlice); view(alice) != view(again) || view(alice) == view(issue(testBob)) {
 		t.Error("the view does not follow the user")
 	}
 	if strings.Contains(alice, view(alice)) {
 		t.Error("the view repeats a part of the cookie")
 	}
 	now = now.Add(time.Second)
-	if view(alice) == view(s.Issue("alice")) {
+	if view(alice) == view(issue(testAlice)) {
 		t.Error("the view does not follow the login")
 	}
 }

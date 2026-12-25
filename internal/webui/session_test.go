@@ -29,7 +29,14 @@ func TestSessionRejectedAfterCutoffOrDisable(t *testing.T) {
 		r.AddCookie(&http.Cookie{Name: SessionCookie, Value: cookie})
 		return r
 	}
-	old := s.Issue("s")
+	issue := func() string {
+		u, err := st.UserByID(ctx, "u_s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.IssueFor(u)
+	}
+	old := issue()
 	if _, ok := s.User(req(old), st); !ok {
 		t.Fatal("fresh session must be valid")
 	}
@@ -40,7 +47,7 @@ func TestSessionRejectedAfterCutoffOrDisable(t *testing.T) {
 	if _, ok := s.User(req(old), st); ok {
 		t.Fatal("session issued before the cutoff must be rejected")
 	}
-	fresh := s.Issue("s")
+	fresh := issue()
 	if _, ok := s.User(req(fresh), st); !ok {
 		t.Fatal("session issued at the cutoff must be valid")
 	}
@@ -48,8 +55,8 @@ func TestSessionRejectedAfterCutoffOrDisable(t *testing.T) {
 	if err := st.SetSessionsSince(ctx, "u_s", clock.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	u, _ := st.UserByID(ctx, "u_s")
-	if _, ok := s.User(req(s.IssueFor(u)), st); !ok {
+	fresh = issue()
+	if _, ok := s.User(req(fresh), st); !ok {
 		t.Fatal("a login right after a password change must be valid")
 	}
 	if err := st.SetUserDisabled(ctx, "u_s", true, clock); err != nil {

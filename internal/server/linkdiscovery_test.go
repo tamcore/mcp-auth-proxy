@@ -93,7 +93,7 @@ func (e *linkEnv) user(name string) (*http.Client, string) {
 	if err := e.srv.webuiStore().CreateUser(e.t.Context(), u); err != nil {
 		e.t.Fatal(err)
 	}
-	cookie := &http.Cookie{Name: webui.SessionCookie, Value: e.srv.webui.Sessions().Issue(name)}
+	cookie := &http.Cookie{Name: webui.SessionCookie, Value: e.srv.webui.Sessions().IssueFor(u)}
 	return &http.Client{
 		Transport: cookieTransport{cookie},
 		CheckRedirect: func(*http.Request, []*http.Request) error {

@@ -4,6 +4,7 @@
 package webui
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -24,7 +25,7 @@ const SessionCookie = "mcp_proxy_session"
 const sessionTTL = 24 * time.Hour
 
 // Sessions signs and verifies login cookies. The cookie value is
-// base64(username).expiryUnix.hex(hmac-sha256(secret, payload)).
+// base64(username).expiryUnix.state.hex(hmac-sha256(secret, payload)); see state.
 type Sessions struct {
 	secret []byte
 	now    func() time.Time
@@ -45,53 +46,56 @@ func (s *Sessions) sign(payload string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// Issue creates a cookie value for the user.
-func (s *Sessions) Issue(username string) string {
-	return s.issueAt(username, s.now())
+// state binds a login to the password and the session cutoff that the user had
+// when it began: a change of either one ends it, even if the login completes
+// after the change.
+func (s *Sessions) state(user *store.User) string {
+	since := ""
+	if user.SessionsSince != nil {
+		since = store.FormatTime(*user.SessionsSince)
+	}
+	return s.sign("state\x00" + user.PasswordHash + "\x00" + since)[:32]
 }
 
-// IssueFor creates a login cookie for user that is never older than the
-// user's session cutoff, so a login right after a password change holds.
+// IssueFor creates a login cookie for user, as it was when the credentials were
+// checked. The cookie is never older than the user's session cutoff, so a login
+// right after a password change holds.
 func (s *Sessions) IssueFor(user *store.User) string {
 	t := s.now()
 	if user.SessionsSince != nil && t.Before(*user.SessionsSince) {
 		t = *user.SessionsSince
 	}
-	return s.issueAt(user.Username, t)
-}
-
-// issueAt creates a cookie value that counts as issued at t.
-func (s *Sessions) issueAt(username string, t time.Time) string {
-	expiry := t.Add(sessionTTL).Unix()
-	payload := base64.RawURLEncoding.EncodeToString([]byte(username)) + "." + strconv.FormatInt(expiry, 10)
+	name := base64.RawURLEncoding.EncodeToString([]byte(user.Username))
+	payload := name + "." + strconv.FormatInt(t.Add(sessionTTL).Unix(), 10) + "." + s.state(user)
 	return payload + "." + s.sign(payload)
 }
 
-// Verify checks a cookie value and returns the username.
-func (s *Sessions) Verify(value string) (string, bool) {
-	name, _, ok := s.verify(value)
-	return name, ok
+// verifiedLogin is the content of a cookie with a valid signature.
+type verifiedLogin struct {
+	username, state string
+	issued          int64 // expiry minus the TTL
 }
 
-// verify also returns when the cookie was issued (expiry minus the TTL).
-func (s *Sessions) verify(value string) (string, int64, bool) {
+// verify checks the signature and the expiry. The login is valid only if its
+// state is still that of the user.
+func (s *Sessions) verify(value string) (verifiedLogin, bool) {
 	parts := strings.Split(value, ".")
-	if len(parts) != 3 {
-		return "", 0, false
+	if len(parts) != 4 {
+		return verifiedLogin{}, false
 	}
-	payload := parts[0] + "." + parts[1]
-	if !hmac.Equal([]byte(s.sign(payload)), []byte(parts[2])) {
-		return "", 0, false
+	payload := strings.Join(parts[:3], ".")
+	if !hmac.Equal([]byte(s.sign(payload)), []byte(parts[3])) {
+		return verifiedLogin{}, false
 	}
 	expiry, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil || s.now().Unix() > expiry {
-		return "", 0, false
+		return verifiedLogin{}, false
 	}
 	name, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return "", 0, false
+		return verifiedLogin{}, false
 	}
-	return string(name), expiry - int64(sessionTTL/time.Second), true
+	return verifiedLogin{username: string(name), state: parts[2], issued: expiry - int64(sessionTTL/time.Second)}, true
 }
 
 // errSignedOut means that the request has no valid login. Any other error of
@@ -104,18 +108,23 @@ func (s *Sessions) lookup(r *http.Request, st *store.Store) (*store.User, error)
 	if err != nil {
 		return nil, errSignedOut
 	}
-	name, issued, ok := s.verify(c.Value)
+	return s.resolve(r.Context(), c.Value, st)
+}
+
+// resolve returns the user of a cookie value whose login is still valid.
+func (s *Sessions) resolve(ctx context.Context, value string, st *store.Store) (*store.User, error) {
+	login, ok := s.verify(value)
 	if !ok {
 		return nil, errSignedOut
 	}
-	u, err := st.UserByName(r.Context(), name)
+	u, err := st.UserByName(ctx, login.username)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, errSignedOut
 	}
 	if err != nil {
 		return nil, err
 	}
-	if u.Disabled || u.SessionsSince != nil && issued < u.SessionsSince.Unix() {
+	if u.Disabled || login.state != s.state(u) || u.SessionsSince != nil && login.issued < u.SessionsSince.Unix() {
 		return nil, errSignedOut
 	}
 	return u, nil

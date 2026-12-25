@@ -46,13 +46,14 @@ func TestWhitelistComesAfterEveryOtherCheck(t *testing.T) {
 		t.Fatalf("the rule does not allow the call: %q", got)
 	}
 	elsewhere := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
-	if err := srv.store.UpdateKeyNetworks(t.Context(), key.ID, *key.UserID, elsewhere, nil); err != nil {
+	if err := srv.store.UpdateKeyNetworks(t.Context(), key, *key.UserID, elsewhere, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := status(); got != http.StatusForbidden {
 		t.Errorf("from a network that is not allowed: %d", got)
 	}
-	if err := srv.store.UpdateKeyNetworks(t.Context(), key.ID, *key.UserID, nil, nil); err != nil {
+	key.AllowedCIDRs = elsewhere
+	if err := srv.store.UpdateKeyNetworks(t.Context(), key, *key.UserID, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := srv.store.SetUserDisabled(t.Context(), *key.UserID, true); err != nil {

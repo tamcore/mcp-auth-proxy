@@ -92,7 +92,7 @@ func (e *ruleUI) wantEnded(id, code string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.g.Approve(t.Context(), id, link.Query().Get("sig")); !errors.Is(err, gate.ErrNotPending) {
+	if err := e.g.Approve(t.Context(), id, link.Query().Get("sig")); !errors.Is(err, gate.ErrApproved) {
 		t.Errorf("the old link: %v", err)
 	}
 	if _, err := e.st.GetSession(t.Context(), aliceKey, time.Now()); !errors.Is(err, store.ErrNotFound) {

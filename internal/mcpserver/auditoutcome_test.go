@@ -18,7 +18,9 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
-func TestAuditRecordsHowTheCallEnded(t *testing.T) {
+// failingEcho serves an echo tool that answers "bad" with an error.
+func failingEcho(t *testing.T) string {
+	t.Helper()
 	up := mcp.NewServer(&mcp.Implementation{Name: "up", Version: "1"}, nil)
 	mcp.AddTool(up, &mcp.Tool{Name: echoToolName},
 		func(_ context.Context, _ *mcp.CallToolRequest, in struct {
@@ -32,8 +34,13 @@ func TestAuditRecordsHowTheCallEnded(t *testing.T) {
 	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return up },
 		&mcp.StreamableHTTPOptions{Stateless: true}))
 	t.Cleanup(ts.Close)
+	return ts.URL
+}
+
+func TestAuditRecordsHowTheCallEnded(t *testing.T) {
+	url := failingEcho(t)
 	for _, logResponses := range []bool{false, true} {
-		p, _, key := newTestProxy(t, ts.URL)
+		p, _, key := newTestProxy(t, url)
 		p.logResponses = logResponses
 		uid := "u_outcome"
 		user := &store.User{ID: uid, Username: "o", CreatedAt: time.Now().UTC()}

@@ -61,15 +61,61 @@ func (p *publisher) seen() []string {
 	return slices.Clone(p.tokens)
 }
 
+type tokenChoice struct {
+	mode, token string
+	other       bool   // save for another server than the stored target's
+	refuse      bool   // the server rejects the test push
+	saved       string // token after the request
+	tested      string // token of the test push, empty for no push at all
+	wantErr     string
+}
+
+func (tc tokenChoice) check(t *testing.T) {
+	st, ts := newTestUI(t)
+	bob := seedUser(t, st, testBob, linkPw)
+	first, target := newPublisher(t), newPublisher(t)
+	if !tc.other {
+		target = first
+	}
+	target.refuse = tc.refuse
+	before := &store.UserNotify{UserID: bob.ID, URL: first.url, Topic: secretTopic, Token: secretToken}
+	if err := st.SaveUserNotify(t.Context(), before); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{urlField: {target.url + "/"}, topicField: {nextTopic}, tokenField: {tc.token}}
+	if tc.mode != "" {
+		form.Set(tokenModeField, tc.mode)
+	}
+	code, body := postForm(t, ts, login(t, ts, testBob, linkPw), "/portal/notify", form)
+
+	after, err := st.GetUserNotify(t.Context(), bob.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tc.wantErr == "" {
+		if code != http.StatusSeeOther || after.URL != target.url || after.Topic != nextTopic {
+			t.Errorf("status %d, saved %s/%s", code, after.URL, after.Topic)
+		}
+	} else {
+		assertRefused(t, code, body, tc.wantErr, target.url)
+		if after.URL != before.URL || after.Topic != before.Topic {
+			t.Errorf("a refused target replaced the saved one: %s/%s", after.URL, after.Topic)
+		}
+	}
+	if after.Token != tc.saved {
+		t.Errorf("saved token %q, want %q", after.Token, tc.saved)
+	}
+	var want []string
+	if tc.tested != "" {
+		want = []string{tc.tested}
+	}
+	if got := target.seen(); !slices.Equal(got, want) {
+		t.Errorf("tokens of the test push: %q, want %q", got, want)
+	}
+}
+
 func TestPushTargetTokenChoice(t *testing.T) {
-	for name, tc := range map[string]struct {
-		mode, token string
-		other       bool   // save for another server than the stored target's
-		refuse      bool   // the server rejects the test push
-		saved       string // token after the request
-		tested      string // token of the test push, empty for no push at all
-		wantErr     string
-	}{
+	for name, tc := range map[string]tokenChoice{
 		"keep on the same server":    {mode: tokenKeep, saved: secretToken, tested: secretToken},
 		"keep on another server":     {mode: tokenKeep, other: true, saved: secretToken, wantErr: otherErr},
 		"keep but a token was typed": {mode: tokenKeep, token: newToken1, saved: secretToken, wantErr: "is not selected"},
@@ -86,49 +132,7 @@ func TestPushTargetTokenChoice(t *testing.T) {
 		"script, another server":      {other: true, saved: secretToken, wantErr: otherErr},
 		"script, token for the other": {token: newToken1, other: true, saved: newToken1, tested: newToken1},
 	} {
-		t.Run(name, func(t *testing.T) {
-			st, ts := newTestUI(t)
-			bob := seedUser(t, st, testBob, linkPw)
-			first, target := newPublisher(t), newPublisher(t)
-			if !tc.other {
-				target = first
-			}
-			target.refuse = tc.refuse
-			before := &store.UserNotify{UserID: bob.ID, URL: first.url, Topic: secretTopic, Token: secretToken}
-			if err := st.SaveUserNotify(t.Context(), before); err != nil {
-				t.Fatal(err)
-			}
-			form := url.Values{urlField: {target.url + "/"}, topicField: {nextTopic}, tokenField: {tc.token}}
-			if tc.mode != "" {
-				form.Set(tokenModeField, tc.mode)
-			}
-			code, body := postForm(t, ts, login(t, ts, testBob, linkPw), "/portal/notify", form)
-
-			after, err := st.GetUserNotify(t.Context(), bob.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.wantErr == "" {
-				if code != http.StatusSeeOther || after.URL != target.url || after.Topic != nextTopic {
-					t.Errorf("status %d, saved %s/%s", code, after.URL, after.Topic)
-				}
-			} else {
-				assertRefused(t, code, body, tc.wantErr, target.url)
-				if after.URL != before.URL || after.Topic != before.Topic {
-					t.Errorf("a refused target replaced the saved one: %s/%s", after.URL, after.Topic)
-				}
-			}
-			if after.Token != tc.saved {
-				t.Errorf("saved token %q, want %q", after.Token, tc.saved)
-			}
-			var want []string
-			if tc.tested != "" {
-				want = []string{tc.tested}
-			}
-			if got := target.seen(); !slices.Equal(got, want) {
-				t.Errorf("tokens of the test push: %q, want %q", got, want)
-			}
-		})
+		t.Run(name, tc.check)
 	}
 }
 

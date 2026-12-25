@@ -35,6 +35,19 @@ func namedUpstream(t *testing.T, name string, started chan<- struct{}, hold <-ch
 	return ts.URL
 }
 
+// replaceOwn gives the owner's server another address, as the portal does.
+func replaceOwn(t *testing.T, p *Proxy, address string) {
+	t.Helper()
+	if err := p.store.DeleteUserUpstream(t.Context(), ownerID, ownUpstreamID); err != nil {
+		t.Error(err)
+	}
+	own := &store.UserUpstream{ID: ownUpstreamID, UserID: ownerID, Name: mineName, URL: address, CreatedAt: time.Now()}
+	if err := p.store.CreateUserUpstream(t.Context(), own); err != nil {
+		t.Error(err)
+	}
+	p.ForgetUser(ownerID)
+}
+
 func TestChangeOfServersDoesNotWaitForACall(t *testing.T) {
 	const wait = 5 * time.Second
 	p, _, _ := newTestProxy(t, echoUpstream(t).URL)
@@ -47,17 +60,6 @@ func TestChangeOfServersDoesNotWaitForACall(t *testing.T) {
 		t.Fatal(err)
 	}
 	started, hold := make(chan struct{}), make(chan struct{})
-	replace := func(id, address string) {
-		t.Helper()
-		if err := p.store.DeleteUserUpstream(t.Context(), ownerID, id); err != nil {
-			t.Fatal(err)
-		}
-		own := &store.UserUpstream{ID: id, UserID: ownerID, Name: mineName, URL: address, CreatedAt: time.Now()}
-		if err := p.store.CreateUserUpstream(t.Context(), own); err != nil {
-			t.Fatal(err)
-		}
-		p.ForgetUser(ownerID)
-	}
 	call := func() string {
 		res, err := p.callProxied(t.Context(), key, mineName, echoToolName, nil)
 		if err != nil || res.IsError {
@@ -66,12 +68,12 @@ func TestChangeOfServersDoesNotWaitForACall(t *testing.T) {
 		}
 		return res.Content[0].(*mcp.TextContent).Text
 	}
-	replace(ownUpstreamID, namedUpstream(t, "first", started, hold))
+	replaceOwn(t, p, namedUpstream(t, "first", started, hold))
 	running := make(chan string, 1)
 	go func() { running <- call() }()
 	<-started
 	changed := make(chan struct{})
-	go func() { replace(ownUpstreamID, namedUpstream(t, "second", nil, nil)); close(changed) }()
+	go func() { replaceOwn(t, p, namedUpstream(t, "second", nil, nil)); close(changed) }()
 	select {
 	case <-changed:
 	case <-time.After(wait):

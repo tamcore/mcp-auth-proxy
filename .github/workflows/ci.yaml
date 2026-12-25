@@ -44,6 +44,10 @@ jobs:
             exit 1
           fi
 
+      # Function length is checked by funlen in .golangci.yml.
+      - name: Verify file length
+        run: .github/scripts/assert-file-length.sh
+
       - name: Verify go mod tidy
         run: |
           go mod tidy
@@ -125,6 +129,9 @@ jobs:
         run: |
           golangci-lint run --build-tags e2e ./e2e/
           golangci-lint run --build-tags live ./live/
+
+      - name: Test the size limits
+        run: .github/scripts/test-size-limits.sh
 
   test:
     name: Unit tests

@@ -13,6 +13,23 @@ import (
 
 const manageOpen = `data-testid="manage" open`
 
+func sendKeyForm(t *testing.T, address string, cookie *http.Cookie, input string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, address,
+		strings.NewReader("id="+formKey+"&"+input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	resp, err := noRedirectClient().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
 // TestKeyFormsComeBackToTheirKey checks that a refused form opens the controls
 // of its key only, and that an accepted one leads to the row of the key.
 func TestKeyFormsComeBackToTheirKey(t *testing.T) {
@@ -38,19 +55,7 @@ func TestKeyFormsComeBackToTheirKey(t *testing.T) {
 	} {
 		send := func(input string) *http.Response {
 			t.Helper()
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/portal/key/"+action,
-				strings.NewReader("id="+formKey+"&"+input))
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(cookie)
-			resp, err := noRedirectClient().Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = resp.Body.Close() })
-			return resp
+			return sendKeyForm(t, ts.URL+"/portal/key/"+action, cookie, input)
 		}
 		if form.refused != "" {
 			page, err := io.ReadAll(send(form.refused).Body)

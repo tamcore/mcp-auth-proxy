@@ -43,10 +43,10 @@ func (e *testEnv) storedExpiry(t *testing.T) time.Time {
 	return sess.ExpiresAt
 }
 
-func TestGrantUsesTheCurrentKeyTTL(t *testing.T) {
-	// Each path gets the key as it was loaded before the edit and returns the
-	// expiry reported to the caller.
-	grantPaths := map[string]func(*testing.T, *testEnv, *store.Key) time.Time{
+// grantPaths are the ways to a session. Each one gets the key as it was loaded
+// before the edit and returns the expiry reported to the caller.
+func grantPaths() map[string]func(*testing.T, *testEnv, *store.Key) time.Time {
+	return map[string]func(*testing.T, *testEnv, *store.Key) time.Time{
 		"one-time code": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
 			t.Helper()
 			if _, err := e.gate.Block(t.Context(), stale, "t", ""); err != nil {
@@ -78,7 +78,10 @@ func TestGrantUsesTheCurrentKeyTTL(t *testing.T) {
 			return got
 		},
 	}
-	for path, grant := range grantPaths {
+}
+
+func TestGrantUsesTheCurrentKeyTTL(t *testing.T) {
+	for path, grant := range grantPaths() {
 		for name, tc := range map[string]struct{ before, after, want time.Duration }{
 			"unchanged":        {time.Hour, time.Hour, time.Hour},
 			"shorter":          {time.Hour, 5 * time.Minute, 5 * time.Minute},

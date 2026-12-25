@@ -14,33 +14,46 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
-// TestUpstreamStatusAsksOnlyLinkedServers runs the command with one stored
-// token. Only a link of the command line for this server counts.
-func TestUpstreamStatusAsksOnlyLinkedServers(t *testing.T) {
-	const name, token = "linked", "at"
-	srv := mcp.NewServer(&mcp.Implementation{Name: name, Version: "1"}, nil)
+// linkedServer is an MCP server that needs a token. It counts the requests.
+type linkedServer struct {
+	url      string
+	requests atomic.Int32
+	broken   atomic.Bool
+}
+
+func newLinkedServer(t *testing.T, token string) *linkedServer {
+	t.Helper()
+	s := &linkedServer{}
+	srv := mcp.NewServer(&mcp.Implementation{Name: "linked", Version: "1"}, nil)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
 		&mcp.StreamableHTTPOptions{Stateless: true})
-	var requests atomic.Int32
-	var broken atomic.Bool
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
-		if broken.Load() || r.Header.Get("Authorization") != "Bearer "+token {
+		s.requests.Add(1)
+		if s.broken.Load() || r.Header.Get("Authorization") != "Bearer "+token {
 			http.Error(w, "refused", http.StatusInternalServerError)
 			return
 		}
 		handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(ts.Close)
+	s.url = ts.URL
+	return s
+}
+
+// TestUpstreamStatusAsksOnlyLinkedServers runs the command with one stored
+// token. Only a link of the command line for this server counts.
+func TestUpstreamStatusAsksOnlyLinkedServers(t *testing.T) {
+	const name, token = "linked", "at"
+	server := newLinkedServer(t, token)
 	const authorize, exchange = "https://idp.invalid/a", "https://idp.invalid/t"
 	p := newProgram(t, fmt.Sprintf("upstreams:\n  - {name: %s, url: %q, "+
-		"oauth: {authorize_url: %q, token_url: %q, client_id: c}}\n", name, ts.URL, authorize, exchange))
+		"oauth: {authorize_url: %q, token_url: %q, client_id: c}}\n", name, server.url, authorize, exchange))
 	st := p.addUsers(t)
 	alice, err := st.UserByName(t.Context(), "alice")
 	if err != nil {
 		t.Fatal(err)
 	}
-	current := (&config.UpstreamConfig{URL: ts.URL, OAuth: &config.UpstreamOAuthConfig{
+	current := (&config.UpstreamConfig{URL: server.url, OAuth: &config.UpstreamOAuthConfig{
 		AuthorizeURL: authorize, TokenURL: exchange}}).TokenServer()
 	const notChecked = "not checked: only linked accounts can use it"
 	for _, tc := range []struct {
@@ -60,14 +73,14 @@ func TestUpstreamStatusAsksOnlyLinkedServers(t *testing.T) {
 			Server: tc.server, AccessToken: token}); err != nil {
 			t.Fatal(err)
 		}
-		requests.Store(0)
-		broken.Store(tc.broken)
+		server.requests.Store(0)
+		server.broken.Store(tc.broken)
 		code, stdout, stderr := p.run(t, "upstream", "status")
 		if code != tc.code || !strings.HasPrefix(stdout, name+"\t"+tc.want) ||
 			strings.Count(stderr, "1 of 1 upstreams failed") != tc.code {
 			t.Errorf("%s: exit code %d, output %q, error %q", tc.what, code, stdout, stderr)
 		}
-		if asked := requests.Load() > 0; asked == (tc.want == notChecked) {
+		if asked := server.requests.Load() > 0; asked == (tc.want == notChecked) {
 			t.Errorf("%s: server asked: %t", tc.what, asked)
 		}
 	}

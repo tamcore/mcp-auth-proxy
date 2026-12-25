@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -14,39 +13,38 @@ import (
 
 func TestEditKeyNetworks(t *testing.T) {
 	st, ts := newLinkUI(t, "https://idp/token")
-	ctx := context.Background()
-	uid := linkUserID
 	key := &store.Key{ID: "k_nets", Kind: store.KeyKindStatic, Label: "claude-cli", SecretHash: "h_nets",
-		Upstreams: []string{testEcho}, CreatedAt: time.Now().UTC(), UserID: &uid}
-	if err := st.CreateKey(ctx, key); err != nil {
+		Upstreams: []string{testEcho}, CreatedAt: time.Now().UTC(), UserID: new(linkUserID)}
+	if err := st.CreateKey(t.Context(), key); err != nil {
 		t.Fatal(err)
 	}
 	bob := login(t, ts, testBob, linkPw)
 	alice := login(t, ts, testAlice, linkPw)
-	edit := func(c *http.Cookie, allowed, trusted string) int {
-		k, err := st.KeyByID(ctx, key.ID)
+	stored := func() *store.Key {
+		k, err := st.KeyByID(t.Context(), key.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
+		return k
+	}
+	edit := func(c *http.Cookie, allowed, trusted string) int {
+		k := stored()
 		return postStatus(t, ts, c, "/portal/key/networks", url.Values{"id": {key.ID}, allowedField: {allowed},
 			trustedField: {trusted}, networksRevField: {networksRev(k.AllowedCIDRs, k.TrustedCIDRs)}})
 	}
 	nets := func() string {
-		k, err := st.KeyByID(ctx, key.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		k := stored()
 		return formatNetworks(k.AllowedCIDRs) + " | " + formatNetworks(k.TrustedCIDRs)
 	}
 
-	if code := edit(alice, "", "192.168.69.211"); code != http.StatusNotFound {
-		t.Fatalf("another user's key: want 404, got %d", code)
-	}
-	if code := edit(bob, "", "laptop"); code != http.StatusBadRequest {
-		t.Fatalf("invalid network: want 400, got %d", code)
-	}
-	if code := edit(bob, "", strings.Repeat("10.0.0.1 ", maxKeyNetworks+1)); code != http.StatusBadRequest {
-		t.Fatalf("too many networks: want 400, got %d", code)
+	for name, refused := range map[string]bool{
+		"another user's key": edit(alice, "", "192.168.69.211") == http.StatusNotFound,
+		"invalid network":    edit(bob, "", "laptop") == http.StatusBadRequest,
+		"too many networks":  edit(bob, "", strings.Repeat("10.0.0.1 ", maxKeyNetworks+1)) == http.StatusBadRequest,
+	} {
+		if !refused {
+			t.Errorf("%s: not refused as expected", name)
+		}
 	}
 	if code := edit(bob, "192.168.69.0/24,\n10.1.0.0/16", "192.168.69.211"); code != http.StatusSeeOther ||
 		nets() != "192.168.69.0/24, 10.1.0.0/16 | 192.168.69.211/32" {
@@ -58,7 +56,7 @@ func TestEditKeyNetworks(t *testing.T) {
 	if code := edit(bob, "", ""); code != http.StatusSeeOther || nets() != " | " {
 		t.Fatalf("clear: code %d, networks %q", code, nets())
 	}
-	if err := st.RevokeKey(ctx, key.ID, time.Now().UTC()); err != nil {
+	if err := st.RevokeKey(t.Context(), key.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if code := edit(bob, "", "192.168.69.211"); code != http.StatusNotFound {

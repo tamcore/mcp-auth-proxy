@@ -52,36 +52,13 @@ func runServe(cmd *cobra.Command) error {
 		return err
 	}
 	defer func() { _ = st.Close() }()
-	for _, m := range st.MigrationsApplied() {
-		logger.Info("migration applied", "migration", m, "backup", st.MigrationBackup())
-	}
-	secret, err := store.EnsureSignSecret(cfg.StateDir)
+	secret, err := prepareState(ctx, cfg, st, logger)
 	if err != nil {
 		return err
 	}
 	cfg.Upstreams = config.WithProviders(cfg.Upstreams, secret)
-	invites, err := st.EnsureConfigUsers(ctx, cfg.Users, cfg.Admins, time.Now().UTC())
-	if err != nil {
-		return err
-	}
-	for name, token := range invites {
-		logger.Warn("invite link for user without password (replaces earlier links)",
-			"user", name, "url", strings.TrimRight(cfg.BaseURL, "/")+"/invite/"+token)
-	}
-	if cfg.LegacyNtfy {
-		logger.Warn("config: the global ntfy block is ignored; every user sets their own push target in the portal")
-	}
 	httpClient := &http.Client{Timeout: 30 * time.Second}
-	g := gate.New(gate.Options{
-		Store:         st,
-		Digits:        cfg.OTP.Digits,
-		Expiry:        cfg.OTP.Expiry,
-		MaxAttempts:   cfg.OTP.Attempts,
-		RenotifyFloor: cfg.OTP.RenotifyFloor,
-		DefaultTTL:    cfg.SessionTTL,
-		BaseURL:       cfg.BaseURL,
-		SignSecret:    secret,
-	})
+	g := newGate(cfg, st, secret)
 	m := metrics.New(nil, st, logger)
 	var janitor sync.WaitGroup
 	defer janitor.Wait() // before the store closes
@@ -113,6 +90,43 @@ func runServe(cmd *cobra.Command) error {
 	ops := newHTTPServer(cfg.OpsListenAddr, srv.OpsHandler())
 	logStart(logger, cfg)
 	return serveUntilDone(ctx, logger, shutdownGrace, app, ops)
+}
+
+// prepareState creates the configured users and returns the secret that signs
+// links. It logs the applied migrations, the open invites and an ignored setting.
+func prepareState(ctx context.Context, cfg *config.Config, st *store.Store, logger *slog.Logger) ([]byte, error) {
+	for _, m := range st.MigrationsApplied() {
+		logger.Info("migration applied", "migration", m, "backup", st.MigrationBackup())
+	}
+	secret, err := store.EnsureSignSecret(cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	invites, err := st.EnsureConfigUsers(ctx, cfg.Users, cfg.Admins, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	for name, token := range invites {
+		logger.Warn("invite link for user without password (replaces earlier links)",
+			"user", name, "url", strings.TrimRight(cfg.BaseURL, "/")+"/invite/"+token)
+	}
+	if cfg.LegacyNtfy {
+		logger.Warn("config: the global ntfy block is ignored; every user sets their own push target in the portal")
+	}
+	return secret, nil
+}
+
+func newGate(cfg *config.Config, st *store.Store, secret []byte) *gate.Gate {
+	return gate.New(gate.Options{
+		Store:         st,
+		Digits:        cfg.OTP.Digits,
+		Expiry:        cfg.OTP.Expiry,
+		MaxAttempts:   cfg.OTP.Attempts,
+		RenotifyFloor: cfg.OTP.RenotifyFloor,
+		DefaultTTL:    cfg.SessionTTL,
+		BaseURL:       cfg.BaseURL,
+		SignSecret:    secret,
+	})
 }
 
 func logStart(logger *slog.Logger, cfg *config.Config) {

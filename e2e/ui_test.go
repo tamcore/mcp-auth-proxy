@@ -171,6 +171,19 @@ func TestUIPortalFlow(t *testing.T) {
 	confirmAction(t, key, revokeButton)
 	must(t, expect.Locator(key.GetByText("revoked")).ToBeVisible())
 
+	uiToolsOfOwnAndGlobalServer(t, page)
+
+	gotoPath(t, page, auditPath)
+	must(t, expect.Locator(page.GetByTestId("audit-row").First()).ToContainText("echo__echo"))
+
+	gotoPath(t, page, "/admin")
+	bob := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: bobName})
+	must(t, bob.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "New invite link"}).Click())
+	must(t, expect.Locator(page.GetByTestId("new-invite")).ToContainText("/invite/"))
+}
+
+func uiToolsOfOwnAndGlobalServer(t *testing.T, page playwright.Page) {
+	t.Helper()
 	must(t, page.Locator("#up-name").Fill("mine"))
 	must(t, page.Locator("#up-url").Fill(httpMCPUpstream(t)))
 	must(t, page.GetByRole("button", playwright.PageGetByRoleOptions{Name: addServerButton}).Click())
@@ -186,14 +199,6 @@ func TestUIPortalFlow(t *testing.T) {
 	must(t, dialog.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "Close"}).Click())
 	confirmAction(t, own, deleteButton)
 	must(t, expect.Locator(own).ToHaveCount(0))
-
-	gotoPath(t, page, auditPath)
-	must(t, expect.Locator(page.GetByTestId("audit-row").First()).ToContainText("echo__echo"))
-
-	gotoPath(t, page, "/admin")
-	bob := page.GetByTestId("user-row").Filter(playwright.LocatorFilterOptions{HasText: bobName})
-	must(t, bob.GetByRole("button", playwright.LocatorGetByRoleOptions{Name: "New invite link"}).Click())
-	must(t, expect.Locator(page.GetByTestId("new-invite")).ToContainText("/invite/"))
 }
 
 // uiSetPushTarget saves the fake ntfy as push target through the portal form.
@@ -316,26 +321,6 @@ func TestUIMobileNoHorizontalScroll(t *testing.T) {
 			t.Fatalf("%q scrolls horizontally at 375px", path)
 		}
 	}
-}
-
-// addVirtualAuthenticator gives the page a platform authenticator that
-// always verifies the user.
-func addVirtualAuthenticator(t *testing.T, page playwright.Page) {
-	t.Helper()
-	addAuthenticator(t, page, "internal")
-}
-
-func addAuthenticator(t *testing.T, page playwright.Page, transport string) {
-	t.Helper()
-	cdp, err := page.Context().NewCDPSession(page)
-	must(t, err)
-	_, err = cdp.Send("WebAuthn.enable", map[string]any{})
-	must(t, err)
-	_, err = cdp.Send("WebAuthn.addVirtualAuthenticator", map[string]any{"options": map[string]any{
-		"protocol": "ctap2", "transport": transport, "hasResidentKey": true,
-		"hasUserVerification": true, "isUserVerified": true, "automaticPresenceSimulation": true,
-	}})
-	must(t, err)
 }
 
 func TestUISettingsPasswordAndPasskeys(t *testing.T) {

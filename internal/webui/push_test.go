@@ -55,8 +55,6 @@ func TestPushSubscribeTestsBeforeSaving(t *testing.T) {
 	web.Devices = dev
 	alice := seedUser(t, st, testAlice, "pw-alice")
 	cookie := login(t, ts, testAlice, "pw-alice")
-	ctx := context.Background()
-
 	for name, body := range map[string][]byte{
 		"plain http":  subscribeBody("http://push.example/x"),
 		"credentials": subscribeBody("https://u:p@push.example/x"),
@@ -74,14 +72,14 @@ func TestPushSubscribeTestsBeforeSaving(t *testing.T) {
 	if code := postSubscribe(t, ts.URL, cookie, subscribeBody("https://push.example/x")); code != http.StatusBadRequest {
 		t.Fatalf("failed test push: want 400, got %d", code)
 	}
-	if subs, _ := st.ListPushSubscriptions(ctx, alice.ID); len(subs) != 0 {
+	if subs, _ := st.ListPushSubscriptions(t.Context(), alice.ID); len(subs) != 0 {
 		t.Fatal("a subscription whose test push failed must not be stored")
 	}
 	dev.fail = nil
 	if code := postSubscribe(t, ts.URL, cookie, subscribeBody("https://push.example/x")); code != http.StatusOK {
 		t.Fatalf("subscribe: want 200, got %d", code)
 	}
-	subs, _ := st.ListPushSubscriptions(ctx, alice.ID)
+	subs, _ := st.ListPushSubscriptions(t.Context(), alice.ID)
 	if len(subs) != 1 || subs[0].Label != "Firefox on Linux" {
 		t.Fatalf("stored: %+v", subs)
 	}
@@ -93,13 +91,13 @@ func TestPushSubscribeTestsBeforeSaving(t *testing.T) {
 	del := url.Values{"id": {subs[0].ID}}
 	bob := login(t, ts, testBob, "pw-bob")
 	postStatus(t, ts, bob, "/portal/push/delete", del)
-	if subs, _ := st.ListPushSubscriptions(ctx, alice.ID); len(subs) != 1 {
+	if subs, _ := st.ListPushSubscriptions(t.Context(), alice.ID); len(subs) != 1 {
 		t.Fatal("another user removed the device")
 	}
 	if code := postStatus(t, ts, cookie, "/portal/push/delete", del); code != http.StatusSeeOther {
 		t.Fatalf("delete: want 303, got %d", code)
 	}
-	if subs, _ := st.ListPushSubscriptions(ctx, alice.ID); len(subs) != 0 {
+	if subs, _ := st.ListPushSubscriptions(t.Context(), alice.ID); len(subs) != 0 {
 		t.Fatal("device not removed")
 	}
 }

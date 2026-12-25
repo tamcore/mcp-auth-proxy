@@ -12,6 +12,7 @@ linters:
     - copyloopvar
     - dupl
     - errcheck
+    - funlen
     - goconst
     - gocyclo
     - govet
@@ -25,6 +26,10 @@ linters:
     - unparam
     - unused
   settings:
+    funlen:
+      lines: 50
+      statements: -1
+      ignore-comments: false
     gocyclo:
       min-complexity: 15
     lll:

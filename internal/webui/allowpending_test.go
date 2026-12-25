@@ -126,14 +126,45 @@ func TestAlwaysAllowCoversOnlyTheShownTool(t *testing.T) {
 	}
 }
 
+// refusedAllow is a click on Always allow that must save no rule.
+type refusedAllow struct {
+	user   string
+	before func(e *ruleUI, id string) error
+	code   int
+	status string
+}
+
+func (tc refusedAllow) run(t *testing.T) {
+	e := newRuleUI(t)
+	ch := e.block(lampTool)
+	var cookie *http.Cookie
+	if tc.user != "" {
+		cookie = e.cookie(tc.user)
+	}
+	if tc.before != nil {
+		if err := tc.before(e, ch.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, _ := postForm(t, e.ts, cookie, allowPath(ch.ID), nil); code != tc.code {
+		t.Errorf("status %d, want %d", code, tc.code)
+	}
+	if n := len(e.rules(testAlice)) + len(e.rules(testBob)); n != 0 {
+		t.Errorf("%d rules", n)
+	}
+	want := store.ChallengePending
+	if tc.status != "" {
+		want = tc.status
+	}
+	e.wantStatus(ch.ID, want)
+	if body := portalBody(t, e.ts, e.alice); tc.code == http.StatusConflict && strings.Contains(body, allowPath(ch.ID)) {
+		t.Error("the card still offers a rule")
+	}
+}
+
 func TestAlwaysAllowRefusals(t *testing.T) {
 	const failInsert = `CREATE TRIGGER full BEFORE INSERT ON tool_rules BEGIN SELECT RAISE(ABORT, 'full'); END`
-	for name, tc := range map[string]struct {
-		user   string
-		before func(e *ruleUI, id string) error
-		code   int
-		status string
-	}{
+	for name, tc := range map[string]refusedAllow{
 		"another user": {user: testBob, code: http.StatusNotFound},
 		"signed out":   {code: http.StatusFound},
 		"replaced server": {user: testAlice, code: http.StatusConflict, before: func(e *ruleUI, _ string) error {
@@ -156,32 +187,6 @@ func TestAlwaysAllowRefusals(t *testing.T) {
 			return err
 		}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			e := newRuleUI(t)
-			ch := e.block(lampTool)
-			var cookie *http.Cookie
-			if tc.user != "" {
-				cookie = e.cookie(tc.user)
-			}
-			if tc.before != nil {
-				if err := tc.before(e, ch.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if code, _ := postForm(t, e.ts, cookie, allowPath(ch.ID), nil); code != tc.code {
-				t.Errorf("status %d, want %d", code, tc.code)
-			}
-			if n := len(e.rules(testAlice)) + len(e.rules(testBob)); n != 0 {
-				t.Errorf("%d rules", n)
-			}
-			want := store.ChallengePending
-			if tc.status != "" {
-				want = tc.status
-			}
-			e.wantStatus(ch.ID, want)
-			if body := portalBody(t, e.ts, e.alice); tc.code == http.StatusConflict && strings.Contains(body, allowPath(ch.ID)) {
-				t.Error("the card still offers a rule")
-			}
-		})
+		t.Run(name, tc.run)
 	}
 }

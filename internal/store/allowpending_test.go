@@ -50,19 +50,49 @@ func TestAllowPendingToolAddsOneNarrowRuleWithoutASession(t *testing.T) {
 	}
 }
 
+// refusedAllow is an AllowPendingTool of c1 that must change nothing.
+type refusedAllow struct {
+	tool   ToolTarget
+	owner  string
+	after  time.Duration
+	before func(*Store) error
+	want   error
+	status string
+}
+
+func (tc refusedAllow) run(t *testing.T) {
+	st, now := openTest(t), nowUTC()
+	seedRuleKeys(t, st)
+	pendingFor(t, st, "c1", now)
+	if tc.before != nil {
+		if err := tc.before(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, err := st.AllowPendingTool(t.Context(), "c1", tc.tool, draftFor(tc.owner, now.Add(tc.after)))
+	if err == nil || id != "" || tc.want != nil && !errors.Is(err, tc.want) {
+		t.Errorf("rule %q, %v, want %v", id, err, tc.want)
+	}
+	for _, owner := range []string{annID, benID} {
+		if rules, err := st.ListToolRules(t.Context(), owner); err != nil || len(rules) != 0 {
+			t.Errorf("%s has rules %+v, %v", owner, rules, err)
+		}
+	}
+	want := ChallengePending
+	if tc.status != "" {
+		want = tc.status
+	}
+	if got := statusOfChallenge(t, st, "c1"); got != want {
+		t.Errorf("the request is %s, want %s", got, want)
+	}
+}
+
 func TestAllowPendingToolRefusalsChangeNothing(t *testing.T) {
 	replaced := target(search)
 	replaced.Provider = "own:us_1:1"
 	unbound := target(search)
 	unbound.Provider = ""
-	for name, tc := range map[string]struct {
-		tool   ToolTarget
-		owner  string
-		after  time.Duration
-		before func(*Store) error
-		want   error
-		status string
-	}{
+	for name, tc := range map[string]refusedAllow{
 		"another user":    {tool: target(search), owner: benID, want: ErrNotFound},
 		"another tool":    {tool: target("list"), owner: annID, want: ErrNotFound},
 		"replaced server": {tool: replaced, owner: annID, want: ErrNotFound},
@@ -80,32 +110,7 @@ BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
 			return err
 		}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			st, now := openTest(t), nowUTC()
-			seedRuleKeys(t, st)
-			pendingFor(t, st, "c1", now)
-			if tc.before != nil {
-				if err := tc.before(st); err != nil {
-					t.Fatal(err)
-				}
-			}
-			id, err := st.AllowPendingTool(t.Context(), "c1", tc.tool, draftFor(tc.owner, now.Add(tc.after)))
-			if err == nil || id != "" || tc.want != nil && !errors.Is(err, tc.want) {
-				t.Errorf("rule %q, %v, want %v", id, err, tc.want)
-			}
-			for _, owner := range []string{annID, benID} {
-				if rules, err := st.ListToolRules(t.Context(), owner); err != nil || len(rules) != 0 {
-					t.Errorf("%s has rules %+v, %v", owner, rules, err)
-				}
-			}
-			want := ChallengePending
-			if tc.status != "" {
-				want = tc.status
-			}
-			if got := statusOfChallenge(t, st, "c1"); got != want {
-				t.Errorf("the request is %s, want %s", got, want)
-			}
-		})
+		t.Run(name, tc.run)
 	}
 }
 

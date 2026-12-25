@@ -41,11 +41,12 @@ type Upstream struct {
 	child     *child             // the process of a stdio session
 	watched   *mcp.ClientSession // the session that watchChild checks
 	tools     []mcp.Tool
+	toolsAt   time.Time // when tools was read, or a check began
 	closed    bool
 	// gen changes with every new or dropped session (see Generation).
 	gen uint64
 	// These override the package defaults when set (tests).
-	pingTimeout, refreshTimeout, closeTime time.Duration
+	pingTimeout, refreshTimeout, closeTime, toolsAge time.Duration
 	// toolListBudget overrides maxToolListBytes when set (tests).
 	toolListBudget int
 	// dialing admits one connect at a time; waiters give up with their

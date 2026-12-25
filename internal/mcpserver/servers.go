@@ -68,8 +68,13 @@ func (p *Proxy) ServerFor(ctx context.Context, key *store.Key) (*mcp.Server, err
 		p.servers[key.ID] = c
 	}
 	p.mu.Unlock()
-	if ok && c.upstreams == sig && p.reusable(ctx, key, c) {
-		return c.srv, nil
+	if ok && c.upstreams == sig {
+		for _, tg := range c.toolGens {
+			tg.up.CheckTools() // not only for a reused server: one upstream can fail for a long time
+		}
+		if p.reusable(ctx, key, c) {
+			return c.srv, nil
+		}
 	}
 	c = cachedServer{upstreams: sig}
 	if key.UserID != nil {

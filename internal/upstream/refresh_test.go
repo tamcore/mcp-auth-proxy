@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -16,7 +17,10 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
-const oldAccess, newAccess, oldRefresh = "access-old", "access-new", "refresh-old"
+const (
+	oldAccess, newAccess, oldRefresh = "access-old", "access-new", "refresh-old"
+	rotatingName                     = "rotating"
+)
 
 // newRefresher has a stored token, and answer serves the token endpoint.
 func newRefresher(t *testing.T, answer http.HandlerFunc) *authRoundTripper {
@@ -31,7 +35,7 @@ func newRefresher(t *testing.T, answer http.HandlerFunc) *authRoundTripper {
 		answer(w, r)
 	}))
 	t.Cleanup(ts.Close)
-	tok := &store.UpstreamToken{Upstream: "rotating", AccessToken: oldAccess, RefreshToken: oldRefresh}
+	tok := &store.UpstreamToken{Upstream: rotatingName, AccessToken: oldAccess, RefreshToken: oldRefresh}
 	if err := st.SaveUpstreamToken(t.Context(), tok); err != nil {
 		t.Fatal(err)
 	}
@@ -172,5 +176,89 @@ func TestRequestsThatFailTogetherShareOneRefresh(t *testing.T) {
 				t.Errorf("%d exchanges, stored the first result: %t", exchanges.Load(), got.RefreshToken == "refresh-1")
 			}
 		})
+	}
+}
+
+func TestRefreshDoesNotUndoAChangeOfTheLink(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(st *store.Store) error
+		want   string // the access token afterwards, empty for none
+	}{
+		"unlinked": {func(st *store.Store) error { return st.DeleteUpstreamToken(t.Context(), rotatingName, "") }, ""},
+		"linked again": {func(st *store.Store) error {
+			return st.SaveUpstreamToken(t.Context(), &store.UpstreamToken{Upstream: rotatingName, AccessToken: "other-account",
+				RefreshToken: "other-refresh"})
+		}, "other-account"},
+		"linked again with the same tokens": {func(st *store.Store) error {
+			later := time.Now().Add(time.Hour)
+			return st.SaveUpstreamToken(t.Context(), &store.UpstreamToken{Upstream: rotatingName, AccessToken: oldAccess,
+				RefreshToken: oldRefresh, ExpiresAt: &later})
+		}, oldAccess},
+		"unchanged": {func(*store.Store) error { return nil }, newAccess},
+	} {
+		received, release := make(chan struct{}), make(chan struct{})
+		rt := newRefresher(t, func(w http.ResponseWriter, _ *http.Request) {
+			close(received)
+			<-release
+			sendNewToken(w)
+		})
+		rt.up.logger = slog.New(slog.DiscardHandler)
+		if _, err := rt.up.store.DB().ExecContext(t.Context(), `UPDATE upstream_tokens SET expires_at = ?`,
+			store.FormatTime(time.Now().Add(-time.Hour))); err != nil {
+			t.Fatal(err)
+		}
+		type answer struct {
+			token string
+			err   error
+		}
+		answers := make(chan answer, 1)
+		go func() {
+			token, err := rt.token(t.Context())
+			answers <- answer{token.AccessToken, err}
+		}()
+		<-received
+		if err := tc.change(rt.up.store); err != nil {
+			t.Fatal(err)
+		}
+		close(release)
+		a := <-answers
+		if a.token != tc.want || a.err != nil {
+			t.Errorf("%s: the request uses %q, %v; want %q", name, a.token, a.err, tc.want)
+		}
+		tok, err := rt.up.store.GetUpstreamToken(t.Context(), rotatingName, "")
+		if tc.want == "" && !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: the refresh restored the link: %v", name, err)
+		}
+		if tc.want != "" && (err != nil || tok.AccessToken != tc.want) {
+			t.Errorf("%s: stored %+v, %v", name, tok, err)
+		}
+	}
+}
+
+func TestUnreadableLinkAfterARefreshUsesNoToken(t *testing.T) {
+	var rt *authRoundTripper
+	rt = newRefresher(t, func(w http.ResponseWriter, _ *http.Request) {
+		// Another link whose expiry cannot be read.
+		const relink = `UPDATE upstream_tokens SET access_token = 'other', expires_at = 'x',
+			updated_at = '2026-01-01T00:00:00Z'`
+		if _, err := rt.up.store.DB().ExecContext(context.Background(), relink); err != nil {
+			t.Error(err)
+		}
+		sendNewToken(w)
+	})
+	rt.up.logger = slog.New(slog.DiscardHandler)
+	if _, err := rt.up.store.DB().ExecContext(t.Context(), `UPDATE upstream_tokens SET expires_at = ?`,
+		store.FormatTime(time.Now().Add(-time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	var forwarded atomic.Int32
+	mcpSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { forwarded.Add(1) }))
+	t.Cleanup(mcpSrv.Close)
+	resp, err := rt.up.httpClientWithAuth().Get(mcpSrv.URL)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+	if err == nil || forwarded.Load() != 0 {
+		t.Errorf("%d requests were sent, %v", forwarded.Load(), err)
 	}
 }

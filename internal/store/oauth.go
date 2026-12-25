@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -204,12 +205,16 @@ FROM upstream_tokens WHERE upstream = ? AND user_id = ?`,
 	return &t, nil
 }
 
+func formatExpiry(at *time.Time) any {
+	if at == nil {
+		return nil
+	}
+	return FormatTime(*at)
+}
+
 // SaveUpstreamToken upserts a user's (possibly rotated) token set.
 func (s *Store) SaveUpstreamToken(ctx context.Context, t *UpstreamToken) error {
-	var expires any
-	if t.ExpiresAt != nil {
-		expires = FormatTime(*t.ExpiresAt)
-	}
+	expires := formatExpiry(t.ExpiresAt)
 	now := FormatTime(nowUTC())
 	_, err := s.db.ExecContext(ctx, `
 INSERT INTO upstream_tokens
@@ -221,6 +226,28 @@ ON CONFLICT (upstream, user_id) DO UPDATE SET access_token = excluded.access_tok
 		t.Upstream, t.UserID, t.AccessToken, t.RefreshToken, expires, now, now)
 	if err != nil {
 		return fmt.Errorf("store: save upstream token: %w", err)
+	}
+	return nil
+}
+
+// ReplaceUpstreamToken stores t in place of old, the token set that it was
+// refreshed from. If the user unlinked the account or linked one in the
+// meantime, it changes nothing and returns ErrNotFound. It compares all values,
+// because two token sets can be stored within one tick of the clock.
+func (s *Store) ReplaceUpstreamToken(ctx context.Context, old, t *UpstreamToken) error {
+	expires := formatExpiry(t.ExpiresAt)
+	res, err := s.db.ExecContext(ctx, `
+UPDATE upstream_tokens SET access_token = ?, refresh_token = ?, expires_at = ?, updated_at = ?
+WHERE upstream = ? AND user_id = ? AND updated_at = ?
+    AND access_token = ? AND refresh_token = ? AND expires_at IS ?`,
+		t.AccessToken, t.RefreshToken, expires, FormatTime(nowUTC()),
+		old.Upstream, old.UserID, FormatTime(old.UpdatedAt), old.AccessToken, old.RefreshToken,
+		formatExpiry(old.ExpiresAt))
+	if err != nil {
+		return fmt.Errorf("store: replace upstream token: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, ErrNotFound)
 	}
 	return nil
 }

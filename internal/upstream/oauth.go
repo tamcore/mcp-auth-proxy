@@ -115,9 +115,14 @@ func (rt *authRoundTripper) currentToken(ctx context.Context) (*store.UpstreamTo
 		if err := rt.refresh(ctx, tok); err != nil {
 			rt.up.logger.Warn("upstream token refresh failed", "upstream", rt.up.cfg.Name, "error", scrub.Error(err))
 		}
-		if tok2, err2 := rt.up.store.GetUpstreamToken(ctx, rt.up.cfg.Name, rt.up.owner); err2 == nil {
-			return tok2, nil
+		tok2, err2 := rt.up.store.GetUpstreamToken(ctx, rt.up.cfg.Name, rt.up.owner)
+		if errors.Is(err2, store.ErrNotFound) { // unlinked meanwhile
+			return nil, ErrNoToken
 		}
+		if err2 != nil { // the old token can belong to a link that is gone
+			return nil, err2
+		}
+		return tok2, nil
 	}
 	return tok, nil
 }
@@ -184,7 +189,10 @@ func (rt *authRoundTripper) rotate(ctx context.Context, failed *store.UpstreamTo
 	}
 	newTok.Upstream = rt.up.cfg.Name
 	newTok.UserID = rt.up.owner
-	return rt.up.store.SaveUpstreamToken(ctx, newTok)
+	if err := rt.up.store.ReplaceUpstreamToken(ctx, tok, newTok); !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	return errors.New("upstream: the link changed during the token refresh")
 }
 
 // sameTokens compares all values of two token sets. A server may keep the access

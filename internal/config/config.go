@@ -102,12 +102,13 @@ func (u *UpstreamConfig) Allows(username string) bool {
 }
 
 // TokenServer identifies the server that an OAuth token of this upstream is for,
-// and the token endpoint that refreshes it. It is empty without oauth.
+// the token endpoint that refreshes it and the issuer that a link must name (see
+// Answer). It is empty without oauth.
 func (u *UpstreamConfig) TokenServer() string {
 	if u.OAuth == nil {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(u.URL + "\x00" + u.OAuth.TokenURL))
+	sum := sha256.Sum256([]byte(u.URL + "\x00" + u.OAuth.TokenURL + "\x00" + u.OAuth.issuer()))
 	return hex.EncodeToString(sum[:])
 }
 

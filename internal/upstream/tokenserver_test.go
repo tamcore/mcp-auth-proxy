@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -39,14 +40,29 @@ func TestTokenIsNotSentToAnotherServer(t *testing.T) {
 	other.TokenURL = server()
 	scopes := *linked.OAuth
 	scopes.Scopes, scopes.ClientID = []string{"more"}, "another-client"
+	issuer := func(authorize, name string) func(*config.UpstreamConfig) {
+		return func(c *config.UpstreamConfig) {
+			o := *linked.OAuth
+			o.AuthorizeURL, o.Issuer = authorize, name
+			c.OAuth = &o
+		}
+	}
+	origin, err := url.Parse(unusedAuthorize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin.Path = ""
 	for name, tc := range map[string]struct {
 		change func(c *config.UpstreamConfig)
 		fits   bool
 	}{
-		"unchanged":            {func(*config.UpstreamConfig) {}, true},
-		"other header, scopes": {func(c *config.UpstreamConfig) { c.Headers, c.OAuth = nil, &scopes }, true},
-		"other address":        {func(c *config.UpstreamConfig) { c.URL = server() }, false},
-		"other token endpoint": {func(c *config.UpstreamConfig) { c.OAuth = &other }, false},
+		"same issuer, explicit": {issuer(unusedAuthorize, origin.String()), true},
+		"issuer of a tenant":    {issuer(unusedAuthorize, origin.String()+"/tenant"), false},
+		"other implied issuer":  {issuer("https://login.invalid/authorize", ""), false},
+		"unchanged":             {func(*config.UpstreamConfig) {}, true},
+		"other header, scopes":  {func(c *config.UpstreamConfig) { c.Headers, c.OAuth = nil, &scopes }, true},
+		"other address":         {func(c *config.UpstreamConfig) { c.URL = server() }, false},
+		"other token endpoint":  {func(c *config.UpstreamConfig) { c.OAuth = &other }, false},
 	} {
 		cfg := linked
 		tc.change(&cfg)

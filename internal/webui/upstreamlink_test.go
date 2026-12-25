@@ -97,7 +97,8 @@ func TestPortalShowsOwnLinkState(t *testing.T) {
 	if !strings.Contains(body, "not linked") || !strings.Contains(body, `action="/portal/upstream/link"`) {
 		t.Fatal("portal must show link state and a Link button to every user")
 	}
-	c := config.UpstreamConfig{URL: "https://g/mcp", OAuth: &config.UpstreamOAuthConfig{TokenURL: "https://idp/token"}}
+	c := config.UpstreamConfig{URL: "https://g/mcp", OAuth: &config.UpstreamOAuthConfig{
+		AuthorizeURL: "https://idp/authorize", TokenURL: "https://idp/token"}}
 	for user, server := range map[string]string{linkAdminID: c.TokenServer(), linkUserID: ""} {
 		if err := st.SaveUpstreamToken(t.Context(), &store.UpstreamToken{Upstream: garmin, UserID: user, Server: server,
 			AccessToken: "at"}); err != nil {

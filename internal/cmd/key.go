@@ -70,8 +70,9 @@ func runKeyCreate(cmd *cobra.Command, label, ups string, ttl time.Duration, user
 			names[i] = strings.TrimSpace(names[i])
 		}
 	}
-	if ttl <= 0 {
-		ttl = cfg.SessionTTL
+	stored, effective := ttl, ttl
+	if ttl <= 0 { // the key follows session_ttl, also after a change
+		stored, effective = 0, cfg.SessionTTL
 	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
@@ -88,7 +89,7 @@ func runKeyCreate(cmd *cobra.Command, label, ups string, ttl time.Duration, user
 		Label:      label,
 		SecretHash: store.HashSecret(token),
 		Upstreams:  names,
-		TTLSeconds: int64(ttl / time.Second),
+		TTLSeconds: int64(stored / time.Second),
 		CreatedAt:  time.Now().UTC(),
 	}
 	if user != "" {
@@ -116,7 +117,7 @@ func runKeyCreate(cmd *cobra.Command, label, ups string, ttl time.Duration, user
 		"mcp_url":      mcpURL,
 		"bearer":       "Authorization: Bearer " + token,
 		"upstreams":    strings.Join(names, ","),
-		"session_ttl":  ttl.String(),
+		"session_ttl":  effective.String(),
 	}
 	if err := printKey(cmd.OutOrStdout(), out, asJSON); err != nil {
 		return fmt.Errorf("key %s is stored but its token could not be shown; revoke it with \"key revoke %s\": %w",

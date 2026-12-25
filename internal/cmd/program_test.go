@@ -153,6 +153,33 @@ func TestUpstreamStatusFailsWithAnUpstream(t *testing.T) {
 	}
 }
 
+// TestUpstreamStatusEndsWithAStalledUpstream runs the command, so it takes as
+// long as the limit for one upstream.
+func TestUpstreamStatusEndsWithAStalledUpstream(t *testing.T) {
+	t.Parallel()
+	asked, release := make(chan struct{}, 100), make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		asked <- struct{}{}
+		<-release
+	}))
+	t.Cleanup(ts.Close)
+	t.Cleanup(func() { close(release) })
+	p := newProgram(t, "upstreams:\n  - {name: stalled, url: \""+ts.URL+"\"}\n")
+	begin := time.Now()
+	code, stdout, stderr := p.run(t, "upstream", "status")
+	took := time.Since(begin)
+	if code != 1 || !strings.Contains(stdout, "stalled\tERROR: no answer within "+statusTimeout.String()) ||
+		strings.Count(stderr, "1 of 1 upstreams failed") != 1 || strings.Contains(stdout, "upstreams failed") {
+		t.Errorf("exit code %d, output %q, error %q", code, stdout, stderr)
+	}
+	if took < statusTimeout || took > 2*statusTimeout {
+		t.Errorf("the command took %v, the limit for an upstream is %v", took, statusTimeout)
+	}
+	if len(asked) == 0 {
+		t.Error("the upstream was not asked")
+	}
+}
+
 func TestStalledUpstreamIsNotAwaited(t *testing.T) {
 	release := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))

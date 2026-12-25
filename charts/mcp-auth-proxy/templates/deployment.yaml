@@ -64,11 +64,16 @@ spec:
             - name: ops
               containerPort: 9090
               protocol: TCP
-          {{- if .Values.extraCACerts }}
+          {{- if or .Values.extraCACerts .Values.extraEnv }}
           env:
+            {{- if .Values.extraCACerts }}
             # Go adds every file in these dirs to the system roots.
             - name: SSL_CERT_DIR
               value: /etc/ssl/certs:/etc/mcp-auth-proxy-ca
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
           envFrom:
             - secretRef:

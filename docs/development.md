@@ -19,6 +19,7 @@ golangci-lint run --build-tags e2e ./e2e/
 golangci-lint run --build-tags live ./live/
 helm lint ./charts/mcp-auth-proxy --set config.baseURL=https://mcp.example --set 'config.users[0]=alice'
 ./.github/scripts/assert-chart-ports.sh       # needs helm and yq
+./.github/scripts/assert-chart-values.sh
 ```
 
 ## Browser tests

@@ -28,6 +28,9 @@ jobs:
       - name: Lint
         run: helm lint ./charts/mcp-auth-proxy --set config.baseURL=https://mcp.example --set 'config.users[0]=alice'
 
+      - name: Values reach the configuration, and unknown ones are refused
+        run: ./.github/scripts/assert-chart-values.sh
+
       - name: Template with the documented minimum
         run: |
           helm template mcp-auth-proxy ./charts/mcp-auth-proxy \

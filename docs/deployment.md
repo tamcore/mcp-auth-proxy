@@ -4,6 +4,8 @@ Work through the checklist in [SECURITY.md](../SECURITY.md#deployment-checklist)
 
 ## Release artifacts
 
+In the commands below, `<version>` is a version without `v`, for example `0.0.12`. The tags of the release and of the image have the `v`, the names of the archives and the version of the chart do not.
+
 Each release has archives for linux and darwin (amd64, arm64), a multi-arch image `ghcr.io/tamcore/mcp-auth-proxy`, and the Helm chart at `oci://ghcr.io/tamcore/charts/mcp-auth-proxy`. The checksum file and every image are signed keylessly with cosign by the release workflow. Verify a download with:
 
 ```sh
@@ -17,7 +19,7 @@ sha256sum --ignore-missing -c mcp-auth-proxy_<version>_SHA256SUMS
 Verify an image the same way, and deploy it by digest:
 
 ```sh
-cosign verify ghcr.io/tamcore/mcp-auth-proxy:<version> \
+cosign verify ghcr.io/tamcore/mcp-auth-proxy:v<version> \
   --certificate-identity-regexp '^https://github\.com/tamcore/mcp-auth-proxy/\.github/workflows/release\.yaml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -32,7 +34,7 @@ docker run -d -p 8080:8080 \
   -v "$PWD/config.yaml:/etc/mcp-auth-proxy/config.yaml:ro" \
   -v "$PWD/data:/data" \
   -e MCP_PROXY_LISTEN_ADDR=0.0.0.0:8080 -e MCP_PROXY_STATE_DIR=/data \
-  ghcr.io/tamcore/mcp-auth-proxy:<version> \
+  ghcr.io/tamcore/mcp-auth-proxy:v<version> \
   serve --config /etc/mcp-auth-proxy/config.yaml
 ```
 
@@ -45,6 +47,10 @@ helm install mcp-auth-proxy oci://ghcr.io/tamcore/charts/mcp-auth-proxy \
   --set config.baseURL=https://mcp.example.com \
   --set 'config.users[0]=alice' --set 'config.admins[0]=alice'
 ```
+
+The values under `config` set every key of the [configuration](configuration.md) except `state_dir` (always `/data`) and `ops_listen_addr` (always port 9090). Direct children of `config` use camel case, for example `config.sessionTTL`, `config.oauthTokenTTL`, `config.oauthAuthorizeCodeTTL` and `config.oauthClients`. Nested fields under `otp`, `audit`, `upstreams` and `oauthClients` keep their configuration-file spelling, including `renotify_floor`, `log_responses`, `client_id` and `redirect_uris`. The chart rejects unknown configuration keys, wrong types and durations without units.
+
+`extraEnv` adds environment variables to the container, for example a token from a Secret for an upstream with a `command`. Helm checks that `extraEnv` is a list of objects. Kubernetes validates each entry. A `MCP_PROXY_*` variable takes precedence over `config`; do not use one for `listen_addr`, `ops_listen_addr` or `state_dir`, because the ports and the volume do not follow it.
 
 The container port follows the port of `config.listenAddr` (default 8080), and the Service and the NetworkPolicy refer to it by name. `service.port` is independent of it. The chart refuses an address that the Service cannot reach, such as a loopback address, and port 9090, which the ops listener uses.
 

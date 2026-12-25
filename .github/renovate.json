@@ -21,7 +21,8 @@
       "description": "Images that a job uses, by tag and digest",
       "customType": "regex",
       "managerFilePatterns": [
-        "/^\\.github/workflows/.+\\.yaml$/"
+        "/^\\.github/workflows/.+\\.yaml$/",
+        "/^\\.goreleaser\\.yaml$/"
       ],
       "matchStrings": [
         "(?<depName>[a-z0-9][a-z0-9./-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
@@ -33,6 +34,7 @@
     {
       "description": "These images run in the release job, which no pull request tests.",
       "matchPackageNames": [
+        "docker/buildkit-syft-scanner",
         "moby/buildkit",
         "tonistiigi/binfmt"
       ],

@@ -4,7 +4,7 @@ Rules for contributors are in [AGENTS.md](../AGENTS.md).
 
 ## Quality gates
 
-CI runs these plus `-race`, a per-package coverage floor, fuzz smoke runs, govulncheck, a reproducible-build check, a GoReleaser snapshot, a container smoke test, and a check that the workflows download only fixed versions (see `.github/workflows/ci.yaml`):
+CI runs these plus `-race`, a per-package coverage floor, fuzz smoke runs, govulncheck, a reproducible-build check, a GoReleaser snapshot, a container smoke test, and a check that the workflows and the release name fixed versions (see `.github/workflows/ci.yaml`):
 
 ```sh
 gofmt -l .                                   # empty
@@ -21,6 +21,21 @@ helm lint ./charts/mcp-auth-proxy --set config.baseURL=https://mcp.example --set
 ./.github/scripts/assert-chart-ports.sh       # needs helm and yq
 ./.github/scripts/assert-chart-values.sh
 ```
+
+## Fixed and verified downloads
+
+`.github/scripts/assert-pinned.sh` checks that each download in the workflows and in `.goreleaser.yaml` has a fixed version. The download itself is verified where it happens:
+
+| Input | Fixed by | Verified by |
+|---|---|---|
+| Go | `toolchain` in `go.mod` | the Go checksum database; the action `.github/actions/setup-go` lets the Go of the runner image download it as a module |
+| Go tools (Helm, golangci-lint, govulncheck) | version in `env` | the Go checksum database, because they are built from source |
+| Actions, garmin-mcp | commit | Git |
+| Images, also for QEMU, BuildKit and its SBOM scanner | digest | the registry client |
+| Tailwind, GoReleaser, cosign | version in `env` | the checksums of their release |
+| Chromium and the Playwright driver | `playwright-go` in `go.mod` | `.github/browsers.sha256`, after the download and before the tests |
+
+Renovate proposes updates for all of them. After an update of `playwright-go`, the e2e job fails and prints the new lines for `.github/browsers.sha256`. The runner image is not fixed.
 
 ## Browser tests
 

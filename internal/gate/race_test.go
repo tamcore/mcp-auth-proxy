@@ -86,7 +86,7 @@ func TestParallelBlockedCallsShareOneRequest(t *testing.T) {
 		var wg sync.WaitGroup
 		for i := range parallel {
 			wg.Go(func() {
-				msg, err := e.gate.Block(t.Context(), e.key, "echo__echo")
+				msg, err := e.gate.Block(t.Context(), e.key, "echo__echo", "")
 				if err != nil {
 					t.Error(err)
 				}

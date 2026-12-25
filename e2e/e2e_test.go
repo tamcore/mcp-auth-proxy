@@ -26,24 +26,33 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
+	os.Exit(withBinary("../cmd/mcp-auth-proxy", func(path string) int {
+		binary = path
+		return m.Run()
+	}))
+}
+
+// withBinary builds the target for run and removes it again. It returns the
+// exit code.
+func withBinary(target string, run func(path string) int) int {
 	dir, err := os.MkdirTemp("", "mcp-auth-proxy-e2e")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return 1
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	binary = filepath.Join(dir, "mcp-auth-proxy")
-	args := []string{"build", "-o", binary}
+	path := filepath.Join(dir, "mcp-auth-proxy")
+	args := []string{"build", "-o", path}
 	if os.Getenv("E2E_RACE") != "" { // needs a C compiler
 		args = append(args, "-race")
 	}
-	build := exec.Command("go", append(args, "../cmd/mcp-auth-proxy")...)
+	build := exec.Command("go", append(args, target)...)
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "build failed:", err)
-		os.Exit(1)
+		return 1
 	}
-	m.Run() // os.Exit would skip the removal of dir
+	return run(path)
 }
 
 // challengeTitle marks a challenge push (test pushes are not recorded).

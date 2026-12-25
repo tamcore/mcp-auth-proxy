@@ -15,8 +15,18 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/version"
 )
 
-// pingTimeout bounds the liveness check before a call on a reused session.
-const pingTimeout = 10 * time.Second
+const (
+	// pingTimeout bounds the liveness check before a call on a reused session.
+	pingTimeout = 10 * time.Second
+	// sessionlessProtocol is the first protocol version without sessions and
+	// without ping.
+	sessionlessProtocol = "2026-07-28"
+)
+
+func sessionless(sess *mcp.ClientSession) bool {
+	res := sess.InitializeResult()
+	return res != nil && res.ProtocolVersion >= sessionlessProtocol
+}
 
 // connect returns the current session and tools, connecting first if needed;
 // fresh reports that this call opened the session. The network dial runs
@@ -217,7 +227,7 @@ func (u *Upstream) Status(ctx context.Context) (connected bool, tools int, err e
 }
 
 // Call forwards a tool call with the client's own raw arguments. A reused
-// session is pinged first, so a session the upstream forgot (e.g. after a
+// session is pinged first, if its protocol has sessions, so a session the upstream forgot (e.g. after a
 // restart) is replaced before the call. The proxy never retries the call on a
 // connection error; only an OAuth token refresh after HTTP 401 resends it.
 func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
@@ -240,7 +250,8 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		if ctx.Err() == nil && status.lost(err) {
 			err = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)
 		}
-		if sessionGone(err) {
+		// Without a ping, only a failed call shows that the upstream changed.
+		if sessionGone(err) || (ctx.Err() == nil && sessionless(sess)) {
 			u.drop(sess)
 		}
 		return nil, err
@@ -250,13 +261,14 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 
 // liveSession returns a session that answered a ping, reconnecting once if
 // the reused one did not, and the status of the requests that connected it.
-// An upstream without ping support counts as alive. Stdio upstreams are not
+// An upstream without ping support counts as alive, and one without sessions is
+// not pinged, because it has none to lose. Stdio upstreams are not
 // pinged: a dead child closes the connection, and a ping could queue behind a
 // blocked stdin write.
 func (u *Upstream) liveSession(ctx context.Context) (*mcp.ClientSession, *callStatus, error) {
 	cctx, status := withCallStatus(ctx)
 	sess, _, fresh, err := u.connect(cctx)
-	if err != nil || fresh || u.cfg.URL == "" {
+	if err != nil || fresh || u.cfg.URL == "" || sessionless(sess) {
 		return sess, status, err
 	}
 	pctx, cancel := context.WithTimeout(ctx, u.pingWait())

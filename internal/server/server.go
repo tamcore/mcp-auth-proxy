@@ -96,7 +96,10 @@ func limitBody(next http.Handler) http.Handler {
 // Handler returns the root mux.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mcpHandler := mcp.NewStreamableHTTPHandler(s.mcpGetServer, &mcp.StreamableHTTPOptions{Stateless: true})
+	mcpHandler := mcp.NewStreamableHTTPHandler(s.mcpGetServer, &mcp.StreamableHTTPOptions{Stateless: true,
+		// It refuses the public host name if a reverse proxy on the same host
+		// connects. DNS rebinding gains nothing: each request needs a secret key.
+		DisableLocalhostProtection: true})
 	mux.Handle("/mcp", s.authMiddleware(mcpHandler))
 	mux.Handle("/mcp/", s.authMiddleware(mcpHandler))
 	s.webui.Register(mux)

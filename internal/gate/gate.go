@@ -126,19 +126,16 @@ func (g *Gate) Check(ctx context.Context, keyID string) bool {
 // contract message. It returns ErrAuthorized if the key was authorized after
 // the caller checked; the call can then proceed.
 func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (string, error) {
-	now := g.now()
-	if ch, err := g.store.PendingChallenge(ctx, key.ID, now); err == nil {
-		if now.Sub(ch.CreatedAt) < g.renotifyFloor {
-			d, known := g.Delivery(ch.ID)
-			return blockedMessage(key.Label, toolName, g.digits, ch.ExpiresAt, known && len(d.Sent) == 0), nil
-		}
-	}
-	ch, err := g.newChallenge(ctx, key, toolName, now)
+	ch, isNew, err := g.openRequest(ctx, key, toolName, g.now())
 	if errors.Is(err, store.ErrSessionLive) {
 		return "", ErrAuthorized
 	}
 	if err != nil {
 		return "", err
+	}
+	if !isNew {
+		d, known := g.Delivery(ch.ID)
+		return blockedMessage(key.Label, toolName, g.digits, ch.ExpiresAt, known && len(d.Sent) == 0), nil
 	}
 	if g.OnChallenge != nil {
 		g.OnChallenge(ctx, key)
@@ -152,13 +149,15 @@ func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (stri
 	return blockedMessage(key.Label, toolName, g.digits, ch.ExpiresAt, pushFailed), nil
 }
 
-func (g *Gate) newChallenge(ctx context.Context, key *store.Key,
-	toolName string, now time.Time) (*store.Challenge, error) {
+// openRequest returns the key's open challenge if it is younger than the
+// re-notify floor, or a new one.
+func (g *Gate) openRequest(ctx context.Context, key *store.Key,
+	toolName string, now time.Time) (ch *store.Challenge, isNew bool, err error) {
 	otp, err := g.genOTP()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	ch := &store.Challenge{
+	created := &store.Challenge{
 		ID:         g.newID(),
 		KeyID:      key.ID,
 		OTPHash:    store.HashSecret(otp),
@@ -169,11 +168,12 @@ func (g *Gate) newChallenge(ctx context.Context, key *store.Key,
 		ExpiresAt:  now.Add(g.expiry),
 		PendingOTP: otp,
 	}
-	if err := g.store.CreateChallenge(ctx, ch); err != nil {
-		return nil, err
+	ch, err = g.store.OpenChallenge(ctx, created, g.renotifyFloor)
+	if err != nil || ch != created {
+		return ch, false, err
 	}
 	g.rememberCode(ch.ID, otp, ch.ExpiresAt, now)
-	return ch, nil
+	return ch, true, nil
 }
 
 // Verify checks an OTP against the key's pending challenge and, on success,

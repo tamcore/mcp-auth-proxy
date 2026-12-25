@@ -3,9 +3,11 @@ package gate
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const parallel = 40
@@ -74,5 +76,37 @@ func TestVerifyReportsADatabaseErrorAsSuch(t *testing.T) {
 	_ = e.st.Close()
 	if _, err := e.gate.Verify(context.Background(), e.key, "12345"); err == nil || errors.Is(err, ErrNoChallenge) {
 		t.Fatalf("a database failure must not read as 'no challenge': %v", err)
+	}
+}
+
+func TestParallelBlockedCallsShareOneRequest(t *testing.T) {
+	e := newTestEnv(t)
+	for round := range 5 {
+		messages := make([]string, parallel)
+		var wg sync.WaitGroup
+		for i := range parallel {
+			wg.Go(func() {
+				msg, err := e.gate.Block(t.Context(), e.key, "echo__echo")
+				if err != nil {
+					t.Error(err)
+				}
+				messages[i] = msg
+			})
+		}
+		wg.Wait()
+		if n := e.ntf.count(); n != round+1 {
+			t.Fatalf("%d notifications after round %d, want one per round", n, round+1)
+		}
+		last := e.ntf.last()
+		ch, err := e.st.PendingChallenge(t.Context(), e.key.ID, e.gate.now())
+		if err != nil || ch.ID != last.ID {
+			t.Fatalf("the request of the notification is not the open one: %v", err)
+		}
+		for _, msg := range messages {
+			if !strings.Contains(msg, last.ExpiresAt.Format(time.RFC3339)) {
+				t.Fatalf("a call names another expiry: %q", msg)
+			}
+		}
+		e.advance(time.Duration(round+1) * time.Minute) // past the re-notify floor
 	}
 }

@@ -15,7 +15,7 @@ import (
 // its own limit: a stolen session must not guess the password, and must not
 // close the login of the owner. The status is 200 if the password is right.
 func (ui *WebUI) confirmPassword(r *http.Request, user *store.User, password string) (int, string) {
-	if !ui.confirms.attempt(user.ID) {
+	if _, ok := ui.confirms.attempt(user.ID, "", true); !ok {
 		ui.logger.Warn("confirmation refused: too many failures", "user", user.Username, "remote", r.RemoteAddr)
 		return http.StatusTooManyRequests, "Too many wrong passwords. Try again in a minute."
 	}
@@ -27,7 +27,7 @@ func (ui *WebUI) confirmPassword(r *http.Request, user *store.User, password str
 		ui.logger.Warn("wrong current password", "user", user.Username, "remote", r.RemoteAddr)
 		return http.StatusBadRequest, "The current password is wrong."
 	}
-	ui.confirms.reset(user.ID)
+	ui.confirms.success(user.ID, "", true)
 	return http.StatusOK, ""
 }
 

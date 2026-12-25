@@ -205,7 +205,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		if err := s.store.MarkKeyUsed(r.Context(), key.ID, time.Now().UTC()); err != nil {
 			s.logger.Warn("mark key used", "key", key.ID, "error", err)
 		}
-		ctx := context.WithValue(r.Context(), ctxKey{}, key)
+		ctx := mcpserver.WithRequest(context.WithValue(r.Context(), ctxKey{}, key))
 		if clientip.Contains(key.TrustedCIDRs, addr) {
 			ctx = mcpserver.WithTrustedClient(ctx, addr)
 		}

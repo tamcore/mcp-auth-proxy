@@ -90,8 +90,9 @@ func hookProxy(t *testing.T, hook func(context.Context)) (*Proxy, *store.Key) {
 			hook(ctx)
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "answer"}}}, nil
 		})
-	ts := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return up },
-		&mcp.StreamableHTTPOptions{Stateless: true}))
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return up },
+		&mcp.StreamableHTTPOptions{Stateless: true})
+	ts := httptest.NewServer(tiedToRequest(h))
 	t.Cleanup(ts.Close)
 	p, _, key := newTestProxy(t, ts.URL)
 	uid := "u_hook"

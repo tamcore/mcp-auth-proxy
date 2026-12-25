@@ -17,7 +17,8 @@ func yamlFor(key, value string) string {
 func TestDurationsNeedAUnit(t *testing.T) {
 	for key, least := range minDurations() {
 		env := "MCP_PROXY_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
-		for _, bad := range []string{"30", "3600", "1.5", "30 s", "30d", "soon", "-5m", "true", "[1h]"} {
+		for _, bad := range []string{"30", "3600", "1.5", "30 s", "30d", "soon", "-5m", "true", "[1h]", "0", `"0"`, "+0",
+			"-0", `"-0"`} {
 			if _, err := Load(writeCfg(t, yamlFor(key, bad))); err == nil || !strings.Contains(err.Error(), key) {
 				t.Errorf("%s: %s in the file: %v, want an error with the key", key, bad, err)
 			}
@@ -42,7 +43,7 @@ func TestDurationsNeedAUnit(t *testing.T) {
 
 func TestDurationsAreReadExactly(t *testing.T) {
 	cfg, err := Load(writeCfg(t, minimal+`session_ttl: 90m
-otp: {expiry: 2m, renotify_floor: 0}
+otp: {expiry: 2m, renotify_floor: 0s}
 audit: {retention: 48h}
 oauth: {token_ttl: 12h, authorize_code_ttl: 5m}
 `))

@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/viper"
@@ -38,21 +39,18 @@ func readDurations(v *viper.Viper) (map[string]time.Duration, error) {
 
 var errNoUnit = errors.New(`needs a duration with a unit, for example "90s", "30m" or "720h"`)
 
-// parseDuration refuses a plain number, which would count as nanoseconds.
+// parseDuration refuses a plain number, which would count as nanoseconds, and
+// also zero without a unit.
 func parseDuration(raw any) (time.Duration, error) {
 	switch value := raw.(type) {
 	case time.Duration: // a default
 		return value, nil
 	case string:
 		d, err := time.ParseDuration(value)
-		if err != nil {
+		if err != nil || strings.TrimLeft(value, "+-") == "0" { // the only number that ParseDuration takes
 			return 0, errNoUnit
 		}
 		return d, nil
-	case int:
-		if value == 0 {
-			return 0, nil
-		}
 	}
 	return 0, errNoUnit
 }

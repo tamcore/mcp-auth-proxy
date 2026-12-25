@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	forAlice    = "for-alice" // see withAccounts; here with oauth
-	noToolCalls = "It does not authorize tool calls."
+	sharedServer = "shared"
+	forAlice     = "for-alice" // see withAccounts; here with oauth
+	noToolCalls  = "It does not authorize tool calls."
 )
 
 // ruleServer is an authorization server whose users can have whitelist rules.
@@ -33,7 +34,7 @@ func newRuleServer(t *testing.T) *ruleServer {
 	ups := slices.Clone(e.cfg.Upstreams)
 	ups[0].OAuth = &config.UpstreamOAuthConfig{AuthorizeURL: "https://idp.invalid/a",
 		TokenURL: "https://idp.invalid/t", ClientID: "c"}
-	e.configure(append(ups, config.UpstreamConfig{Name: "shared", URL: "https://mcp.example/s"}))
+	e.configure(append(ups, config.UpstreamConfig{Name: sharedServer, URL: "https://mcp.example/s"}))
 	e.link("first")
 	return e
 }
@@ -83,10 +84,10 @@ func (e *ruleServer) open() (int, string) {
 // not say that no call is authorized.
 func TestConsentNamesToolsThatRulesForAllClientsAllow(t *testing.T) {
 	e := newRuleServer(t)
-	e.rule("r_1", e.alice, true, e.target(e.alice, forAlice, "read"), e.target(e.alice, "shared", "read"))
+	e.rule("r_1", e.alice, true, e.target(e.alice, forAlice, "read"), e.target(e.alice, sharedServer, "read"))
 	e.rule("r_2", e.alice, false, e.target(e.alice, forAlice, "write")) // for selected keys, so not for a new one
 	e.rule("r_3", e.alice, true, e.target(e.alice, forAlice, "read"))   // the same tool again
-	e.rule("r_4", e.bob, true, e.target(e.bob, "shared", "bobs"))
+	e.rule("r_4", e.bob, true, e.target(e.bob, sharedServer, "bobs"))
 	_, body := e.open()
 	if strings.Count(body, ">for-alice__read<") != 1 || !strings.Contains(body, ">shared__read<") ||
 		strings.Contains(body, "__write") || strings.Contains(body, "__bobs") || strings.Contains(body, noToolCalls) {
@@ -129,7 +130,7 @@ func TestConsentIsForTheRulesThatApply(t *testing.T) {
 			}
 		}, false},
 		"one more tool": {func(e *ruleServer) {
-			e.rule("r_2", e.alice, true, e.target(e.alice, "shared", "write"))
+			e.rule("r_2", e.alice, true, e.target(e.alice, sharedServer, "write"))
 		}, true},
 	} {
 		e := newRuleServer(t)
@@ -155,7 +156,7 @@ func TestConsentIsForTheRulesThatApply(t *testing.T) {
 
 func TestConsentStaysValidWithoutAnEffectiveChange(t *testing.T) {
 	e := newRuleServer(t)
-	e.rule("r_1", e.alice, true, e.target(e.alice, forAlice, "read"), e.target(e.alice, "shared", "read"))
+	e.rule("r_1", e.alice, true, e.target(e.alice, forAlice, "read"), e.target(e.alice, sharedServer, "read"))
 	form := openConsent(t, e.Server, authorizeQuery("v"))
 	old, err := e.store.GetUpstreamToken(t.Context(), forAlice, e.alice.ID)
 	if err != nil {
@@ -166,9 +167,9 @@ func TestConsentStaysValidWithoutAnEffectiveChange(t *testing.T) {
 	if err := e.store.ReplaceUpstreamToken(t.Context(), old, &refreshed); err != nil {
 		t.Fatal(err)
 	}
-	e.rule("r_2", e.bob, true, e.target(e.bob, "shared", "write"))
-	e.rule("r_3", e.alice, false, e.target(e.alice, "shared", "write"))
-	e.rule("r_4", e.alice, true, e.target(e.alice, "shared", "read")) // already allowed
+	e.rule("r_2", e.bob, true, e.target(e.bob, sharedServer, "write"))
+	e.rule("r_3", e.alice, false, e.target(e.alice, sharedServer, "write"))
+	e.rule("r_4", e.alice, true, e.target(e.alice, sharedServer, "read")) // already allowed
 	if rec := submitConsent(e.Server, form); rec.Code != http.StatusFound {
 		t.Fatalf("status %d", rec.Code)
 	}

@@ -45,11 +45,9 @@ func Parse(text string, servers []string) (Selector, error) {
 			found = append(found, Selector{server, tool})
 		}
 	}
-	if len(found) == 0 {
-		for _, server := range servers {
-			if text == server+"_"+Any {
-				found = append(found, Selector{server, Any})
-			}
+	for _, server := range servers {
+		if text == server+"_"+Any {
+			found = append(found, Selector{server, Any})
 		}
 	}
 	switch {
@@ -61,7 +59,8 @@ func Parse(text string, servers []string) (Selector, error) {
 		return Selector{}, errors.New("start with the exact name of one of your servers and two underscores, " +
 			"such as github__list_*; the name of the server cannot have a wildcard")
 	}
-	return Selector{}, fmt.Errorf("the text fits more than one server: %s and %s", found[0].Server, found[1].Server)
+	return Selector{}, fmt.Errorf("the text can mean %s of %s or %s of %s: select the tools in the list instead",
+		found[0].Tool, found[0].Server, found[1].Tool, found[1].Server)
 }
 
 var errCondition = errors.New("conditions in parentheses are not supported: the pattern was not used")

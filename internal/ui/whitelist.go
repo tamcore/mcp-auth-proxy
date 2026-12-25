@@ -65,12 +65,14 @@ type RuleServer struct {
 // RuleEditor is the form for one rule; ID is empty for a new one. After a
 // refused submission it has the input and the error at its field.
 type RuleEditor struct {
-	ID, Name       string
-	AllKeys        bool
-	Keys           []RuleKey
-	Servers        []RuleServer
-	Patterns       []RulePattern
-	PatternText    string
+	ID, Name    string
+	AllKeys     bool
+	Keys        []RuleKey
+	Servers     []RuleServer
+	Patterns    []RulePattern
+	PatternText string
+	// Warning says what changed in the selection since the user saw it.
+	Warning        string
 	Field, Message string
 }
 

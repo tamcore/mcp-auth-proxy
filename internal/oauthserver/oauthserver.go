@@ -60,9 +60,10 @@ type Server struct {
 	// CurrentUser resolves the logged-in web user for consent; set by the
 	// server package. Nil means single-user mode (no user binding).
 	CurrentUser func(*http.Request) *store.User
-	// ToolNames asks a server of the user for its tools, for the consent page;
-	// set by the server package. Nil means that they are not known.
-	ToolNames func(context.Context, *store.User, upstream.Reachable) (names []string, ok bool)
+	// ToolNames asks servers of the user for their tools, for the consent page. The
+	// result is by server name, without those that did not answer. Set by the
+	// server package; nil means that the tools are not known.
+	ToolNames func(context.Context, *store.User, []upstream.Reachable) map[string][]string
 }
 
 // New builds the AS. The store's clients are synced to config: configured ones

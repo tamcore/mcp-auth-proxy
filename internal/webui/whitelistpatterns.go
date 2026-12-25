@@ -2,6 +2,7 @@ package webui
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -77,11 +78,13 @@ func coveredBy(patterns []store.ToolPattern, t store.ToolTarget) string {
 	return strings.Join(names, ", ")
 }
 
-// chosenPatterns returns the patterns that also cover future tools. One that the
-// rule does not have yet must match exactly the tools that the page showed.
-func (l *whitelist) chosenPatterns(chosen []string, saved *store.ToolRule) (out []store.ToolPattern, bad *fieldError) {
+// chosenPatterns returns the patterns that also cover future tools. A new one
+// must match exactly the tools that the page showed. unseen gets the submitted
+// values of those that do not.
+func (l *whitelist) chosenPatterns(chosen []string, sub submission,
+	unseen map[store.ToolPattern]string) (out []store.ToolPattern, bad *fieldError) {
 	for _, value := range chosen {
-		p, isSaved, ok := l.patternOf(value, saved.Patterns)
+		p, isSaved, ok := l.patternOf(value, sub.saved.Patterns)
 		if !ok {
 			bad = &fieldError{patternField, "The server of a pattern changed after you opened the form. " +
 				"Add the pattern again."}
@@ -91,24 +94,50 @@ func (l *whitelist) chosenPatterns(chosen []string, saved *store.ToolRule) (out 
 			continue
 		}
 		out = append(out, p)
-		if isSaved {
+		if isSaved && !sub.wider {
 			continue
 		}
-		tools, problem := l.matches(p)
-		switch {
-		case problem != "":
-			bad = &fieldError{patternField, p.FullName() + " was not saved: " + problem}
-		case len(tools) == 0:
-			bad = &fieldError{patternField, p.FullName() + " matches no tool now."}
-		case l.patternValue(p, tools) != value:
-			bad = &fieldError{patternField, p.FullName() + " or the tools that it matches changed. " +
-				"Check the new list, then save again."}
+		if why := l.notReviewed(p, value); why != "" {
+			if isSaved {
+				why = "More clients cannot get " + p.FullName() + " yet: " + why + widerHint
+			}
+			bad, unseen[p] = &fieldError{patternField, why}, value
 		}
 	}
 	if len(out) > maxPatterns {
 		bad = &fieldError{patternField, "A rule can have at most 20 patterns."}
 	}
 	return out, bad
+}
+
+// notReviewed says why the page that value is from did not show what p covers.
+func (l *whitelist) notReviewed(p store.ToolPattern, value string) string {
+	tools, problem := l.matches(p)
+	switch {
+	case problem != "":
+		return p.FullName() + " was not saved. " + problem
+	case len(tools) == 0:
+		return p.FullName() + " matches no tool now."
+	case l.patternValue(p, tools) != value:
+		return p.FullName() + " or the tools that it matches changed. Check the new list, then save again."
+	}
+	return ""
+}
+
+// notOffered says why the user cannot select a tool now.
+func (l *whitelist) notOffered(t store.ToolTarget) string {
+	i := upstream.IndexOf(l.servers, t.Provider, t.Server)
+	if i < 0 {
+		return "Its server was removed or replaced, or its account or credential changed."
+	}
+	answer := l.catalog()[i]
+	switch {
+	case answer.problem != "":
+		return answer.problem
+	case !answer.offers(t.Tool):
+		return "The server does not offer " + t.FullName() + " any more."
+	}
+	return ""
 }
 
 // shownPatterns returns the patterns that the submitted form had, as far as
@@ -125,10 +154,12 @@ func (l *whitelist) shownPatterns(values []string) []store.ToolPattern {
 
 // preview returns the form after the user asked for the matches of text: the
 // tools that it matches now are selected, and the pattern is shown. It saves
-// nothing.
+// nothing, and what changed in the rest of the selection stays to be reviewed.
 func (l *whitelist) preview(text string, form *ruleForm) *ruleForm {
 	refuse := func(why string) *ruleForm {
-		return &ruleForm{form.rule, form.shown, text, &fieldError{newPatternField, upperFirst(why)}}
+		out := *form
+		out.text, out.invalid = text, &fieldError{newPatternField, upperFirst(why)}
+		return &out
 	}
 	names := make([]string, len(l.servers))
 	for i := range l.servers {
@@ -164,29 +195,34 @@ func (l *whitelist) preview(text string, form *ruleForm) *ruleForm {
 		}
 		shown = append(slices.Clone(shown), p)
 	}
-	return &ruleForm{rule: &rule, shown: shown}
+	unseen := maps.Clone(form.unseen)
+	delete(unseen, p) // the user asked for exactly this list
+	return &ruleForm{rule: &rule, shown: shown, warning: form.warning, unseen: unseen}
 }
 
 func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 // patternRows lists the patterns of the rule and those that the form showed.
-func (l *whitelist) patternRows(r *store.ToolRule, shown []store.ToolPattern) []view.RulePattern {
+func (l *whitelist) patternRows(form *ruleForm) []view.RulePattern {
 	var out []view.RulePattern
 	row := func(p store.ToolPattern, future bool) {
 		tools, problem := l.matches(p)
 		v := view.RulePattern{Value: l.patternValue(p, tools), Name: p.FullName(), Problem: problem, Future: future,
 			Missing: !upstream.Reaches(l.servers, p.Provider, p.Server)}
+		if old, ok := form.unseen[p]; ok {
+			v.Value = old
+		}
 		for _, t := range tools {
 			target := store.ToolTarget{Provider: p.Provider, Server: p.Server, Tool: t.name}
 			v.Matches = append(v.Matches, view.RuleTool{Value: l.value(target), Name: target.FullName(), Writes: !t.readOnly})
 		}
 		out = append(out, v)
 	}
-	for _, p := range r.Patterns {
+	for _, p := range form.rule.Patterns {
 		row(p, true)
 	}
-	for _, p := range shown {
-		if !slices.Contains(r.Patterns, p) {
+	for _, p := range form.shown {
+		if !slices.Contains(form.rule.Patterns, p) {
 			row(p, false)
 		}
 	}

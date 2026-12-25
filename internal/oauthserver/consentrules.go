@@ -80,20 +80,22 @@ func sortedOnce[T interface {
 // patternsOn describes the patterns with the tools that they match now. That is
 // only information: the pattern itself is what the user agrees to.
 func (s *Server) patternsOn(ctx context.Context, g *grantee) []ui.ConsentPattern {
-	type answer struct {
-		names []string
-		ok    bool
+	var servers []upstream.Reachable
+	for _, p := range g.effective.patterns {
+		i := upstream.IndexOf(g.effective.reachable, p.Provider, p.Server)
+		if i >= 0 && !upstream.Reaches(servers, p.Provider, p.Server) {
+			servers = append(servers, g.effective.reachable[i])
+		}
 	}
-	asked := map[string]answer{}
+	var offered map[string][]string
+	if s.ToolNames != nil && len(servers) > 0 {
+		offered = s.ToolNames(ctx, g.user, servers)
+	}
 	out := make([]ui.ConsentPattern, 0, len(g.effective.patterns))
 	for _, p := range g.effective.patterns {
-		got, known := asked[p.Server]
-		if i := upstream.IndexOf(g.effective.reachable, p.Provider, p.Server); !known && i >= 0 && s.ToolNames != nil {
-			got.names, got.ok = s.ToolNames(ctx, g.user, g.effective.reachable[i])
-			asked[p.Server] = got
-		}
-		c := ui.ConsentPattern{Name: p.FullName(), Unknown: !got.ok}
-		for _, name := range got.names {
+		names, known := offered[p.Server]
+		c := ui.ConsentPattern{Name: p.FullName(), Unknown: !known}
+		for _, name := range names {
 			if toolselect.Match(p.Pattern, name) {
 				c.Matches = append(c.Matches, p.Server+store.NamespaceSep+name)
 			}

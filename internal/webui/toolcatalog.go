@@ -92,14 +92,21 @@ func (l *listing) offers(tool string) bool {
 	return slices.ContainsFunc(l.tools, func(t listedTool) bool { return t.name == tool })
 }
 
-// ToolNames asks a server of the user for the names of its tools. ok is false
-// if it did not answer in time.
-func (ui *WebUI) ToolNames(ctx context.Context, user *store.User, server upstream.Reachable) (names []string, ok bool) {
-	answer := ui.toolCatalog(ctx, user, []upstream.Reachable{server})[0]
-	for _, t := range answer.tools {
-		names = append(names, t.name)
+// ToolNames asks servers of the user at the same time for the names of their
+// tools. A server that did not answer in time is missing in the result.
+func (ui *WebUI) ToolNames(ctx context.Context, user *store.User, servers []upstream.Reachable) map[string][]string {
+	out := map[string][]string{}
+	for i, answer := range ui.toolCatalog(ctx, user, servers) {
+		if answer.problem != "" {
+			continue
+		}
+		names := make([]string, len(answer.tools))
+		for j, t := range answer.tools {
+			names[j] = t.name
+		}
+		out[servers[i].Name] = names
 	}
-	return names, answer.problem == ""
+	return out
 }
 
 func (ui *WebUI) toolCatalog(ctx context.Context, user *store.User, servers []upstream.Reachable) []listing {

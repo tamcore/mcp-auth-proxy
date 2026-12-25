@@ -1,17 +1,15 @@
 package webui
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
@@ -65,10 +63,11 @@ func (l *whitelist) rule(id string) *store.ToolRule {
 
 func newRuleID() string { return "r_" + strings.ToLower(rand.Text()[:16]) }
 
-// toolValue names a tool of an exact server in the form. The provider is keyed,
-// because it is a fingerprint of an address or command that the page hides.
+// toolValue names a tool of an exact server in the form. The hash is keyed: only
+// a tool that a page showed has a value, and the page hides the provider, which
+// is a fingerprint of an address or command.
 func (ui *WebUI) toolValue(t store.ToolTarget) string {
-	return ui.sessions.sign("rule-tool\x00" + t.Provider)[:32] + " " + t.Tool
+	return ui.sessions.sign(fmt.Sprintf("rule-tool\x00%q %q %q", t.Provider, t.Server, t.Tool))[:32] + " " + t.Tool
 }
 
 // handleWhitelist shows the rules, and the form for a new or an existing one.
@@ -114,6 +113,11 @@ type ruleForm struct {
 	shown   []store.ToolPattern
 	text    string
 	invalid *fieldError
+	// warning says what changed in the selection since the user saw it. unseen
+	// has the submitted values of the patterns that this is about: a preview of
+	// another pattern does not count as a review of them.
+	warning string
+	unseen  map[store.ToolPattern]string
 }
 
 // renderWhitelist shows the page, with the form if it is not nil.
@@ -127,7 +131,7 @@ func (ui *WebUI) renderWhitelist(w http.ResponseWriter, user *store.User, list *
 		open := form.rule
 		data.Editor = &view.RuleEditor{ID: open.ID, Name: open.Name, AllKeys: open.AllKeys,
 			Keys: list.keyChoices(open), Servers: list.toolChoices(open, list.catalog()),
-			Patterns: list.patternRows(open, form.shown), PatternText: form.text}
+			Patterns: list.patternRows(form), PatternText: form.text, Warning: form.warning}
 		if form.invalid != nil {
 			data.Editor.Field, data.Editor.Message = form.invalid.field, form.invalid.message
 			status = http.StatusBadRequest
@@ -212,81 +216,6 @@ func (l *whitelist) toolChoices(r *store.ToolRule, answers []listing) []view.Rul
 	return out
 }
 
-// parseRule reads the form. The rule has the valid input also if the form is
-// refused. saved is the rule that it replaces, nil for a new one: what the user
-// cannot choose any more may only stay.
-func (l *whitelist) parseRule(f url.Values, saved *store.ToolRule) (*store.ToolRule, *fieldError) {
-	if saved == nil {
-		saved = &store.ToolRule{}
-	}
-	scope := f.Get(scopeField)
-	r := &store.ToolRule{ID: f.Get("id"), Name: strings.TrimSpace(f.Get(nameField)), AllKeys: scope == scopeAll}
-	var badKeys, badTools *fieldError
-	r.KeyIDs, badKeys = l.chosenKeys(scope, f[clientField], saved)
-	r.Tools, badTools = l.chosenTools(f[toolField], saved)
-	patterns, badPatterns := l.chosenPatterns(f[futureField], saved)
-	r.Patterns = patterns
-	if len(f[toolField])+len(f[futureField]) == 0 {
-		badTools = &fieldError{toolField, "Choose at least one tool."}
-	}
-	if utf8.RuneCountInString(r.Name) > maxRuleNameLen {
-		return r, &fieldError{nameField, "Use at most 80 characters for the name."}
-	}
-	return r, cmp.Or(badKeys, badTools, badPatterns)
-}
-
-func (l *whitelist) chosenKeys(scope string, chosen []string, saved *store.ToolRule) ([]string, *fieldError) {
-	var ids []string
-	for _, k := range l.keys {
-		if slices.Contains(chosen, k.ID) && (!k.Revoked() || slices.Contains(saved.KeyIDs, k.ID)) {
-			ids = append(ids, k.ID)
-		}
-	}
-	isUnknown := func(id string) bool { return !slices.Contains(ids, id) }
-	switch {
-	case scope == scopeAll:
-		return ids, nil
-	case scope != scopeSelected:
-		return ids, &fieldError{scopeField, "Choose selected clients or all your clients."}
-	case slices.ContainsFunc(chosen, isUnknown):
-		return ids, &fieldError{scopeField, "A selected client is not available any more. Check the selection."}
-	case len(ids) == 0:
-		return ids, &fieldError{scopeField, "Choose at least one client."}
-	}
-	return ids, nil
-}
-
-func (l *whitelist) chosenTools(chosen []string, saved *store.ToolRule) (tools []store.ToolTarget, bad *fieldError) {
-	for _, value := range chosen {
-		t, problem := l.chosenTool(value, saved)
-		if problem != "" {
-			bad = &fieldError{toolField, problem + " Check the selection."}
-		} else if !slices.Contains(tools, t) {
-			tools = append(tools, t)
-		}
-	}
-	return tools, bad
-}
-
-// chosenTool finds a tool that the rule has already, or one that its server
-// offers now. problem is empty if it does.
-func (l *whitelist) chosenTool(value string, saved *store.ToolRule) (_ store.ToolTarget, problem string) {
-	if i := slices.IndexFunc(saved.Tools, func(t store.ToolTarget) bool { return l.value(t) == value }); i >= 0 {
-		return saved.Tools[i], ""
-	}
-	_, tool, _ := strings.Cut(value, " ")
-	for i := range l.servers {
-		t := store.ToolTarget{Provider: l.servers[i].Identity, Server: l.servers[i].Name, Tool: tool}
-		if tool != "" && t.Provider != "" && l.value(t) == value {
-			if answer := l.catalog()[i]; !answer.offers(tool) {
-				return t, cmp.Or(answer.problem, "The server does not offer "+t.FullName()+" any more.")
-			}
-			return t, ""
-		}
-	}
-	return store.ToolTarget{}, "The server of a selected tool changed after you opened the form."
-}
-
 // handleSaveRule creates a rule, or replaces the one that the form names.
 func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 	user, ok := ui.sessions.Require(w, r, ui.store)
@@ -307,16 +236,16 @@ func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this rule does not exist any more", http.StatusNotFound)
 		return
 	}
-	rule, invalid := list.parseRule(r.PostForm, saved)
-	form := &ruleForm{rule: rule, shown: list.shownPatterns(r.PostForm[patternField]), invalid: invalid}
+	form := list.parseRule(r.PostForm, saved)
 	if text := strings.TrimSpace(r.PostForm.Get(newPatternField)); text != "" || r.PostForm.Has(previewField) {
 		ui.renderWhitelist(w, user, list, list.preview(text, form))
 		return
 	}
-	if invalid != nil {
-		ui.renderWhitelist(w, user, list, form)
+	if form.invalid != nil {
+		ui.renderWhitelist(w, user, list, form.reviewed())
 		return
 	}
+	rule := form.rule
 	rule.UserID, rule.CreatedAt = user.ID, time.Now().UTC()
 	if saved == nil {
 		rule.ID = newRuleID()

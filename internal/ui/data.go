@@ -61,6 +61,8 @@ type Key struct {
 	LastSuccess *time.Time
 	// AuthorizedUntil is the end of the current OTP session, nil if none.
 	AuthorizedUntil *time.Time
+	// CodeWaitUntil is set while no code is accepted after too many wrong ones.
+	CodeWaitUntil *time.Time
 	// SessionTTL is the effective session lifetime; CustomTTL is empty when
 	// the key follows session_ttl.
 	SessionTTL string

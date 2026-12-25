@@ -207,9 +207,10 @@ func TestVerifyAttemptsExhaust(t *testing.T) {
 	if _, err := e.gate.Verify(ctx, e.key, wrong); !errors.Is(err, ErrExhausted) {
 		t.Fatalf("want ErrExhausted, got %v", err)
 	}
-	// Even the correct code fails now.
-	if _, err := e.gate.Verify(ctx, e.key, otp); !errors.Is(err, ErrNoChallenge) && !errors.Is(err, ErrExhausted) {
-		t.Fatalf("after exhaustion want no usable challenge, got %v", err)
+	// Even the correct code fails now, and the answer names the wait.
+	_, err := e.gate.Verify(ctx, e.key, otp)
+	if wait, ok := errors.AsType[*store.WaitError](err); !ok || !wait.WrongCodes {
+		t.Fatalf("after exhaustion want the wait after wrong codes, got %v", err)
 	}
 }
 

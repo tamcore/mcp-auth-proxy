@@ -80,7 +80,7 @@ Ops listener (`ops_listen_addr`): `/metrics`, `/healthz`, and `/readyz` (the dat
 |--------|--------|---------|
 | `mcp_proxy_tool_calls_total` | `user`, `key`, `upstream`, `tool`, `outcome` | proxied calls; outcome `success`, `tool_error` (the upstream answered with an error), `upstream_error`, `blocked` |
 | `mcp_proxy_tool_duration_seconds` | `upstream`, `tool` | latency of calls sent to the upstream (including transport errors), not of blocked calls |
-| `mcp_proxy_auth_events_total` | `user`, `key`, `result` | `auth` tool calls; result `granted`, `wrong_code`, `expired`, `exhausted`, `no_challenge`, `error` |
+| `mcp_proxy_auth_events_total` | `user`, `key`, `result` | `auth` tool calls; result `granted`, `wrong_code`, `expired`, `exhausted`, `no_challenge`, `waiting` (too many wrong codes, not checked), `error` |
 | `mcp_proxy_challenges_total` | `user`, `key` | one-time-code challenges created |
 | `mcp_proxy_cached_key_servers` | | keys whose MCP server with its tool list is in memory; one that is unused for an hour is removed when another is built |
 | `mcp_proxy_audit_purge_last_success_timestamp_seconds` | – | last time expired audit entries were removed without an error; 0 if never |

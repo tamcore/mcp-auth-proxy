@@ -48,9 +48,12 @@ func assertGateFlowMetrics(t *testing.T, p *Proxy, keyLabel string) {
 	t.Helper()
 	assertCall(t, p, "", keyLabel, "blocked")
 	assertCall(t, p, "", keyLabel, "success")
-	auth := func(result string) map[string]string {
-		return map[string]string{"user": "", "key": keyLabel, "result": result}
-	}
-	assertCount(t, p, "mcp_proxy_auth_events_total", auth("wrong_code"))
-	assertCount(t, p, "mcp_proxy_auth_events_total", auth("granted"))
+	assertAuthEvent(t, p, keyLabel, "wrong_code")
+	assertAuthEvent(t, p, keyLabel, "granted")
+}
+
+// assertAuthEvent checks that one auth call with this result was counted.
+func assertAuthEvent(t *testing.T, p *Proxy, keyLabel, result string) {
+	t.Helper()
+	assertCount(t, p, "mcp_proxy_auth_events_total", map[string]string{"user": "", "key": keyLabel, "result": result})
 }

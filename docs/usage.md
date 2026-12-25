@@ -54,7 +54,9 @@ Under **Settings** (`/settings`) users change their password (all their other br
 
    > Blocked: tool "echo__echo" on key "claude-laptop" requires a one-time code. Ask the owner for the 5-digit code from their phone notification or the web portal (expires …). Then call the `auth` tool with that code (argument `otp`) and retry this exact tool call.
 
-3. You get an ntfy push with the 5-digit code (3-minute expiry, 3 attempts) and Approve/Deny buttons; the portal shows the same request. The code and Approve both authorize the whole key for its session length, not only the tool that asked. An opened Approve or Deny link first shows the key, the tool, the expiry and the session length, and decides nothing until you confirm. A decision that is sent again names the earlier one, "Already approved" or "Already denied", and changes nothing. A new blocked call within 30s does not push again.
+3. You get an ntfy push with the 5-digit code (3-minute expiry, 3 attempts) and Approve/Deny buttons; the portal shows the same request. The code and Approve both authorize the whole key for its session length, not only the tool that asked. An opened Approve or Deny link first shows the key, the tool, the expiry and the session length, and decides nothing until you confirm. A decision that is sent again names the earlier one, "Already approved" or "Already denied", and changes nothing. A new blocked call within 30s does not push again, also if the request was denied or its attempts are used up.
+
+   Wrong codes also count for the key, over all its requests, until it gets a session. After every 3 wrong codes (`otp.attempts`), the key gets no new request and no code is accepted for a time: 1 minute, then twice as long each time, up to 24 hours. The client and the portal name the end of this time. The owner can authorize the key in the portal, or with the Approve button of an open request, at any time.
 4. The client calls `auth` with `{"otp": "12345"}`. On success:
 
    > Session authorized until 2025-01-01T20:00:00Z. Retry the tool call you were blocked on.

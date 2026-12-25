@@ -137,12 +137,15 @@ func TestApproveDenyButtons(t *testing.T) {
 			t.Fatalf("deny: got %d", resp.StatusCode)
 		}
 	}
-	if res := callTool(t, sess, echoTool, map[string]any{textArg: "x"}); !res.IsError {
-		t.Fatal("after deny the call must stay blocked")
+	res := callTool(t, sess, echoTool, map[string]any{textArg: "x"})
+	if !res.IsError || !strings.Contains(textOf(res), "was denied or used up") {
+		t.Fatalf("after deny the call must stay blocked without a new request: %q", textOf(res))
 	}
-	e.ntfy.waitFor(t, 2)
 
 	// Approve with valid sig -> session granted without any code.
+	sess = e.mcpClient(t, e.createKey(t, "tablet")["token"])
+	callTool(t, sess, echoTool, map[string]any{textArg: "x"})
+	e.ntfy.waitFor(t, 2)
 	approveURL := actionURL(t, e.ntfy, "Approve")
 	if resp, err := e.client.Post(approveURL, "", nil); err != nil {
 		t.Fatal(err)

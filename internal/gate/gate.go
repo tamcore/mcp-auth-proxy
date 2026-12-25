@@ -5,6 +5,7 @@
 package gate
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -133,6 +134,9 @@ func (g *Gate) Block(ctx context.Context, key *store.Key, toolName string) (stri
 	if errors.Is(err, store.ErrSessionLive) {
 		return "", ErrAuthorized
 	}
+	if wait, ok := errors.AsType[*store.WaitError](err); ok {
+		return WaitMessage(wait), nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -180,22 +184,23 @@ func (g *Gate) openRequest(ctx context.Context, key *store.Key,
 }
 
 // Verify checks an OTP against the key's pending challenge and, on success,
-// grants a session (origin otp) and returns its expiry.
+// grants a session (origin otp) and returns its expiry. After too many wrong
+// codes it returns a store.WaitError for every code, also the right one.
 func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Time, error) {
 	now := g.now()
 	ch, err := g.store.PendingChallengeAny(ctx, key.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		return time.Time{}, ErrNoChallenge
+		return time.Time{}, g.waitOr(ctx, key, now, ErrNoChallenge)
 	}
 	if err != nil {
 		return time.Time{}, err
 	}
 	if !now.Before(ch.ExpiresAt) {
 		_ = g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted)
-		return time.Time{}, ErrExpired
+		return time.Time{}, g.waitOr(ctx, key, now, ErrExpired)
 	}
 	if !hmac.Equal([]byte(store.HashSecret(otp)), []byte(ch.OTPHash)) {
-		return time.Time{}, g.recordWrongAttempt(ctx, ch.ID)
+		return time.Time{}, g.recordWrongAttempt(ctx, ch, now)
 	}
 	expires, err := g.grantSession(ctx, key.ID, store.OriginOTP, now, time.Time{}, func(sess *store.Session) error {
 		return g.store.GrantSessionByCode(ctx, sess, ch.ID, g.maxAttempts)
@@ -203,15 +208,20 @@ func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Tim
 	return expires, notPending(err, ErrExhausted)
 }
 
-func (g *Gate) recordWrongAttempt(ctx context.Context, id string) error {
-	attempts, err := g.store.ReserveAttempt(ctx, id, g.maxAttempts)
+// waitOr returns the wait after wrong codes if there is one, or else reason.
+func (g *Gate) waitOr(ctx context.Context, key *store.Key, now time.Time, reason error) error {
+	return cmp.Or(g.store.CodeWait(ctx, key.ID, now), reason)
+}
+
+func (g *Gate) recordWrongAttempt(ctx context.Context, ch *store.Challenge, now time.Time) error {
+	attempts, err := g.store.ReserveAttempt(ctx, ch, g.maxAttempts, now, g.codeWait)
 	if err != nil {
 		return notPending(err, ErrExhausted)
 	}
 	if attempts < g.maxAttempts {
 		return ErrWrongCode
 	}
-	if err := g.store.ResolveChallenge(ctx, id, store.ChallengeExhausted); err != nil {
+	if err := g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted); err != nil {
 		return notPending(err, ErrExhausted)
 	}
 	return ErrExhausted

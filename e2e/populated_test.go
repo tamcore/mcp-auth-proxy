@@ -26,11 +26,11 @@ func openStore(t *testing.T, e *env) *store.Store {
 	return st
 }
 
-// seedKeys adds the user's keys from..to: with and without a session, with
+// seedKeys adds keys from..to of alice: with and without a session, with
 // networks, and from the sixth on some that are revoked.
-func seedKeys(t *testing.T, st *store.Store, user string, from, to int, label func(int) string) {
+func seedKeys(t *testing.T, st *store.Store, from, to int, label func(int) string) {
 	t.Helper()
-	owner, err := st.UserByName(t.Context(), user)
+	owner, err := st.UserByName(t.Context(), "alice")
 	must(t, err)
 	now := time.Now().UTC()
 	for i := from; i < to; i++ {
@@ -105,7 +105,7 @@ func TestUIManagementIsOneActionAwayWithManyKeys(t *testing.T) {
 			st, keys := openStore(t, e), page.GetByTestId("key")
 			seeded := 0
 			for _, count := range []int{0, 1, 6, 25} {
-				seedKeys(t, st, "alice", seeded, count, label)
+				seedKeys(t, st, seeded, count, label)
 				seeded = count
 				for _, width := range []int{320, 375, 1440} {
 					must(t, page.SetViewportSize(width, 800))
@@ -139,7 +139,7 @@ func TestUIPendingFirstAndKeyboardOrderWithManyKeys(t *testing.T) {
 	uiAcceptInvite(t, page, logs, "alice")
 	waiting := longName("waiting_")
 	token := uiNewToken(t, page, waiting)
-	seedKeys(t, openStore(t, e), "alice", 0, 6, func(i int) string { return longName(fmt.Sprintf("other_%d_", i)) })
+	seedKeys(t, openStore(t, e), 0, 6, func(i int) string { return longName(fmt.Sprintf("other_%d_", i)) })
 	blockCall(t, e, token)
 	key := page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: waiting})
 	ref, err := key.GetByTestId("key-ref").TextContent()

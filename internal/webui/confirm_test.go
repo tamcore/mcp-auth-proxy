@@ -321,7 +321,7 @@ func TestPasswordChangeShowsTheRemainingPasskeys(t *testing.T) {
 	}
 	newAuthenticator(t, alice.ID, "pk_laptop").store(t, st)
 	body := page()
-	for _, want := range []string{note, flash, "<strong>pk_laptop</strong>", `action="/settings/passkeys/delete"`} {
+	for _, want := range []string{note, flash, ">pk_laptop</strong>", `action="/settings/passkeys/delete"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page does not contain %q", want)
 		}

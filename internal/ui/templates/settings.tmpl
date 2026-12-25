@@ -6,7 +6,7 @@
 <section class="card" aria-labelledby="password">
   <h2 id="password" class="card-title">Change password</h2>
   <p class="muted mb-4">All your other browser sessions are logged out; this one stays.</p>
-  {{if and .PasskeysEnabled .Passkeys}}<p class="mb-4 text-sm" data-testid="remaining-passkeys">These passkeys still log in after the change: {{range $i, $p := .Passkeys}}{{if $i}}, {{end}}<strong>{{$p.Name}}</strong>{{end}}. <a href="#passkeys">Delete</a> those that you do not trust.</p>{{end}}
+  {{if and .PasskeysEnabled .Passkeys}}<p class="mb-4 text-sm" data-testid="remaining-passkeys">These passkeys still log in after the change: {{range $i, $p := .Passkeys}}{{if $i}}, {{end}}<strong class="wrap-anywhere">{{$p.Name}}</strong>{{end}}. <a href="#passkeys">Delete</a> those that you do not trust.</p>{{end}}
   <form method="post" action="/settings/password" class="grid gap-4 sm:grid-cols-3">
     <div>
       <label class="field-label" for="current">Current password</label>
@@ -35,7 +35,7 @@
     {{range .Passkeys}}
     <li class="flex flex-wrap items-center gap-2 py-3 first:pt-0" data-testid="passkey">
       <div class="min-w-0 flex-1">
-        <strong>{{.Name}}</strong>
+        <strong class="wrap-anywhere">{{.Name}}</strong>
         <p class="muted text-xs">added {{when (ptr .Created)}} · last used {{when .LastUsed}}</p>
       </div>
       {{template "confirm" (list (printf "passkey-%s" .ID) "/settings/passkeys/delete" "id" .ID "Delete" (printf "Delete passkey %s?" .Name) "You can no longer log in with it. You cannot undo this.")}}

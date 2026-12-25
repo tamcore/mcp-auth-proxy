@@ -254,7 +254,7 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		return nil, lstatus.wrap(ctx, err)
 	}
 	if u.cfg.URL == "" {
-		defer context.AfterFunc(ctx, func() { u.watchChild(sess) })()
+		defer whenDone(ctx, func() { u.watchChild(sess) })()
 	}
 	cctx, status := withCallStatus(ctx)
 	res, err := sess.CallTool(cctx, params)

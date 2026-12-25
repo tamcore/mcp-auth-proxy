@@ -56,7 +56,7 @@ func TestRunningProcessPurgesOnSchedule(t *testing.T) {
 		add("a_first")
 		go func() {
 			defer close(done)
-			purgeAudit(ctx, st, m, retention, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			purgeExpired(ctx, st, m, retention, time.Minute, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		}()
 		time.Sleep(90 * time.Minute)
 		add("a_second")
@@ -82,6 +82,40 @@ func TestRunningProcessPurgesOnSchedule(t *testing.T) {
 		}
 		if !found {
 			t.Error("the metric does not have the time of the last purge")
+		}
+		cancel()
+		<-done
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestRunningProcessRevokesUnusedOAuthKeys(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "proxy.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := &store.Key{ID: "k_oauth", Kind: store.KeyKindOAuth, Label: "l", SecretHash: "h", CreatedAt: time.Now()}
+		if err := st.CreateKey(t.Context(), k); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			purgeExpired(ctx, st, metrics.New(nil, nil, nil), 720*time.Hour, 10*time.Minute, slog.New(slog.DiscardHandler))
+		}()
+		for _, step := range []struct {
+			wait    time.Duration
+			revoked bool
+		}{{65 * time.Minute, false}, {time.Hour, true}} {
+			time.Sleep(step.wait)
+			synctest.Wait()
+			if got, err := st.KeyByID(t.Context(), k.ID); err != nil || got.Revoked() != step.revoked {
+				t.Errorf("after %v more: %+v, %v, want revoked %v", step.wait, got, err, step.revoked)
+			}
 		}
 		cancel()
 		<-done

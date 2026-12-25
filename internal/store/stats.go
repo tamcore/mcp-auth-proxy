@@ -11,7 +11,7 @@ import (
 // Challenge times are creation times; a challenge resolves within its expiry.
 type ActivityStat struct {
 	ActiveKeys, RevokedKeys           int
-	ToolCalls                         int // audit entries since auditSince, whatever their outcome
+	ToolCalls                         int // whatever their outcome
 	Granted, Denied, Expired, Pending int
 	Superseded                        int // replaced before anyone decided
 	LastActive, LastToolCall          *time.Time
@@ -41,27 +41,24 @@ func latest(dst **time.Time, t *time.Time) {
 	}
 }
 
-// ActivityStats aggregates keys and challenges at now, and the audit log since
-// auditSince. Maxima
-// are taken in Go: the stored RFC 3339 text does not sort as time.
-// ponytail: scans every challenge row; add a rollup if the table grows past
-// what a personal instance produces.
-func (s *Store) ActivityStats(ctx context.Context, now, auditSince time.Time) (*Activity, error) {
+// ActivityStats aggregates the keys at now, and since a cutoff the challenges
+// that ended and the audit entries. Maxima are taken in Go: the stored RFC 3339
+// text does not sort as time.
+func (s *Store) ActivityStats(ctx context.Context, now, since time.Time) (*Activity, error) {
 	a := &Activity{Users: map[string]*ActivityStat{}}
-	for _, step := range []func(context.Context, *Activity, time.Time) error{
-		s.keyActivity, s.challengeActivity,
-	} {
-		if err := step(ctx, a, now); err != nil {
-			return nil, err
-		}
+	if err := s.keyActivity(ctx, a); err != nil {
+		return nil, err
 	}
-	if err := s.auditActivity(ctx, a, auditSince); err != nil {
+	if err := s.challengeActivity(ctx, a, now, since); err != nil {
+		return nil, err
+	}
+	if err := s.auditActivity(ctx, a, since); err != nil {
 		return nil, err
 	}
 	return a, nil
 }
 
-func (s *Store) keyActivity(ctx context.Context, a *Activity, _ time.Time) error {
+func (s *Store) keyActivity(ctx context.Context, a *Activity) error {
 	return s.scanRows(ctx,
 		`SELECT COALESCE(user_id, ''), revoked_at IS NOT NULL, last_used_at, last_success_at FROM keys`,
 		func(rows *sql.Rows) error {
@@ -92,10 +89,10 @@ func (s *Store) keyActivity(ctx context.Context, a *Activity, _ time.Time) error
 		})
 }
 
-func (s *Store) challengeActivity(ctx context.Context, a *Activity, now time.Time) error {
+func (s *Store) challengeActivity(ctx context.Context, a *Activity, now, since time.Time) error {
 	return s.scanRows(ctx, `
 SELECT COALESCE(k.user_id, ''), c.status, c.created_at, c.expires_at
-FROM challenges c JOIN keys k ON k.id = c.key_id`,
+FROM challenges c JOIN keys k ON k.id = c.key_id WHERE c.expires_at >= ?`,
 		func(rows *sql.Rows) error {
 			var user, status, created, expires string
 			if err := rows.Scan(&user, &status, &created, &expires); err != nil {
@@ -108,6 +105,9 @@ FROM challenges c JOIN keys k ON k.id = c.key_id`,
 			exp, err := ParseTime(expires)
 			if err != nil {
 				return fmt.Errorf("store: decode challenge time: %w", err)
+			}
+			if exp.Before(since) { // the query compares whole seconds
+				return nil
 			}
 			for _, st := range []*ActivityStat{a.of(user), &a.Total} {
 				switch {
@@ -126,7 +126,7 @@ FROM challenges c JOIN keys k ON k.id = c.key_id`,
 				}
 			}
 			return nil
-		})
+		}, secondText(since))
 }
 
 func (s *Store) auditActivity(ctx context.Context, a *Activity, since time.Time) error {

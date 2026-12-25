@@ -119,25 +119,7 @@ FROM audit_log WHERE `+where+` ORDER BY created_at DESC, id DESC LIMIT ?`, appen
 	return out, rows.Err()
 }
 
-// auditPurgeBatch bounds one purge statement: the database has one connection,
-// so calls wait while it runs.
-const auditPurgeBatch = 1000
-
-// DeleteAuditOlderThan removes the entries older than cutoff, in batches.
+// DeleteAuditOlderThan removes the entries older than cutoff.
 func (s *Store) DeleteAuditOlderThan(ctx context.Context, cutoff time.Time) (int64, error) {
-	var total int64
-	for {
-		res, err := s.db.ExecContext(ctx, `DELETE FROM audit_log WHERE id IN (
-    SELECT id FROM audit_log WHERE created_at < ? LIMIT ?)`, auditTime(cutoff), auditPurgeBatch)
-		if err != nil {
-			return total, fmt.Errorf("store: gc audit: %w", err)
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return total, fmt.Errorf("store: gc audit: %w", err)
-		}
-		if total += n; n < auditPurgeBatch {
-			return total, nil
-		}
-	}
+	return s.deleteWhere(ctx, "audit_log", `created_at < ?1`, auditTime(cutoff))
 }

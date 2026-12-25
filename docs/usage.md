@@ -4,7 +4,18 @@
 
 The instance is multi-user. Usernames are declared in the config (`users:`); admins only via `admins:`. A configured user missing from the database is created on start with a **single-use invite link** (`{base_url}/invite/{token}`, logged on every start until used) through which they set their own password — no passwords are handed over in plaintext. Only the newest link per user is valid, invite tokens are stored as hashes only, and links never appear in the web UI except once, right after an admin mints one.
 
-Admins (`/admin`) can temporarily disable users (their keys stop working immediately, and all their web and key sessions end; after an enable the user logs in again and each key needs a new code), see which users still have an invite pending, and mint new invite links; for a user who already has a password the link resets it. A new link replaces the earlier one, is shown once and does not come back after a refresh. The page also shows activity for the instance and per user: last active, last successful tool call, last granted and denied authorization, tool calls (audit log entries, so within `audit.retention`), granted/denied/expired/superseded authorization counts, pending requests, and active/revoked keys. The values come from the database and survive restarts.
+Admins (`/admin`) can temporarily disable users (their keys stop working immediately, and all their web and key sessions end; after an enable the user logs in again and each key needs a new code), see which users still have an invite pending, and mint new invite links; for a user who already has a password the link resets it. A new link replaces the earlier one, is shown once and does not come back after a refresh. The page also shows activity for the instance and per user: last active, last successful tool call, last granted and denied authorization, tool calls (audit log entries, so within `audit.retention`), granted/denied/expired/superseded authorization counts, pending requests, and active/revoked keys. The values come from the database and survive restarts. The authorization counts and the last granted and denied times also cover `audit.retention`: a request counts until that time has passed since its code expired. If you remove a revoked key, its requests no longer count.
+
+On start and then every hour, the proxy removes what nobody can use any more:
+
+| Data | Removed |
+|------|---------|
+| OAuth access tokens, invite links | after they expire |
+| authorization requests | `audit.retention` after their code expired |
+| keys of OAuth clients | revoked at the earliest one hour after `oauth.authorize_code_ttl` has passed since the consent, and only if they have no valid access token. Removed when their last use and all their requests are older than `audit.retention`. Keys created in the portal or with the CLI are never revoked or removed by this. |
+| records of used forms | after 30 days, or later if their key still exists |
+
+With `audit.retention` below an hour, this runs more often.
 
 ### Account lifecycle
 

@@ -14,16 +14,16 @@ const (
 	minPurgeInterval = time.Minute
 )
 
-// purgeInterval is how often expired audit entries are removed: every hour, or
+// purgeInterval is how often expired entries are removed: every hour, or
 // more often for a retention below an hour. Pages never show expired entries,
 // so this only decides how long they stay in the database.
 func purgeInterval(retention time.Duration) time.Duration {
 	return min(max(retention, minPurgeInterval), maxPurgeInterval)
 }
 
-// purgeAudit removes expired audit entries now and then on schedule, until ctx
-// ends.
-func purgeAudit(ctx context.Context, st *store.Store, m *metrics.Metrics, retention time.Duration,
+// purgeExpired removes expired audit entries, requests, tokens and unused OAuth
+// keys now and then on schedule, until ctx ends.
+func purgeExpired(ctx context.Context, st *store.Store, m *metrics.Metrics, retention, codeTTL time.Duration,
 	logger *slog.Logger) {
 	tick := time.NewTicker(purgeInterval(retention))
 	defer tick.Stop()
@@ -40,6 +40,9 @@ func purgeAudit(ctx context.Context, st *store.Store, m *metrics.Metrics, retent
 			if n > 0 {
 				logger.Info("audit purge removed entries", "count", n)
 			}
+		}
+		if err := st.RemoveExpired(ctx, now, now.Add(-retention), codeTTL); err != nil && ctx.Err() == nil {
+			logger.Error("remove expired tokens, requests and keys", "error", err)
 		}
 		select {
 		case <-ctx.Done():

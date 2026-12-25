@@ -84,7 +84,7 @@ func runServe(cmd *cobra.Command) error {
 	var janitor sync.WaitGroup
 	defer janitor.Wait() // before the store closes
 	defer stop()
-	janitor.Go(func() { purgeAudit(ctx, st, m, cfg.Audit.Retention, logger) })
+	janitor.Go(func() { purgeExpired(ctx, st, m, cfg.Audit.Retention, cfg.OAuth.AuthorizeCodeTTL, logger) })
 	g.OnChallenge = func(ctx context.Context, key *store.Key) { m.Challenge(metrics.WhoOf(ctx, st, key)) }
 	pushKeys, err := webpush.EnsureKeys(cfg.StateDir)
 	if err != nil {

@@ -341,7 +341,6 @@ func (s *Store) DeleteRevokedKey(ctx context.Context, id, userID string) error {
 		`DELETE FROM sessions WHERE key_id = ?`,
 		`DELETE FROM challenges WHERE key_id = ?`,
 		`DELETE FROM access_tokens WHERE key_id = ?`,
-		`DELETE FROM tool_rule_keys WHERE key_id = ?`,
 		`DELETE FROM keys WHERE id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, id); err != nil {

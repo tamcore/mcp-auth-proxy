@@ -13,7 +13,7 @@ CREATE INDEX idx_tool_rules_user ON tool_rules (user_id);
 
 CREATE TABLE tool_rule_keys (
     rule_id TEXT NOT NULL REFERENCES tool_rules (id) ON DELETE CASCADE,
-    key_id  TEXT NOT NULL REFERENCES keys (id),
+    key_id  TEXT NOT NULL REFERENCES keys (id) ON DELETE CASCADE,
     PRIMARY KEY (rule_id, key_id)
 ) STRICT;
 

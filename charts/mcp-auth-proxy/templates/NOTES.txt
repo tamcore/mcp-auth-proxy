@@ -13,5 +13,10 @@ WARNING: ingress and httpRoute are disabled, so the origin above does not resolv
 Service from outside the cluster.
 {{- end }}
 
+Metrics and health are on the internal Service {{ include "mcp-auth-proxy.opsServiceName" . }}:{{ .Values.service.opsPort }}.
+Earlier versions of the chart had this port on the Service {{ include "mcp-auth-proxy.fullname" . }}. After an
+upgrade, change your own scrape settings, and alerts that use the "job" or "service"
+label of the metrics.
+
 Every user sets their own ntfy push target in the portal; until then their
 one-time codes appear only in the portal.

@@ -12,6 +12,7 @@ spec:
   selector:
     matchLabels:
       {{- include "mcp-auth-proxy.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: ops
   endpoints:
     - port: ops
       path: /metrics

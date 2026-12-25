@@ -56,6 +56,10 @@ Behind a reverse proxy, set `config.trustedProxies` to the proxy pods' CIDR so p
 
 The image trusts only public CAs. If a user's ntfy server or an upstream uses a private CA, pass its root certificate: `--set-file extraCACerts=root-ca.crt` (added to the system roots via `SSL_CERT_DIR`).
 
+The ServiceMonitor uses a separate `ClusterIP` Service for the ops port regardless of `service.type`. Its name is normally `<fullname>-ops`. The chart shortens long names to fit the 63-character limit and uses `-metrics` if the result would match the app Service name. The Helm notes show the exact name.
+
+Earlier chart versions exposed the ops port on the app Service. After upgrading, update custom scrape targets and any alerts that use the `job` or `service` labels.
+
 ## HTTP routes
 
 App listener (`listen_addr`): `POST|GET /mcp` (Bearer auth), `/mcp/{token}` (path auth), `/oauth/authorize`, `/oauth/consent`, `/oauth/token`, `/approve/{id}?sig=`, `/deny/{id}?sig=`, and the web UI.

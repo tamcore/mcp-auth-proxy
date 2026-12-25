@@ -157,7 +157,6 @@ jobs:
           COVERAGE_EXCEPTIONS: >-
             github.com/tamcore/mcp-auth-proxy/cmd/mcp-auth-proxy
             github.com/tamcore/mcp-auth-proxy/internal/cmd
-            github.com/tamcore/mcp-auth-proxy/internal/upstream
             github.com/tamcore/mcp-auth-proxy/internal/store
             github.com/tamcore/mcp-auth-proxy/internal/config
         run: |

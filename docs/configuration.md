@@ -22,7 +22,7 @@
 
 ## Upstreams
 
-Each upstream has exactly one of `url` (Streamable HTTP) or `command` (stdio). Tools are exposed to clients as `{name}__{tool}`. `users` restricts an upstream to those users; omit it for a global upstream. With `oauth`, each user links their own account in the portal (see [usage](usage.md#upstream-oauth)). A query string in `oauth.authorize_url` (e.g. a tenant or policy parameter) is kept; the proxy's own authorization parameters replace any of the same name.
+Each upstream has exactly one of `url` (Streamable HTTP) or `command` (stdio). Tools are exposed to clients as `{name}__{tool}`. When the process of a `command` upstream ends, the service log has its exit status, the number of lines of its error output and a cause such as `missing program, file or module`, `no permission` or `network` if the proxy recognizes one. The text itself is never in the log, because it can have secrets: to see it, run the command by hand. `users` restricts an upstream to those users; omit it for a global upstream. With `oauth`, each user links their own account in the portal (see [usage](usage.md#upstream-oauth)). A query string in `oauth.authorize_url` (e.g. a tenant or policy parameter) is kept; the proxy's own authorization parameters replace any of the same name.
 
 ## Client-facing OAuth
 

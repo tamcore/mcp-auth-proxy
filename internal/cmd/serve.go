@@ -101,6 +101,7 @@ func runServe(cmd *cobra.Command) error {
 		AuditEnabled: cfg.Audit.Enabled, LogResponses: cfg.Audit.LogResponses,
 		UserClient: guard.Client(0),
 	})
+	defer proxy.Stop()
 	srv, err := server.New(ctx, cfg, st, g, proxy, m, secret, logger)
 	if err != nil {
 		return err

@@ -112,6 +112,25 @@ func (p *Proxy) ForgetUser(userID string) {
 	}
 }
 
+// Processes has every stdio server that this proxy started.
+func (p *Proxy) Processes() *upstream.Processes { return p.pool.Processes() }
+
+// Stop ends the stdio servers of all users, also those that ForgetUser dropped
+// or that are still connecting. No new one starts after it.
+func (p *Proxy) Stop() {
+	ups := p.pool.All()
+	p.mu.Lock()
+	for _, cache := range p.userUps {
+		for _, u := range cache {
+			ups = append(ups, u)
+		}
+	}
+	p.mu.Unlock()
+	if err := p.Processes().Stop(ups); err != nil {
+		p.logger.Error("stop stdio upstreams", "error", err)
+	}
+}
+
 // userCache returns the user's upstream cache, seeded with their database
 // upstreams on first use, and the user's ForgetUser generation it belongs to.
 func (p *Proxy) userCache(ctx context.Context, userID string) (map[string]*upstream.Upstream, uint64, error) {
@@ -129,7 +148,7 @@ func (p *Proxy) userCache(ctx context.Context, userID string) (map[string]*upstr
 		}
 		cache = map[string]*upstream.Upstream{}
 		for _, row := range ups {
-			cache[row.Name] = upstream.NewFromConfig(row.Config(), p.store, p.userClient, p.logger)
+			cache[row.Name] = upstream.NewFromConfig(row.Config(), p.store, p.userClient, p.logger).Track(p.Processes())
 		}
 		p.mu.Lock()
 		if p.forgets[userID] == gen {

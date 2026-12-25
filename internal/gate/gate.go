@@ -194,18 +194,20 @@ func (g *Gate) Verify(ctx context.Context, key *store.Key, otp string) (time.Tim
 		_ = g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted)
 		return time.Time{}, ErrExpired
 	}
-	attempts, err := g.store.ReserveAttempt(ctx, ch.ID, g.maxAttempts)
-	if err != nil {
-		return time.Time{}, notPending(err, ErrExhausted)
-	}
 	if !hmac.Equal([]byte(store.HashSecret(otp)), []byte(ch.OTPHash)) {
-		return time.Time{}, g.recordWrongAttempt(ctx, ch.ID, attempts)
+		return time.Time{}, g.recordWrongAttempt(ctx, ch.ID)
 	}
-	expires, err := g.grantSession(ctx, key.ID, ch.ID, store.OriginOTP, now, time.Time{})
-	return expires, notPending(err, ErrNotPending)
+	expires, err := g.grantSession(ctx, key.ID, store.OriginOTP, now, time.Time{}, func(sess *store.Session) error {
+		return g.store.GrantSessionByCode(ctx, sess, ch.ID, g.maxAttempts)
+	})
+	return expires, notPending(err, ErrExhausted)
 }
 
-func (g *Gate) recordWrongAttempt(ctx context.Context, id string, attempts int) error {
+func (g *Gate) recordWrongAttempt(ctx context.Context, id string) error {
+	attempts, err := g.store.ReserveAttempt(ctx, id, g.maxAttempts)
+	if err != nil {
+		return notPending(err, ErrExhausted)
+	}
 	if attempts < g.maxAttempts {
 		return ErrWrongCode
 	}
@@ -225,10 +227,9 @@ func notPending(err, as error) error {
 
 // grantSession stores a session for the key until expires; a zero expires
 // follows the key's stored TTL, then the default. The TTL is read here because
-// callers may hold a key loaded before its last edit. challengeID is the
-// challenge that this grant approves, empty for none.
-func (g *Gate) grantSession(ctx context.Context, keyID, challengeID, origin string,
-	now, expires time.Time) (time.Time, error) {
+// callers may hold a key loaded before its last edit.
+func (g *Gate) grantSession(ctx context.Context, keyID, origin string, now, expires time.Time,
+	grant func(*store.Session) error) (time.Time, error) {
 	if expires.IsZero() {
 		key, err := g.store.KeyByID(ctx, keyID)
 		if err != nil {
@@ -237,17 +238,22 @@ func (g *Gate) grantSession(ctx context.Context, keyID, challengeID, origin stri
 		expires = now.Add(g.sessionTTL(key))
 	}
 	sess := &store.Session{KeyID: keyID, CreatedAt: now, ExpiresAt: expires, Origin: origin}
-	if err := g.store.GrantSession(ctx, sess, challengeID); err != nil {
+	if err := grant(sess); err != nil {
 		return time.Time{}, err
 	}
 	return expires, nil
+}
+
+// approval grants a session and approves the challenge, if there is one.
+func (g *Gate) approval(ctx context.Context, challengeID string) func(*store.Session) error {
+	return func(sess *store.Session) error { return g.store.GrantSession(ctx, sess, challengeID) }
 }
 
 // Authorize grants key a session without a challenge; the owner does this
 // from the portal (origin approve). A non-zero until is a one-off end that
 // overrides the key's TTL for this session only; the caller bounds it.
 func (g *Gate) Authorize(ctx context.Context, key *store.Key, until time.Time) (time.Time, error) {
-	return g.grantSession(ctx, key.ID, "", store.OriginApprove, g.now(), until)
+	return g.grantSession(ctx, key.ID, store.OriginApprove, g.now(), until, g.approval(ctx, ""))
 }
 
 // Approve handles the Approve button: sig must be the lowercase hex
@@ -258,7 +264,7 @@ func (g *Gate) Approve(ctx context.Context, id, sig string) error {
 	if err != nil {
 		return err
 	}
-	_, err = g.grantSession(ctx, ch.KeyID, id, store.OriginApprove, g.now(), time.Time{})
+	_, err = g.grantSession(ctx, ch.KeyID, store.OriginApprove, g.now(), time.Time{}, g.approval(ctx, id))
 	return g.undecided(ctx, id, err)
 }
 

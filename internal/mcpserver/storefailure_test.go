@@ -17,6 +17,11 @@ func TestStoreFailureKeepsTheCodeUsable(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := notifier.last().PendingOTP
+	for range 2 { // leaves one of three attempts
+		if res, err := p.callAuth(t.Context(), key, "wrong"); err != nil || !res.IsError {
+			t.Fatalf("a wrong code: %v", err)
+		}
+	}
 	for _, table := range []string{"challenges", "sessions"} { // reading the request, storing the session
 		logs.Reset()
 		rename(t, p, table, table+"_off")

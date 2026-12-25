@@ -74,15 +74,34 @@ func getSession(ctx context.Context, q rowQuerier, keyID string, now time.Time) 
 // challenge of the same key that earned the session: it becomes approved, or the
 // call returns ErrNotPending and grants nothing. A revoked or unknown key returns ErrNotFound.
 func (s *Store) GrantSession(ctx context.Context, sess *Session, challengeID string) error {
+	return s.grantSession(ctx, sess, func(tx *sql.Tx) error {
+		if challengeID == "" {
+			return nil
+		}
+		return approveChallenge(ctx, tx, challengeID, sess.KeyID)
+	})
+}
+
+// GrantSessionByCode is GrantSession after a right code. It uses an attempt of
+// the challenge in the same transaction: without one left it returns
+// ErrNotPending, and after a failure the attempt is still there.
+func (s *Store) GrantSessionByCode(ctx context.Context, sess *Session, challengeID string, maxAttempts int) error {
+	return s.grantSession(ctx, sess, func(tx *sql.Tx) error {
+		if _, err := reserveAttempt(ctx, tx, challengeID, maxAttempts); err != nil {
+			return err
+		}
+		return approveChallenge(ctx, tx, challengeID, sess.KeyID)
+	})
+}
+
+func (s *Store) grantSession(ctx context.Context, sess *Session, claim func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin grant session: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if challengeID != "" {
-		if err := approveChallenge(ctx, tx, challengeID, sess.KeyID); err != nil {
-			return err
-		}
+	if err := claim(tx); err != nil {
+		return err
 	}
 	res, err := tx.ExecContext(ctx, `
 INSERT INTO sessions (key_id, created_at, expires_at, origin)
@@ -304,12 +323,16 @@ SELECT ?, id, ?, ?, ?, ?, ?, ? FROM keys WHERE id = ? AND revoked_at IS NULL`,
 	return nil
 }
 
-// ReserveAttempt counts one OTP attempt on a pending challenge before the code
-// is checked, so parallel guesses never exceed max; it returns the new count,
-// or ErrNotPending when no attempt is left.
+// ReserveAttempt counts one wrong OTP attempt on a pending challenge before the
+// client hears about it, so parallel guesses never exceed max; it returns the
+// new count, or ErrNotPending when no attempt is left.
 func (s *Store) ReserveAttempt(ctx context.Context, id string, maxAttempts int) (int, error) {
+	return reserveAttempt(ctx, s.db, id, maxAttempts)
+}
+
+func reserveAttempt(ctx context.Context, q rowQuerier, id string, maxAttempts int) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx,
+	err := q.QueryRowContext(ctx,
 		`UPDATE challenges SET attempts = attempts + 1 WHERE id = ? AND status = ? AND attempts < ? RETURNING attempts`,
 		id, ChallengePending, maxAttempts).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {

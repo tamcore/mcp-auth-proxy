@@ -22,8 +22,8 @@ serviceAccount:
 service:
   type: ClusterIP
   port: 8080
-  # Ops listener: /metrics, /healthz, /readyz. It has its own Service
-  # "<fullname>-ops", which is always a ClusterIP. Never route it publicly.
+  # The ops listener has its own ClusterIP Service. The Helm notes show
+  # its name. Never expose /metrics, /healthz or /readyz publicly.
   opsPort: 9090
 
 metrics:

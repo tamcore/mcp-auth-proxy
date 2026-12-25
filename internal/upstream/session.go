@@ -179,7 +179,11 @@ func listTools(ctx context.Context, sess *mcp.ClientSession, budget int) ([]mcp.
 
 // Close ends the upstream session (and a stdio child process), if any. A
 // closed Upstream never reconnects.
-func (u *Upstream) Close() error {
+func (u *Upstream) Close() error { return u.BeginClose()() }
+
+// BeginClose closes u for new calls. The returned func ends the session: it
+// waits for running calls, at a stdio server for a limited time.
+func (u *Upstream) BeginClose() func() error {
 	u.mu.Lock()
 	if !u.closed {
 		u.closed = true
@@ -193,9 +197,9 @@ func (u *Upstream) Close() error {
 		cancel()
 	}
 	if sess == nil {
-		return nil
+		return func() error { return nil }
 	}
-	return proc.close(sess)
+	return func() error { return proc.close(sess) }
 }
 
 // Tools returns the upstream's tool list, connecting if needed.

@@ -121,12 +121,23 @@ type LinkOptions struct {
 // server, prints (and optionally opens) the authorize URL, and finishes the
 // link when the browser comes back.
 func (u *Upstream) Link(ctx context.Context, opts LinkOptions) error {
-	srv, port, resCh, err := startLoopback(ctx)
+	l, err := startLoopback(u.cfg.Name)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = srv.Close() }()
-	req, err := u.BeginLink(fmt.Sprintf("http://127.0.0.1:%d/callback", port))
+	err = u.linkThrough(ctx, l, opts)
+	l.finish(err)
+	if err != nil {
+		return err
+	}
+	if opts.Stdout != nil {
+		_, _ = fmt.Fprintf(opts.Stdout, "Linked upstream %q.\n", u.cfg.Name)
+	}
+	return nil
+}
+
+func (u *Upstream) linkThrough(ctx context.Context, l *loopback, opts LinkOptions) error {
+	req, err := u.BeginLink(fmt.Sprintf("http://127.0.0.1:%d/callback", l.port))
 	if err != nil {
 		return err
 	}
@@ -137,17 +148,11 @@ func (u *Upstream) Link(ctx context.Context, opts LinkOptions) error {
 	if opts.OpenBrowser != nil {
 		_ = opts.OpenBrowser(req.URL)
 	}
-	code, err := waitForCode(ctx, resCh, req.State, u.cfg.OAuth)
+	code, err := l.waitForCode(ctx, req.State, u.cfg.OAuth)
 	if err != nil {
 		return err
 	}
-	if err := u.FinishLink(ctx, req, code); err != nil {
-		return err
-	}
-	if opts.Stdout != nil {
-		_, _ = fmt.Fprintf(opts.Stdout, "Linked upstream %q.\n", u.cfg.Name)
-	}
-	return nil
+	return u.FinishLink(ctx, req, code)
 }
 
 func setResource(v url.Values, resource string) {

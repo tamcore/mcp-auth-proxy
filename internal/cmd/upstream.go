@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -140,5 +141,12 @@ func checkUpstream(ctx context.Context, pool *upstream.Pool, name string,
 }
 
 func openBrowser(url string) error {
-	return exec.Command("xdg-open", url).Start()
+	return exec.Command(browserCommand(runtime.GOOS), url).Start()
+}
+
+func browserCommand(goos string) string {
+	if goos == "darwin" {
+		return "open"
+	}
+	return "xdg-open"
 }

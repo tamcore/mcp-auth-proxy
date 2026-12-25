@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,20 +26,33 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
+	os.Exit(withBinary("../cmd/mcp-auth-proxy", func(path string) int {
+		binary = path
+		return m.Run()
+	}))
+}
+
+// withBinary builds the target for run and removes it again. It returns the
+// exit code.
+func withBinary(target string, run func(path string) int) int {
 	dir, err := os.MkdirTemp("", "mcp-auth-proxy-e2e")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return 1
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	binary = filepath.Join(dir, "mcp-auth-proxy")
-	build := exec.Command("go", "build", "-o", binary, "../cmd/mcp-auth-proxy")
+	path := filepath.Join(dir, "mcp-auth-proxy")
+	args := []string{"build", "-o", path}
+	if os.Getenv("E2E_RACE") != "" { // needs a C compiler
+		args = append(args, "-race")
+	}
+	build := exec.Command("go", append(args, target)...)
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "build failed:", err)
-		os.Exit(1)
+		return 1
 	}
-	os.Exit(m.Run())
+	return run(path)
 }
 
 // challengeTitle marks a challenge push (test pushes are not recorded).
@@ -184,35 +196,24 @@ func actionURL(t *testing.T, f *fakeNtfy, label string) string {
 
 // env is one running proxy subprocess.
 type env struct {
-	t      *testing.T
-	bin    string
-	cfg    string
-	state  string
-	base   string
-	ntfy   *fakeNtfy
-	cmd    *exec.Cmd
-	client *http.Client
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port
+	t       *testing.T
+	bin     string
+	cfg     string
+	state   string
+	base    string
+	ntfy    *fakeNtfy
+	cmd     *exec.Cmd
+	exited  chan struct{} // closed after exitErr is set
+	exitErr error
+	client  *http.Client
 }
 
 func startEnv(t *testing.T) *env {
 	t.Helper()
-	dir := t.TempDir()
-	state := filepath.Join(dir, "state")
-	port := freePort(t)
+	state := filepath.Join(t.TempDir(), "state")
 	ntfy := newFakeNtfy(t)
-	base := fmt.Sprintf("http://127.0.0.1:%d", port)
-	cfgPath := filepath.Join(dir, "config.yaml")
-	cfg := fmt.Sprintf(`base_url: %s
+	e := launch(t, "127.0.0.1", ntfy, func(base string, port int) string {
+		return fmt.Sprintf(`base_url: %s
 listen_addr: 127.0.0.1:%d
 ops_listen_addr: 127.0.0.1:0
 state_dir: %s
@@ -223,36 +224,9 @@ upstreams:
   - name: echo
     command: [%q, dev-echo]
 `, base, port, state, binary)
-	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(binary, "serve", "--config", cfgPath)
-	cmd.Stdout = ntfy
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	e := &env{t: t, bin: binary, cfg: cfgPath, state: state, base: base, ntfy: ntfy, cmd: cmd,
-		client: &http.Client{Timeout: 10 * time.Second}}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
 	})
-	// Wait for readiness.
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := e.client.Get(base + "/login")
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				_ = resp.Body.Close()
-				return e
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("proxy did not come up")
-	return nil
+	e.state, e.ntfy = state, ntfy
+	return e
 }
 
 func (e *env) createKey(t *testing.T, label string) map[string]string {

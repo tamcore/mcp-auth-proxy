@@ -219,10 +219,14 @@ jobs:
       - name: Install Chromium for playwright-go
         run: go run github.com/mxschmitt/playwright-go/cmd/playwright install --only-shell chromium
 
+      # E2E_RACE also builds the proxy under test with the race detector, which
+      # makes the suite two to three times slower.
       - name: E2E tests (with -race)
+        env:
+          E2E_RACE: "1"
         run: |
           set -o pipefail
-          go test -json -race -tags e2e -count=1 -timeout 300s ./e2e/ | tee e2e.json
+          go test -json -race -tags e2e -count=1 -timeout 600s ./e2e/ | tee e2e.json
 
       - name: Assert the E2E suite really ran
         run: .github/scripts/assert-suite-ran.sh ./e2e e2e.json

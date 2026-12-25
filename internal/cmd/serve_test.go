@@ -32,7 +32,7 @@ func freeAddr(t *testing.T) string {
 
 func waitListening(t *testing.T, addr string) {
 	t.Helper()
-	for range 100 {
+	for range 1000 {
 		if c, err := net.Dial("tcp", addr); err == nil {
 			_ = c.Close()
 			return

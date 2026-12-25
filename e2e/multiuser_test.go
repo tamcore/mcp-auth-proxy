@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -48,12 +47,10 @@ func startMultiUserEnv(t *testing.T) (*env, *lockedBuffer) {
 
 func startMultiUserEnvAt(t *testing.T, host string) (*env, *lockedBuffer) {
 	t.Helper()
-	dir := t.TempDir()
-	port := freePort(t)
-	ntfy := newFakeNtfy(t)
-	base := fmt.Sprintf("http://%s:%d", host, port)
-	cfgPath := filepath.Join(dir, "config.yaml")
-	cfg := fmt.Sprintf(`base_url: %s
+	state := filepath.Join(t.TempDir(), "state")
+	logs := &lockedBuffer{}
+	e := launch(t, host, logs, func(base string, port int) string {
+		return fmt.Sprintf(`base_url: %s
 listen_addr: 127.0.0.1:%d
 ops_listen_addr: 127.0.0.1:0
 state_dir: %s
@@ -73,36 +70,10 @@ oauth:
     - client_id: e2e
       name: E2E Client
       redirect_uris: [http://127.0.0.1:1/cb]
-`, base, port, filepath.Join(dir, "state"), binary, binary)
-	if err := os.WriteFile(cfgPath, []byte(cfg), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	logs := &lockedBuffer{}
-	cmd := exec.Command(binary, "serve", "--config", cfgPath)
-	cmd.Stdout = logs
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	e := &env{t: t, bin: binary, cfg: cfgPath, base: base, ntfy: ntfy, cmd: cmd,
-		client: &http.Client{Timeout: 10 * time.Second}}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+`, base, port, state, binary, binary)
 	})
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := e.client.Get(base + "/login")
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return e, logs
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("proxy did not come up")
-	return nil, nil
+	e.state, e.ntfy = state, newFakeNtfy(t)
+	return e, logs
 }
 
 func inviteURL(t *testing.T, logs *lockedBuffer, user string) string {
@@ -269,12 +240,10 @@ func TestServeExitsCleanlyOnSIGINT(t *testing.T) {
 	if err := e.cmd.Process.Signal(os.Interrupt); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- e.cmd.Wait() }()
 	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("serve must exit 0 on SIGINT: %v", err)
+	case <-e.exited:
+		if e.exitErr != nil {
+			t.Fatalf("serve must exit 0 on SIGINT: %v", e.exitErr)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("serve did not exit within 10s of SIGINT")

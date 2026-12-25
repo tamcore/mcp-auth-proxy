@@ -83,10 +83,11 @@ func TestErrorsNeverShowASecretLink(t *testing.T) {
 		}
 	}))
 	t.Cleanup(ts.Close)
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
 	e, _ := startMultiUserEnv(t)
 	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	// Only now, or the proxy of this test can get the port.
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
 	for step, run := range map[string]func() error{
 		"open invite":  func() error { _, err := acceptInvite(gone.URL+"/invite/"+token, "pw"); return err },
 		"set password": func() error { _, err := acceptInvite(ts.URL+"/invite/"+token, "pw"); return err },

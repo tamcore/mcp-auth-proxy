@@ -44,28 +44,30 @@ func newUpstreamCmd() *cobra.Command {
 		Use:   "link <name>",
 		Short: "Link an OAuth upstream for keys without a user (users link their own account in the web portal)",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := loadConfig(cmd)
-			if err != nil {
-				return err
-			}
-			st, err := openStore(cmd.Context(), cfg)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = st.Close() }()
-			pool := upstream.NewPool(cfg.Upstreams, st, nil, newLogger())
-			u, err := pool.Get(args[0])
-			if err != nil {
-				return err
-			}
-			return u.Link(cmd.Context(), upstream.LinkOptions{
-				Stdout:      cmd.OutOrStdout(),
-				OpenBrowser: openBrowser,
-			})
-		},
+		RunE:  func(cmd *cobra.Command, args []string) error { return runUpstreamLink(cmd, args[0]) },
 	})
 	return c
+}
+
+func runUpstreamLink(cmd *cobra.Command, name string) error {
+	cfg, err := loadConfig(cmd)
+	if err != nil {
+		return err
+	}
+	st, err := openStore(cmd.Context(), cfg)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	pool := upstream.NewPool(cfg.Upstreams, st, nil, newLogger())
+	u, err := pool.Get(name)
+	if err != nil {
+		return err
+	}
+	return u.Link(cmd.Context(), upstream.LinkOptions{
+		Stdout:      cmd.OutOrStdout(),
+		OpenBrowser: openBrowser,
+	})
 }
 
 // statusTimeout bounds the check of one upstream.

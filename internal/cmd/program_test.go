@@ -220,38 +220,41 @@ func TestDoctorNamesAWrongConfigurationOnce(t *testing.T) {
 	}
 }
 
-func TestDoctor(t *testing.T) {
-	broken := func(change func(t *testing.T, db string)) func(*testing.T, program) {
-		return func(t *testing.T, p program) {
-			_ = p.addUsers(t).Close()
-			change(t, filepath.Join(p.state, "proxy.db"))
-		}
+const laterMigration = `INSERT INTO schema_migrations VALUES (9999, 'later', 'x', 'x')`
+
+// afterStart changes the database of a proxy that ran before.
+func afterStart(change func(t *testing.T, db string)) func(*testing.T, program) {
+	return func(t *testing.T, p program) {
+		_ = p.addUsers(t).Close()
+		change(t, filepath.Join(p.state, "proxy.db"))
 	}
+}
+
+func TestDoctor(t *testing.T) {
 	for name, tc := range map[string]struct {
 		prepare func(t *testing.T, p program)
 		want    string // the failed check, empty for success
 	}{
 		"before the first start": {func(*testing.T, program) {}, ""},
-		"after it":               {broken(func(*testing.T, string) {}), ""},
-		"damaged database": {broken(func(t *testing.T, db string) {
+		"after it":               {afterStart(func(*testing.T, string) {}), ""},
+		"damaged database": {afterStart(func(t *testing.T, db string) {
 			if err := os.WriteFile(db, bytes.Repeat([]byte("x"), 8192), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}), "FAIL\tdatabase"},
-		"too new database": {broken(func(t *testing.T, path string) {
+		"too new database": {afterStart(func(t *testing.T, path string) {
 			db, err := sql.Open("sqlite", path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = db.Close() }()
-			const later = `INSERT INTO schema_migrations VALUES (9999, 'later', 'x', 'x')`
-			if _, err := db.ExecContext(t.Context(), later); err != nil {
+			if _, err := db.ExecContext(t.Context(), laterMigration); err != nil {
 				t.Fatal(err)
 			}
 		}), "FAIL\tdatabase: store: database schema is newer"},
 		"open secret": {func(t *testing.T, p program) {
-			if err := errors.Join(os.MkdirAll(p.state, 0o700),
-				os.WriteFile(filepath.Join(p.state, store.SignSecretFile), []byte("s"), 0o644)); err != nil {
+			secret := filepath.Join(p.state, store.SignSecretFile)
+			if err := errors.Join(os.MkdirAll(p.state, 0o700), os.WriteFile(secret, []byte("s"), 0o644)); err != nil {
 				t.Fatal(err)
 			}
 		}, "FAIL\tsign secret"},
@@ -265,8 +268,8 @@ func TestDoctor(t *testing.T) {
 			p := newProgram(t, "")
 			tc.prepare(t, p)
 			before, _ := os.ReadDir(p.state)
-			code, stdout, stderr := p.run(t, "doctor")
-			if (code == 0) != (tc.want == "") || !strings.Contains(stdout, tc.want) {
+			if code, stdout, stderr := p.run(t, "doctor"); (code == 0) != (tc.want == "") ||
+				!strings.Contains(stdout, tc.want) {
 				t.Errorf("exit code %d, output %q, error %q", code, stdout, stderr)
 			}
 			if after, _ := os.ReadDir(p.state); len(after) != len(before) {

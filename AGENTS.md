@@ -56,7 +56,7 @@ charts/mcp-auth-proxy/   Helm chart (single-replica stateful deployment)
 
 ## Rules
 
-- All real code under `internal/`; main packages are thin. Files have at most 400 lines, functions at most 50 (tests too), gocyclo <= 15. CI checks all three; the exceptions for functions are in `.golangci.yml`.
+- All real code under `internal/`; main packages are thin. Files have at most 400 lines, functions at most 50 (tests too), gocyclo <= 15. CI checks all three, without exceptions.
 - slog JSON. `serve` logs to stdout (service log: access log, audit lines); every other command logs to stderr, because there stdout carries only MCP frames in stdio contexts and machine-readable output (e.g. `key create --json`). Access logs redact credential path segments and drop the query string.
 - Secrets are unprintable: never in String(), MarshalJSON, errors, or logs. Only sha256-hex hashes are stored or logged. Tokens are shown exactly once at creation.
 - No package-level mutable state; pass config, stores, clocks, loggers explicitly. Package-level vars only for sentinel errors and injected build values.

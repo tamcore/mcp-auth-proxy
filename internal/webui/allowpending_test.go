@@ -118,7 +118,7 @@ func TestAlwaysAllowCoversOnlyTheShownTool(t *testing.T) {
 	if status, _ := postForm(t, e.ts, e.alice, allowPath(first.ID), nil); status != http.StatusOK {
 		t.Fatal(status)
 	}
-	if _, err := e.st.MatchToolRule(t.Context(), aliceKey, e.target("turn_off")); !errors.Is(err, store.ErrNotFound) {
+	if _, err := e.st.MatchToolRule(t.Context(), aliceKey, e.target("turn_off"), nil); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the second tool is allowed: %v", err)
 	}
 	if next := e.block("turn_off"); next.ID == first.ID || next.Status != store.ChallengePending {

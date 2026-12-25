@@ -37,6 +37,14 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 	if g.user != nil {
 		account = g.user.Username
 	}
+	var patterns, conditional []ui.ConsentPattern
+	for _, p := range s.patternsOn(r.Context(), g) {
+		if p.Conditions == "" {
+			patterns = append(patterns, p)
+		} else {
+			conditional = append(conditional, p)
+		}
+	}
 	s.pages.Render(w, status, "consent", ui.Page{Title: "Authorize identity", Data: ui.ConsentData{
 		Client:        name,
 		ClientID:      p.clientID,
@@ -46,7 +54,8 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 		Account:       account,
 		Servers:       g.servers,
 		Allowed:       g.effective.toolNames(),
-		Patterns:      s.patternsOn(r.Context(), g),
+		Patterns:      patterns,
+		Conditional:   conditional,
 		SessionTTL:    ui.FormatDuration(s.cfg.SessionTTL),
 		Grantee:       g.ref(),
 		Changed:       changed,
@@ -72,8 +81,8 @@ func (s *Server) granteeOf(r *http.Request) (*grantee, error) {
 	return &grantee{user: u, servers: servers, effective: *allowed}, nil
 }
 
-// ref identifies the account, the servers, the tools and the patterns that a
-// consent page showed, so that its form cannot grant anything else. A pattern
+// ref identifies the account, the servers, the tools and the patterns, with
+// their conditions, that a consent page showed, so that its form cannot grant anything else. A pattern
 // covers tools that come later, so its current matches are not part of it.
 func (g *grantee) ref() string {
 	parts := slices.Clone(g.servers)
@@ -84,7 +93,7 @@ func (g *grantee) ref() string {
 		parts = append(parts, "tool", t.Provider, t.Server, t.Tool)
 	}
 	for _, p := range g.effective.patterns {
-		parts = append(parts, "pattern", p.Provider, p.Server, p.Pattern)
+		parts = append(parts, "pattern", p.Provider, p.Server, p.Pattern, p.Conditions)
 	}
 	return store.HashSecret(strings.Join(parts, "\x00"))
 }

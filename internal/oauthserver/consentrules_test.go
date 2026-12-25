@@ -174,7 +174,7 @@ func TestConsentStaysValidWithoutAnEffectiveChange(t *testing.T) {
 		t.Fatalf("status %d", rec.Code)
 	}
 	key := wantKeys(t, e.Server, 1)[0]
-	if _, err := e.store.MatchToolRule(t.Context(), key.ID, e.target(e.alice, forAlice, "read")); err != nil {
+	if _, err := e.store.MatchToolRule(t.Context(), key.ID, e.target(e.alice, forAlice, "read"), nil); err != nil {
 		t.Errorf("the page promised for-alice__read: %v", err)
 	}
 }

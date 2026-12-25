@@ -78,29 +78,55 @@ func sortedOnce[T interface {
 }
 
 // patternsOn describes the patterns with the tools that they match now. That is
-// only information: the pattern itself is what the user agrees to.
+// only information: the pattern itself is what the user agrees to. Tools with the
+// same conditions are one entry.
 func (s *Server) patternsOn(ctx context.Context, g *grantee) []ui.ConsentPattern {
-	var servers []upstream.Reachable
-	for _, p := range g.effective.patterns {
-		i := upstream.IndexOf(g.effective.reachable, p.Provider, p.Server)
-		if i >= 0 && !upstream.Reaches(servers, p.Provider, p.Server) {
-			servers = append(servers, g.effective.reachable[i])
-		}
-	}
-	var offered map[string][]string
-	if s.ToolNames != nil && len(servers) > 0 {
-		offered = s.ToolNames(ctx, g.user, servers)
-	}
+	offered := s.offeredFor(ctx, g)
 	out := make([]ui.ConsentPattern, 0, len(g.effective.patterns))
+	selected := map[store.ToolPattern]int{} // where the tools with these conditions are in out
 	for _, p := range g.effective.patterns {
-		names, known := offered[p.Server]
-		c := ui.ConsentPattern{Name: p.FullName(), Unknown: !known}
-		for _, name := range names {
-			if toolselect.Match(p.Pattern, name) {
-				c.Matches = append(c.Matches, p.Server+store.NamespaceSep+name)
+		if !toolselect.IsPattern(p.Pattern) {
+			same := store.ToolPattern{Provider: p.Provider, Server: p.Server, Conditions: p.Conditions}
+			i, ok := selected[same]
+			if !ok {
+				i = len(out)
+				selected[same] = i
+				out = append(out, ui.ConsentPattern{Conditions: p.Conditions})
+			}
+			out[i].Matches = append(out[i].Matches, p.Server+store.NamespaceSep+p.Pattern)
+			continue
+		}
+		tools, known := offered[p.Server]
+		c := ui.ConsentPattern{Name: p.Server + store.NamespaceSep + p.Pattern, Conditions: p.Conditions, Unknown: !known}
+		conditions, err := parsedConditions(p.Conditions)
+		for _, t := range tools {
+			if _, why := conditions.Fits(t.Schema); err == nil && why == "" && toolselect.Match(p.Pattern, t.Name) {
+				c.Matches = append(c.Matches, p.Server+store.NamespaceSep+t.Name)
 			}
 		}
 		out = append(out, c)
 	}
 	return out
+}
+
+func parsedConditions(text string) (toolselect.Conditions, error) {
+	if text == "" {
+		return nil, nil
+	}
+	return toolselect.ParseConditions(text)
+}
+
+// offeredFor asks the servers that have a pattern for their tools.
+func (s *Server) offeredFor(ctx context.Context, g *grantee) map[string][]toolselect.Tool {
+	var servers []upstream.Reachable
+	for _, p := range g.effective.patterns {
+		i := upstream.IndexOf(g.effective.reachable, p.Provider, p.Server)
+		if i >= 0 && toolselect.IsPattern(p.Pattern) && !upstream.Reaches(servers, p.Provider, p.Server) {
+			servers = append(servers, g.effective.reachable[i])
+		}
+	}
+	if s.Offered == nil || len(servers) == 0 {
+		return nil
+	}
+	return s.Offered(ctx, g.user, servers)
 }

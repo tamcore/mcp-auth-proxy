@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -26,8 +27,9 @@ func TestConsentNamesPatternsForFutureTools(t *testing.T) {
 	e.savePattern("r_1", e.alice, "list_*", true)
 	e.savePattern("r_2", e.bob, "bobs_*", true)
 	e.savePattern("r_3", e.alice, "*_b", true)
-	answer, asked := map[string][]string{sharedServer: {"list_a", "write"}}, 0
-	e.ToolNames = func(_ context.Context, u *store.User, servers []upstream.Reachable) map[string][]string {
+	answer, asked := map[string][]toolselect.Tool{sharedServer: {{Name: "list_a"}, {Name: "write"}}}, 0
+	e.Offered = func(_ context.Context, u *store.User,
+		servers []upstream.Reachable) map[string][]toolselect.Tool {
 		if asked++; u.ID != e.alice.ID || len(servers) != 1 || servers[0].Name != sharedServer {
 			t.Errorf("asked %+v for %s", servers, u.Username)
 		}
@@ -41,7 +43,8 @@ func TestConsentNamesPatternsForFutureTools(t *testing.T) {
 		t.Errorf("the page: %s", body)
 	}
 	form := openConsent(t, e.Server, authorizeQuery("v"))
-	answer = map[string][]string{sharedServer: {"list_a", "list_b"}} // covered by what the page says
+	// covered by what the page says
+	answer = map[string][]toolselect.Tool{sharedServer: {{Name: "list_a"}, {Name: "list_b"}}}
 	if rec := submitConsent(e.Server, form); rec.Code != http.StatusFound {
 		t.Errorf("a new match: %d", rec.Code)
 	}
@@ -49,7 +52,7 @@ func TestConsentNamesPatternsForFutureTools(t *testing.T) {
 	if _, body := e.open(); !strings.Contains(body, "the server did not say which tools match now") {
 		t.Error("a missing answer is not shown")
 	}
-	e.ToolNames = nil
+	e.Offered = nil
 	if code, _ := e.open(); code != http.StatusOK {
 		t.Errorf("without a way to ask: %d", code)
 	}
@@ -58,10 +61,10 @@ func TestConsentNamesPatternsForFutureTools(t *testing.T) {
 // The tools of now can be the same while the scope is not.
 func TestConsentSeesASelectionBecomeAPattern(t *testing.T) {
 	e := newRuleServer(t)
-	e.ToolNames = func(context.Context, *store.User, []upstream.Reachable) map[string][]string {
-		return map[string][]string{sharedServer: {"read"}}
+	e.Offered = func(context.Context, *store.User, []upstream.Reachable) map[string][]toolselect.Tool {
+		return map[string][]toolselect.Tool{sharedServer: {{Name: readTool}}}
 	}
-	e.rule("r_1", e.alice, true, e.target(e.alice, sharedServer, "read"))
+	e.rule("r_1", e.alice, true, e.target(e.alice, sharedServer, readTool))
 	form := openConsent(t, e.Server, authorizeQuery("v"))
 	for _, pattern := range []string{"re*", "*"} {
 		e.savePattern("r_1", e.alice, pattern, false)

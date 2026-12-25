@@ -70,14 +70,15 @@ func New(logger *slog.Logger) *Renderer {
 		versions[name] = hex.EncodeToString(sum[:4])
 		r.assets[name] = asset{body: body, ctype: mime.TypeByExtension(path.Ext(name))}
 	}
-	layout := template.Must(template.New("layout").Funcs(templateFuncs(versions)).ParseFS(files, "templates/layout.tmpl"))
+	layout := template.Must(template.New("layout").Funcs(templateFuncs(versions)).ParseFS(files,
+		"templates/layout.tmpl", "templates/conditions.tmpl"))
 	pages, err := fs.Glob(files, "templates/*.tmpl")
 	if err != nil {
 		panic(err)
 	}
 	for _, p := range pages {
 		name := strings.TrimSuffix(path.Base(p), ".tmpl")
-		if name == "layout" {
+		if name == "layout" || name == "conditions" { // parts of other pages
 			continue
 		}
 		r.pages[name] = template.Must(template.Must(layout.Clone()).ParseFS(files, p))

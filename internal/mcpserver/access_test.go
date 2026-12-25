@@ -8,6 +8,7 @@ import (
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -68,7 +69,7 @@ func servers(t *testing.T, p *Proxy, k *store.Key) []string {
 	}
 	slices.Sort(out)
 	for _, name := range []string{teamServer, openServer} {
-		called, err := p.callProxied(t.Context(), k, name, echoToolName, []byte(`{"text":"x"}`))
+		called, err := p.callProxied(t.Context(), k, name, echoToolName, toolselect.Call{Arguments: []byte(`{"text":"x"}`)})
 		if err != nil {
 			t.Fatal(err)
 		}

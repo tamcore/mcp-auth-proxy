@@ -29,7 +29,7 @@ func TestUIWhitelistPatternSelectsAndFollows(t *testing.T) {
 	text, summary := page.Locator("#new-pattern"), page.Locator("[data-rule-summary]")
 	must(t, text.Fill("github__*(owner=\"x\")"))
 	must(t, text.Press("Enter")) // from the keyboard
-	must(t, expect.Locator(page.Locator("#patterns").GetByText("Conditions in parentheses")).ToBeVisible())
+	must(t, expect.Locator(page.Locator("#patterns").GetByText("it has no field owner")).ToBeVisible())
 	must(t, expect.Locator(text).ToHaveValue("github__*(owner=\"x\")"))
 	must(t, expect.Locator(checkbox(page, "ChatGPT")).ToBeChecked())
 

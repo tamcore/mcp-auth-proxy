@@ -203,11 +203,12 @@ type AdminData struct {
 }
 
 // ConsentPattern is a pattern with the tools that it matches now. Unknown says
-// that the server did not answer.
+// that the server did not answer. Without a Name, it stands for exactly the
+// Matches, which then have Conditions.
 type ConsentPattern struct {
-	Name    string
-	Matches []string
-	Unknown bool
+	Name, Conditions string
+	Matches          []string
+	Unknown          bool
 }
 
 // ConsentData feeds consent.tmpl.
@@ -225,6 +226,8 @@ type ConsentData struct {
 	Allowed []string
 	// Patterns are those of the same rules that also cover future tools.
 	Patterns []ConsentPattern
+	// Conditional are those entries that also depend on the arguments.
+	Conditional []ConsentPattern
 	// Grantee binds the form to the account and servers on the page.
 	Grantee string
 	// Changed says that they differ from those on the submitted page.

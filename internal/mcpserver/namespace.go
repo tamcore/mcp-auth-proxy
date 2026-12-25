@@ -9,6 +9,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 )
 
 // addUpstreamTools adds the tools of one upstream. A tool that the SDK refuses
@@ -16,7 +17,8 @@ import (
 func (p *Proxy) addUpstreamTools(srv *mcp.Server, key *store.Key, name string, tools []mcp.Tool) {
 	for _, tool := range tools {
 		call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			return p.callProxied(ctx, key, name, tool.Name, req.Params.Arguments)
+			return p.callProxied(ctx, key, name, tool.Name,
+				toolselect.Call{Arguments: req.Params.Arguments, Schema: tool.InputSchema})
 		}
 		if err := addTool(srv, namespaced(name, &tool), call); err != nil {
 			p.logger.Warn("upstream tool left out", "key", key.ID, "upstream", name, "tool", tool.Name, "error", err)

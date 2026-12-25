@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -62,7 +63,7 @@ func fields(page string) url.Values {
 	attribute := func(tag, name string) string {
 		_, rest, _ := strings.Cut(tag, " "+name+`="`)
 		value, _, _ := strings.Cut(rest, `"`)
-		return value
+		return html.UnescapeString(value)
 	}
 	_, form, _ := strings.Cut(page, "data-rule-form")
 	out := url.Values{}
@@ -178,7 +179,8 @@ func TestPreviewRefusesWhatItCannotResolve(t *testing.T) {
 		"*":                              noServer,
 		"gitlab__*":                      noServer,
 		"git*__list_issues":              noServer,
-		`github__*(owner="tamcore")`:     "conditions in parentheses",
+		`github__*(owner="tamcore")`:     "no field owner",
+		`github__*(owner=tamcore)`:       "double quotes",
 		"github__nothing_*":              "matches no tool",
 		"github__LIST_*":                 "matches no tool",
 		"github__list_* github__issue_*": "no spaces",

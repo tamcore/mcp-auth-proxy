@@ -16,6 +16,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
@@ -261,7 +262,7 @@ func TestWhitelistRuleNeverPassesToAReplacementServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	if e.ruleAllows(t.Context(), k, store.ToolTarget{Provider: e.providerOf(t.Context(), k, ghServer),
-		Server: ghServer, Tool: ghSearch}) {
+		Server: ghServer, Tool: ghSearch}, toolselect.Call{}) {
 		t.Error("the rule covers the new address")
 	}
 	if _, err := e.forward(t.Context(), k, ghServer, ghSearch, "config:old", nil); !errors.Is(err, errProviderChanged) {

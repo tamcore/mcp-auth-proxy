@@ -18,6 +18,7 @@
         tools.set(dataset.ruleMatch, [...(tools.get(dataset.ruleMatch) || []), pattern.dataset.rulePattern]);
     return tools;
   };
+  const conditional = () => form.querySelectorAll("[data-rule-conditional]:checked").length;
   let covered = covering();
   const allowed = (box) => box.checked || covered.has(box.value);
   let onlySelected = false;
@@ -48,16 +49,27 @@
       mark.hidden = !by;
       mark.textContent = by ? `allowed by ${by.join(", ")}` : "";
     }
+    const boxes = new Map([...form.querySelectorAll("[name=tool]")].map((box) => [box.value, box]));
+    for (const note of form.querySelectorAll("[data-rule-any]")) {
+      const box = boxes.get(note.dataset.ruleAny);
+      note.hidden = !(box && allowed(box));
+    }
     const tools = [...form.querySelectorAll("[name=tool]")].filter(allowed).length;
     const patterns = future().length;
-    const ready = (all || clients > 0) && tools + patterns > 0;
+    const limited = conditional();
+    const ready = (all || clients > 0) && tools + patterns + limited > 0;
     only.textContent = onlySelected ? "Show all tools" : `${tools} ${patterns ? "allowed" : "selected"}`;
     only.setAttribute("aria-pressed", String(onlySelected));
     form.querySelector("[data-rule-save]").disabled = !ready;
     form.querySelector("[data-rule-default]").disabled = !ready;
     const who = all ? "All current and future clients" : some(clients, "client");
     form.querySelector("[data-rule-summary]").textContent = ready
-      ? `${who} · ${some(tools, "tool")}${patterns ? " and future matches" : ""} · Until removed`
+      ? `${who} · ${[
+          tools + patterns > 0 && `${some(tools, "tool")}${patterns ? " and future matches" : ""}`,
+          limited > 0 && `${limited} with conditions`,
+        ]
+          .filter(Boolean)
+          .join(" + ")} · Until removed`
       : all || clients
         ? "Choose at least one tool."
         : "Choose at least one client.";

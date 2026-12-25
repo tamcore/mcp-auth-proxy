@@ -15,7 +15,7 @@ mcp-auth-proxy is a personal MCP auth proxy written in Go. It fronts several MCP
 OAuth 2.x exists on both sides, but it only grants an *identity*: the right to list tools and ask for authorization. Every proxied tool call still requires the one-time code; only `tools/list` and the `auth` tool are ungated. Do not add any path that lets an authenticated identity skip the gate. There are exactly two exceptions, and only the owner of a key makes them, signed in to the portal:
 
 - **Pre-authorized networks** of a key: tool calls whose client address (peer, or the rightmost `X-Forwarded-For` entry behind a `trusted_proxies` peer) is in them skip the code.
-- **Whitelist rules**: a call skips the code if one single rule covers both the authenticated key (selected by ID, or an explicit choice of all keys of the same owner) and the tool of the exact server: a tool that the owner selected, or one that matches a pattern for which the owner chose to include future tools. `upstream.ProviderOf` identifies the server and, with OAuth, the link of the owner there, not the name. Only the name of the tool can have wildcards (`internal/toolselect`), never a server, a key, a label or an account. A selection or an exact entry never becomes a pattern by itself. Never match two rules together, and never let a lookup error allow a call. A match allows only that call: it does not touch a session or a pending request. All other checks (revocation, disabled account, allowed networks, server access) still apply.
+- **Whitelist rules**: a call skips the code if one single rule covers both the authenticated key (selected by ID, or an explicit choice of all keys of the same owner) and the tool of the exact server: a tool that the owner selected, or one that matches a pattern for which the owner chose to include future tools. An entry with conditions covers only a call whose own arguments meet all of them; the conditions stay with their entry (`tool_rule_conditions`), are never mixed with those of another one, and an unreadable condition or a field that the tool's registered schema does not declare as text allows nothing. **Always allow** never counts such an entry as covering the tool. Never log the text of a condition. `upstream.ProviderOf` identifies the server and, with OAuth, the link of the owner there, not the name. Only the name of the tool can have wildcards (`internal/toolselect`), never a server, a key, a label or an account. A selection or an exact entry never becomes a pattern by itself. Never match two rules together, and never let a lookup error allow a call. A match allows only that call: it does not touch a session or a pending request. All other checks (revocation, disabled account, allowed networks, server access) still apply.
 
 ## Development workflow
 
@@ -39,7 +39,7 @@ internal/
   clientip/              client address behind trusted proxies; CIDR parsing and matching
   scrub/                 addresses and errors without credentials, for pages and logs
   webpush/               Web Push to subscribed browsers/devices (VAPID keys, RFC 8291 via webpush-go)
-  toolselect/            tool selectors of whitelist rules: parser and wildcard matcher
+  toolselect/            tool selectors of whitelist rules: parser, wildcard matcher, conditions on arguments
   mcpserver/             per-key MCP server, namespaced tools, auth tool
   ui/                    HTML templates, Tailwind CSS, theme JS; /static/ handler
   oauthserver/           client-facing OAuth AS + consent page

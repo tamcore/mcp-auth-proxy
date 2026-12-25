@@ -23,17 +23,24 @@ env:
   COSIGN_VERSION: v3.1.4 # renovate: datasource=github-releases depName=sigstore/cosign
 
 jobs:
-  # Publishing is gated on the full CI matrix re-running against the tagged
-  # commit, so a tag can never ship artifacts that did not pass the gates.
+  # Publishing is gated on the full CI matrix and the chart checks re-running
+  # against the tagged commit, so a tag can never ship artifacts that did not
+  # pass the gates. A gate that is skipped or cancelled also stops the release.
   gates:
     name: Gates
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yaml
 
+  chart-gates:
+    name: Chart gates
+    permissions:
+      contents: read
+    uses: ./.github/workflows/chart.yaml
+
   release:
     name: GoReleaser
-    needs: gates
+    needs: [gates, chart-gates]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub release and upload artifacts

@@ -401,6 +401,18 @@ jobs:
           version: ${{ env.GORELEASER_VERSION }}
           args: release --snapshot --clean --skip=sign,docker
 
+      - name: Release waits for every check
+        run: .github/scripts/assert-release-gates.sh
+
+      - name: Install GoReleaser for the image tag check
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          install-only: true
+
+      - name: Moving image tags follow stable versions only
+        run: .github/scripts/assert-image-tags.sh
+
   container:
     name: Container build and hardening smoke test
     runs-on: ubuntu-latest

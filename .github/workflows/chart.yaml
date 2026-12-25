@@ -4,7 +4,10 @@ on:
   push:
     branches: ['**']
   pull_request:
+  # The release workflow runs the chart checks before it publishes anything.
+  workflow_call:
 
+# A literal prefix, as in ci.yaml: a called workflow inherits github.workflow.
 concurrency:
   group: chart-${{ github.ref }}
   cancel-in-progress: true

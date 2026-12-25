@@ -58,7 +58,7 @@ The image trusts only public CAs. If a user's ntfy server or an upstream uses a 
 
 App listener (`listen_addr`): `POST|GET /mcp` (Bearer auth), `/mcp/{token}` (path auth), `/oauth/authorize`, `/oauth/consent`, `/oauth/token`, `/approve/{id}?sig=`, `/deny/{id}?sig=`, and the web UI.
 
-Ops listener (`ops_listen_addr`): `/metrics`, `/healthz`, and `/readyz` (database reachable) only. Never expose it.
+Ops listener (`ops_listen_addr`): `/metrics`, `/healthz`, and `/readyz` (the database file can be read within a second) only. Never expose it.
 
 ## Metrics
 

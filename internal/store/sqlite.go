@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver, CGO off
 
@@ -97,6 +98,22 @@ func OpenDriver(ctx context.Context, driver, path string) (*Store, error) {
 // MigrationsApplied names the migrations the last Migrate applied, e.g.
 // "0008_key_activity", so the caller can log them.
 func (s *Store) MigrationsApplied() []string { return s.migrated }
+
+// readyTimeout is long enough for a short write that holds the connection, and
+// below the default limit of a Kubernetes probe.
+const readyTimeout = 800 * time.Millisecond
+
+// Ready reads from the database file. An open connection alone says nothing
+// about the file.
+func (s *Store) Ready(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	var version int
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
+		return fmt.Errorf("store: read the database: %w", err)
+	}
+	return nil
+}
 
 // MigrationBackup is the snapshot taken before the last Migrate, if any.
 func (s *Store) MigrationBackup() string { return s.snapshot }

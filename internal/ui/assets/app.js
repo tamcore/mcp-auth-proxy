@@ -64,6 +64,20 @@
     return li;
   };
 
+  // Sends a request of this page and returns the JSON of the answer. A failure
+  // throws a reason for the user; a redirect means that the login ended.
+  const requestJSON = async (url, options) => {
+    const res = await fetch(url, { ...options, redirect: "manual" }).catch((err) => {
+      if (err.name === "AbortError") throw err;
+      throw new Error("The proxy does not answer. Check your connection and try again.");
+    });
+    if (res.type === "opaqueredirect") throw new Error("You are signed out. Reload this page, log in and try again.");
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error || `The proxy answered with an error (${res.status}). Try again later.`);
+    if (!data) throw new Error("The server gave an unexpected answer.");
+    return data;
+  };
+
   const FILTER_FROM = 10;
   let toolsRequest; // the open dialog's request; an older one must not write
 
@@ -85,11 +99,11 @@
     let tools;
     let error = "Could not load tools.";
     try {
-      const res = await fetch(`/portal/upstream/tools?name=${encodeURIComponent(name)}`, { signal: request.signal });
-      const body = await res.json();
-      if (res.ok) tools = body.tools;
-      else error = body.error || error;
-    } catch {}
+      const url = `/portal/upstream/tools?name=${encodeURIComponent(name)}`;
+      tools = (await requestJSON(url, { signal: request.signal })).tools;
+    } catch (err) {
+      error = err.message;
+    }
     // The close event runs in a later task, so check the dialog itself too.
     if (request.signal.aborted || !dialog.open) return;
     if (!tools) {
@@ -114,12 +128,8 @@
     dec: (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer,
   };
 
-  const postJSON = async (url, body) => {
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
-    return data;
-  };
+  const postJSON = (url, body) =>
+    requestJSON(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
 
   const showError = (msg) => {
     const el = document.querySelector("[data-passkey-error]");
@@ -254,7 +264,7 @@
     }
   };
 
-  window.proxyUI = { b64, localTimes }; // for the other scripts
+  window.proxyUI = { b64, localTimes, postJSON }; // for the other scripts
 
   apply();
   system.addEventListener("change", apply);

@@ -260,7 +260,7 @@ func TestUIDeviceRegistrationNeedsAClearAnswer(t *testing.T) {
 			body *string // nil: signed out, answered by the real server
 			want string
 		}{
-			"signed out": {nil, "you are signed out"},
+			"signed out": {nil, signedOutText},
 			"empty":      {playwright.String(`{}`), unclear},
 			"null":       {playwright.String(`null`), unclear},
 			"a page":     {playwright.String(`<!doctype html><title>Log in</title>`), unclear},

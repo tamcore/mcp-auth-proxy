@@ -1,6 +1,6 @@
 // Enables push notifications for this browser on the settings page.
 (() => {
-  const { b64 } = window.proxyUI;
+  const { b64, postJSON } = window.proxyUI;
   const DEVICE_ID = /^ps_[0-9a-f]{16}$/;
 
   const deviceName = () => {
@@ -12,20 +12,11 @@
     return os ? `${browser} on ${os}` : browser;
   };
 
-  // Stores the device on the server. Only an answer with its ID is a success: a
-  // signed-out browser is redirected to the login page.
+  // Stores the device on the server. Only an answer with its ID is a success.
   const registerDevice = async (sub) => {
     const { endpoint, keys } = sub.toJSON();
-    const res = await fetch("/portal/push/subscribe", {
-      method: "POST",
-      redirect: "manual",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ endpoint, keys, label: deviceName() }),
-    });
-    if (res.type === "opaqueredirect") throw new Error("you are signed out. Reload this page, log in and try again");
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error || `request failed (${res.status})`);
-    if (typeof data?.id !== "string" || !DEVICE_ID.test(data.id)) throw new Error("the server gave an unexpected answer");
+    const { id } = await postJSON("/portal/push/subscribe", JSON.stringify({ endpoint, keys, label: deviceName() }));
+    if (typeof id !== "string" || !DEVICE_ID.test(id)) throw new Error("The server gave an unexpected answer.");
   };
 
   // A subscription for the current server key is kept and registered again; one
@@ -59,11 +50,12 @@
     try {
       await registerDevice(sub);
     } catch (err) {
-      if (usable) throw new Error(`${err.message}. If this device was already in the list, it stays enabled.`);
+      const reason = err.message.replace(/\.?$/, ".");
+      if (usable) throw new Error(`${reason} If this device was already in the list, it stays enabled.`);
       await sub.unsubscribe();
-      throw new Error(`${err.message}. This device gets no notifications. Try again.`);
+      throw new Error(`${reason} This device gets no notifications. Try again.`);
     }
-    location.reload();
+    location.assign("/settings?done=device"); // a reload could send a refused form again
   };
 
   document.addEventListener("click", (e) => {

@@ -78,7 +78,7 @@ func TestUIHeadingsLinksAndContrastInBothThemes(t *testing.T) {
 		wantOneHeading(t, anonymous, "/login")
 		wantContrast(t, "divider", anonymous.GetByText("or", playwright.PageGetByTextOptions{Exact: playwright.Bool(true)}))
 
-		for _, path := range []string{"/", "/settings", auditPath} {
+		for _, path := range []string{"/", settingsPage, auditPath} {
 			gotoPath(t, page, path)
 			wantOneHeading(t, page, path)
 		}
@@ -165,7 +165,7 @@ func TestUIKeyboardAndNarrowReflow(t *testing.T) {
 	}
 	for _, width := range []int{320, 1280} {
 		must(t, page.SetViewportSize(width, 480))
-		for _, path := range []string{"/", "/settings", auditPath} {
+		for _, path := range []string{"/", settingsPage, auditPath} {
 			gotoPath(t, page, path)
 			overflow, err := page.Evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
 			must(t, err)

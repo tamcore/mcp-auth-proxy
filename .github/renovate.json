@@ -5,7 +5,48 @@
     "github>tamcore/renovate:go",
     "github>tamcore/renovate:automerge-minor"
   ],
+  "customManagers": [
+    {
+      "description": "Repositories that a job checks out, by the commit of a tag",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.yaml$/"
+      ],
+      "matchStrings": [
+        "repository: (?<depName>\\S+)\\s+ref: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>v\\S+)"
+      ],
+      "datasourceTemplate": "github-tags"
+    },
+    {
+      "description": "Images that a job uses, by tag and digest",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.yaml$/",
+        "/^\\.goreleaser\\.yaml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>[a-z0-9][a-z0-9./-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
+    {
+      "description": "These images run in the release job, which no pull request tests.",
+      "matchPackageNames": [
+        "docker/buildkit-syft-scanner",
+        "moby/buildkit",
+        "tonistiigi/binfmt"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "The tags look like qemu-v10.2.3-68.",
+      "matchPackageNames": [
+        "tonistiigi/binfmt"
+      ],
+      "versioning": "regex:^qemu-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$"
+    },
     {
       "description": "Actions execute in CI with repository credentials. A bumped SHA is a code change and needs a human.",
       "matchManagers": [

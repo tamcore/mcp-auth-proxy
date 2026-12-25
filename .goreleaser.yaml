@@ -92,6 +92,11 @@ dockers_v2:
     platforms:
       - linux/amd64
       - linux/arm64
+    # The default asks BuildKit for an SBOM with a scanner image of a moving tag.
+    # A snapshot has no attestations: docker cannot load an image with them.
+    sbom: "false"
+    flags:
+      - "{{ if not .IsSnapshot }}--attest=type=sbom,generator=docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430{{ end }}"
     tags:
       - "{{ .Tag }}"
       # Moving tags follow stable versions only; GoReleaser drops an empty tag.

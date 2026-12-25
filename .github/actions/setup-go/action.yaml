@@ -1,0 +1,34 @@
+name: Set up Go
+description: >-
+  Uses exactly the version of the toolchain line in go.mod. The go command of
+  the runner image downloads it as a module and checks it against the Go
+  checksum database. actions/setup-go does not check its download.
+inputs:
+  cache:
+    description: Whether to restore and save the module and build caches
+    default: "true"
+  cache-file:
+    description: The file whose content names the cache, besides go.mod
+    default: go.sum
+runs:
+  using: composite
+  steps:
+    - if: inputs.cache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', inputs.cache-file) }}
+    - shell: bash
+      run: |
+        set -euo pipefail
+        want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
+        export GOTOOLCHAIN="$want" GOSUMDB=sum.golang.org
+        got=$(go env GOVERSION)
+        if [ -z "$want" ] || [ "$got" != "$want" ]; then
+          echo "::error::go.mod wants the toolchain '$want', this is '$got'"
+          exit 1
+        fi
+        echo "GOTOOLCHAIN=$want" >> "$GITHUB_ENV"
+        echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"

@@ -15,6 +15,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  HELM_VERSION: v4.3.3 # renovate: datasource=go depName=helm.sh/helm/v4
+
 jobs:
   lint-and-template:
     runs-on: ubuntu-latest
@@ -23,7 +26,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.0
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-file: .github/workflows/chart.yaml
+      # From source: "go install" checks the modules against the Go checksum
+      # database. The path check excludes the Helm of the runner image.
+      - name: Install Helm
+        run: |
+          go install helm.sh/helm/v4/cmd/helm@${{ env.HELM_VERSION }}
+          test "$(command -v helm)" = "$(go env GOPATH)/bin/helm"
 
       - name: Lint
         run: helm lint ./charts/mcp-auth-proxy --set config.baseURL=https://mcp.example --set 'config.users[0]=alice'

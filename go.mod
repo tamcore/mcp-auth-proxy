@@ -2,6 +2,8 @@ module github.com/tamcore/mcp-auth-proxy
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/go-viper/mapstructure/v2 v2.5.0

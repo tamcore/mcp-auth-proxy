@@ -82,6 +82,8 @@ type AuditConfig struct {
 // UpstreamConfig is one upstream MCP server. Users lists the usernames allowed
 // to use it; empty means global (every user).
 type UpstreamConfig struct {
+	OwnID   string               `mapstructure:"-"` // the database row of a user's own server
+	KeyedID string               `mapstructure:"-"` // see WithProviders
 	Name    string               `mapstructure:"name"`
 	URL     string               `mapstructure:"url"`
 	Command []string             `mapstructure:"command"`

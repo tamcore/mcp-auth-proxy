@@ -24,7 +24,8 @@ func source(url string, command []string) string {
 }
 
 func portalData(globals []config.UpstreamConfig, own []*store.UserUpstream,
-	keys []*store.Key, cfg *config.Config, newToken string, linked map[string]string, admin bool) view.PortalData {
+	keys []*store.Key, cfg *config.Config, newToken string,
+	linked map[string]store.UpstreamLink, admin bool) view.PortalData {
 	d := view.PortalData{NewToken: newToken}
 	if newToken != "" {
 		d.MCPEndpoint = strings.TrimRight(cfg.BaseURL, "/") + "/mcp"

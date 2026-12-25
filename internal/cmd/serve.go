@@ -59,6 +59,7 @@ func runServe(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	cfg.Upstreams = config.WithProviders(cfg.Upstreams, secret)
 	invites, err := st.EnsureConfigUsers(ctx, cfg.Users, cfg.Admins, time.Now().UTC())
 	if err != nil {
 		return err

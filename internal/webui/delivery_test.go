@@ -162,7 +162,7 @@ func openRequestBeforeRestart(t *testing.T, dir string, hasTarget bool, d gate.D
 	n := heldNotifier{make(chan struct{}), make(chan struct{}), d}
 	close(n.release)
 	g.SetNotifier(n)
-	if _, err := g.Block(t.Context(), key, "echo__echo"); err != nil {
+	if _, err := g.Block(t.Context(), key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	ids, _ := pendingAnswer(t, ts, login(t, ts, testAlice, linkPw))
@@ -244,7 +244,7 @@ func TestPendingRevisionFollowsTheDelivery(t *testing.T) {
 	t.Cleanup(release)
 	done := make(chan error, 1)
 	go func() {
-		_, err := g.Block(t.Context(), key, "echo__echo")
+		_, err := g.Block(t.Context(), key, "echo__echo", "")
 		done <- err
 	}()
 	await(t, n.started, done)

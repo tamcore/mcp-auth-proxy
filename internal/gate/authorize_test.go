@@ -49,7 +49,7 @@ func TestGrantUsesTheCurrentKeyTTL(t *testing.T) {
 	grantPaths := map[string]func(*testing.T, *testEnv, *store.Key) time.Time{
 		"one-time code": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
 			t.Helper()
-			if _, err := e.gate.Block(t.Context(), stale, "t"); err != nil {
+			if _, err := e.gate.Block(t.Context(), stale, "t", ""); err != nil {
 				t.Fatal(err)
 			}
 			got, err := e.gate.Verify(t.Context(), stale, e.ntf.last().PendingOTP)
@@ -60,7 +60,7 @@ func TestGrantUsesTheCurrentKeyTTL(t *testing.T) {
 		},
 		"notification": func(t *testing.T, e *testEnv, stale *store.Key) time.Time {
 			t.Helper()
-			if _, err := e.gate.Block(t.Context(), stale, "t"); err != nil {
+			if _, err := e.gate.Block(t.Context(), stale, "t", ""); err != nil {
 				t.Fatal(err)
 			}
 			id := e.ntf.last().ID

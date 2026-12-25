@@ -35,7 +35,7 @@ func openRequests(t *testing.T, s *Server) map[string]*store.Challenge {
 		if err := s.webuiStore().CreateKey(t.Context(), key); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.gate.Block(t.Context(), key, requestedTool(id)); err != nil {
+		if _, err := s.gate.Block(t.Context(), key, requestedTool(id), ""); err != nil {
 			t.Fatal(err)
 		}
 		ch, err := s.webuiStore().PendingChallenge(t.Context(), id, time.Now().UTC())

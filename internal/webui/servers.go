@@ -25,19 +25,16 @@ func configKind(u *config.UpstreamConfig) string {
 	return serverShared
 }
 
-// runnable matches store.RunnableUserUpstreams: commands run only for admins.
-func runnable(u *store.UserUpstream, admin bool) bool { return len(u.Command) == 0 || admin }
-
 // effectiveServers lists each server name once, with the provider that the
 // proxy uses for it: the user's own server wins over a configured one. Own
 // servers that may not run follow at the end; they are never used.
 func effectiveServers(configured []config.UpstreamConfig, own []*store.UserUpstream, admin bool,
-	linked map[string]string) []view.Server {
+	linked map[string]store.UpstreamLink) []view.Server {
 	var out, unusable []view.Server
 	ownByName := map[string]view.Server{}
 	for _, u := range own {
 		s := view.Server{Name: u.Name, Kind: serverOwn, Source: source(u.URL, u.Command), ID: u.ID}
-		if !runnable(u, admin) {
+		if !u.Runnable(admin) {
 			s.Unusable = true
 			unusable = append(unusable, s)
 			continue
@@ -52,9 +49,9 @@ func effectiveServers(configured []config.UpstreamConfig, own []*store.UserUpstr
 			delete(ownByName, u.Name)
 			continue
 		}
-		server, isLinked := linked[u.Name]
+		link, isLinked := linked[u.Name]
 		out = append(out, view.Server{Name: u.Name, Kind: configKind(u), Source: source(u.URL, u.Command),
-			OAuth: u.OAuth != nil, Linked: isLinked && upstream.TokenFits(server, u)})
+			OAuth: u.OAuth != nil, Linked: isLinked && upstream.TokenFits(link.Server, u)})
 	}
 	for _, u := range own {
 		if s, ok := ownByName[u.Name]; ok && s.ID == u.ID {

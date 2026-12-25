@@ -50,6 +50,8 @@ func TestEveryPageRendersSelfContained(t *testing.T) {
 		"consent": {Data: ConsentData{Client: "Claude", ClientID: "claude"}},
 		"settings": {User: alice, Data: SettingsData{PasskeysEnabled: true, NotifyURL: "https://ntfy.sh",
 			Passkeys: []PasskeyView{{ID: "AQID", Name: "laptop", Created: time.Unix(0, 0).UTC()}}}},
+		"whitelist": {User: alice, Data: WhitelistData{Rules: []Rule{{ID: "r_1", Name: "digest"}},
+			Editor: &RuleEditor{Servers: []RuleServer{{Name: "files", Tools: []RuleTool{{Name: "read"}}}}}}},
 		"result": {Data: ResultData{Tone: ToneOK, Heading: "Approved", Message: "m"}},
 	}
 	for name, p := range pages {
@@ -102,7 +104,7 @@ func TestStatic(t *testing.T) {
 	defer srv.Close()
 	const script = "javascript"
 	for path, ctype := range map[string]string{"/static/app.css": "text/css", "/static/app.js": script,
-		"/static/pending.js": script, "/static/push.js": script,
+		"/static/pending.js": script, "/static/whitelist.js": script, "/static/push.js": script,
 		"/static/manifest.json": "application/json", "/static/icon-192.png": "image/png"} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
@@ -135,10 +137,11 @@ func TestNavMarksCurrentSection(t *testing.T) {
 	r := New(nil)
 	user := &User{Name: testUser, Admin: true}
 	for page, want := range map[string]string{
-		"portal":   `href="/" aria-current="page"`,
-		"audit":    `href="/portal/audit" aria-current="page"`,
-		"settings": `href="/settings" aria-current="page"`,
-		"admin":    `href="/admin" aria-current="page"`,
+		"portal":    `href="/" aria-current="page"`,
+		"whitelist": `href="/portal/whitelist" aria-current="page"`,
+		"audit":     `href="/portal/audit" aria-current="page"`,
+		"settings":  `href="/settings" aria-current="page"`,
+		"admin":     `href="/admin" aria-current="page"`,
 	} {
 		_, body := render(t, r, page, Page{User: user, Data: map[string]any{}})
 		if !strings.Contains(body, want) || strings.Count(body, `aria-current="page"`) != 1 {

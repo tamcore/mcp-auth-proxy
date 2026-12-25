@@ -116,7 +116,7 @@ func (s *Server) HandleAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 	g, err := s.granteeOf(r)
 	if err != nil {
-		s.refuseWithoutAccount(w)
+		s.refuseWithoutAccount(w, err)
 		return
 	}
 	s.renderConsent(w, r, p, http.StatusOK, g, false)
@@ -172,7 +172,7 @@ func (s *Server) HandleConsent(w http.ResponseWriter, r *http.Request) {
 	}
 	g, err := s.granteeOf(r)
 	if err != nil {
-		s.refuseWithoutAccount(w)
+		s.refuseWithoutAccount(w, err)
 		return
 	}
 	if r.PostForm.Get("grantee") != g.ref() {
@@ -182,9 +182,9 @@ func (s *Server) HandleConsent(w http.ResponseWriter, r *http.Request) {
 	s.grant(w, r, p, g)
 }
 
-func (s *Server) refuseWithoutAccount(w http.ResponseWriter) {
-	s.logger.Error("consent: could not load the account")
-	s.writeError(w, http.StatusInternalServerError, "server_error", "could not load your account")
+func (s *Server) refuseWithoutAccount(w http.ResponseWriter, err error) {
+	s.logger.Error("consent: could not load the account", "error", err)
+	s.writeError(w, http.StatusInternalServerError, "server_error", "could not load your account or your whitelist")
 }
 
 func (s *Server) grant(w http.ResponseWriter, r *http.Request, p *authorizeParams, g *grantee) {

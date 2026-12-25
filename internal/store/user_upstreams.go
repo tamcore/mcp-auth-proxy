@@ -23,12 +23,17 @@ type UserUpstream struct {
 // Config converts the row to an upstream config (namespace name unchanged).
 func (u *UserUpstream) Config() config.UpstreamConfig {
 	return config.UpstreamConfig{
+		OwnID:   u.ID,
 		Name:    u.Name,
 		URL:     u.URL,
 		Command: u.Command,
 		Headers: u.Headers,
 	}
 }
+
+// Runnable reports whether the proxy may use the row: commands run only for
+// admins.
+func (u *UserUpstream) Runnable(admin bool) bool { return len(u.Command) == 0 || admin }
 
 // CreateUserUpstream inserts a per-user upstream.
 func (s *Store) CreateUserUpstream(ctx context.Context, u *UserUpstream) error {
@@ -83,7 +88,7 @@ func (s *Store) RunnableUserUpstreams(ctx context.Context, userID string) ([]*Us
 	}
 	out := make([]*UserUpstream, 0, len(all))
 	for _, u := range all {
-		if len(u.Command) == 0 || user.Admin {
+		if u.Runnable(user.Admin) {
 			out = append(out, u)
 		}
 	}

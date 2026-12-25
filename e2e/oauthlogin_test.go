@@ -199,6 +199,7 @@ func TestUIApprovalLinkExplainsTheGrant(t *testing.T) {
 	must(t, expect.Locator(page.GetByTestId("key").GetByText("no session")).ToBeVisible())
 	ref, err := page.GetByTestId("pending-key-ref").TextContent()
 	must(t, err)
+	ref, _, _ = strings.Cut(ref, " ") // without the kind of the key
 	gotoPath(t, page, attr(t, page, "[data-pending-id] form[action*='/approve/']", "action"))
 	request := page.GetByTestId("request")
 	for _, want := range []string{"tablet", ref, echoTool} {

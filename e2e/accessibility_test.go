@@ -78,7 +78,7 @@ func TestUIHeadingsLinksAndContrastInBothThemes(t *testing.T) {
 		wantOneHeading(t, anonymous, "/login")
 		wantContrast(t, "divider", anonymous.GetByText("or", playwright.PageGetByTextOptions{Exact: playwright.Bool(true)}))
 
-		for _, path := range []string{"/", settingsPage, auditPath} {
+		for _, path := range []string{"/", settingsPage, auditPath, whitelistPath + "?add=1"} {
 			gotoPath(t, page, path)
 			wantOneHeading(t, page, path)
 		}

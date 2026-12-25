@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/tamcore/mcp-auth-proxy/internal/scrub"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
@@ -71,22 +71,6 @@ func (ui *WebUI) upstreamsChanged(userID string) {
 	}
 }
 
-// userUpstream builds a fresh instance of the named upstream as the user sees
-// it: their own servers win, global OAuth upstreams run with their token.
-func (ui *WebUI) userUpstream(ctx context.Context, user *store.User, name string) (*upstream.Upstream, bool) {
-	for _, own := range ui.ownUpstreamsCtx(ctx, user.ID) {
-		if own.Name == name {
-			return upstream.NewFromConfig(own.Config(), ui.store, ui.egress, ui.logger).Track(ui.Processes), true
-		}
-	}
-	for _, c := range ui.allowedUpstreams(user.Username) {
-		if c.Name == name {
-			return upstream.NewFromConfig(c, ui.store, nil, ui.logger).WithOwner(user.ID).Track(ui.Processes), true
-		}
-	}
-	return nil, false
-}
-
 // handleUpstreamTools returns the tools an upstream exposes to this user.
 func (ui *WebUI) handleUpstreamTools(w http.ResponseWriter, r *http.Request) {
 	user, ok := ui.sessions.Require(w, r, ui.store)
@@ -94,25 +78,22 @@ func (ui *WebUI) handleUpstreamTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.URL.Query().Get(nameField)
-	up, ok := ui.userUpstream(r.Context(), user, name)
-	if !ok {
+	servers, err := ui.userServers(r.Context(), user)
+	if err != nil {
+		ui.logger.Error("list user upstreams", "user", user.Username, "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{errorField: "could not load your servers"})
+		return
+	}
+	i := slices.IndexFunc(servers, func(c upstream.Reachable) bool { return c.Name == name })
+	if i < 0 {
 		writeJSON(w, http.StatusNotFound, map[string]string{errorField: "unknown server"})
 		return
 	}
-	defer func() { _ = up.Close() }()
-	if up.OAuth() {
-		if linked, err := up.Linked(r.Context()); err != nil || !linked {
-			writeJSON(w, http.StatusBadGateway, map[string]string{errorField: name + " is not linked for your account."})
-			return
-		}
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), toolsTimeout)
 	defer cancel()
-	tools, err := up.Tools(ctx)
-	if err != nil {
-		ui.logger.Warn("list upstream tools", "upstream", name, "user", user.Username,
-			"error", scrub.Error(err))
-		writeJSON(w, http.StatusBadGateway, map[string]string{errorField: "Could not reach " + name + "."})
+	tools, problem := ui.serverTools(ctx, user, servers[i].UpstreamConfig)
+	if problem != "" {
+		writeJSON(w, http.StatusBadGateway, map[string]string{errorField: problem})
 		return
 	}
 	out := make([]toolInfo, 0, len(tools))

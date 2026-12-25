@@ -152,7 +152,8 @@ func TestUIPendingFirstAndKeyboardOrderWithManyKeys(t *testing.T) {
 		must(t, expect.Locator(page.Locator("main section").First()).ToHaveAttribute("data-testid", "pending"))
 		wantAllInSight(t, page, fmt.Sprintf("a request at %dpx", width))
 		must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: settingsLink}).Focus())
-		wantStops(t, page, "Approve for 8h", "Deny", createKeyButton, "Servers", "When does a call need a code?")
+		wantStops(t, page, "Approve for 8h", "Deny", "Always allow", createKeyButton, "Servers",
+			"When does a call need a code?")
 		must(t, key.GetByTestId("manage").Locator("> summary").Focus())
 		must(t, expect.Locator(page.Locator("main :focus")).ToHaveText(manage))
 		must(t, page.Keyboard().Press("Enter"))

@@ -12,7 +12,7 @@ import (
 
 func (e *testEnv) block(t *testing.T) *store.Challenge {
 	t.Helper()
-	if _, err := e.gate.Block(t.Context(), e.key, "t"); err != nil {
+	if _, err := e.gate.Block(t.Context(), e.key, "t", ""); err != nil {
 		t.Fatal(err)
 	}
 	return e.ntf.last()
@@ -100,7 +100,7 @@ func TestBlockReportsAnAuthorizationThatWonTheRace(t *testing.T) {
 	if _, err := e.gate.Authorize(t.Context(), e.key, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.gate.Block(t.Context(), e.key, "t"); !errors.Is(err, ErrAuthorized) {
+	if _, err := e.gate.Block(t.Context(), e.key, "t", ""); !errors.Is(err, ErrAuthorized) {
 		t.Fatalf("want ErrAuthorized, got %v", err)
 	}
 	if e.ntf.count() != 0 {
@@ -120,7 +120,7 @@ func TestConcurrentTransitionsLeaveOneOutcome(t *testing.T) {
 			func() { _ = e.gate.Deny(t.Context(), ch.ID, sig) },
 			func() { _, _ = e.gate.Verify(t.Context(), e.key, ch.PendingOTP) },
 			func() { _ = e.st.EndSession(t.Context(), e.key.ID, e.now) },
-			func() { _, _ = e.gate.Block(t.Context(), e.key, "t") },
+			func() { _, _ = e.gate.Block(t.Context(), e.key, "t", "") },
 		} {
 			wg.Go(action)
 		}
@@ -143,7 +143,7 @@ func TestRevokedKeyKeepsNoOpenRequest(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "proxy.db")
 			e := newTestEnvAt(t, path)
 			other := e.newOwnedKey(t, time.Hour)
-			if _, err := e.gate.Block(t.Context(), other, "t"); err != nil {
+			if _, err := e.gate.Block(t.Context(), other, "t", ""); err != nil {
 				t.Fatal(err)
 			}
 			pushes := e.ntf.count()
@@ -154,7 +154,7 @@ func TestRevokedKeyKeepsNoOpenRequest(t *testing.T) {
 			}
 			if revokeFirst {
 				revoke()
-				if _, err := e.gate.Block(t.Context(), e.key, "t"); !errors.Is(err, store.ErrNotFound) {
+				if _, err := e.gate.Block(t.Context(), e.key, "t", ""); !errors.Is(err, store.ErrNotFound) {
 					t.Fatalf("want ErrNotFound for a revoked key, got %v", err)
 				}
 				if e.ntf.count() != pushes || len(e.gate.codes) != 1 {

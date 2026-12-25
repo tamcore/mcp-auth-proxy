@@ -100,7 +100,7 @@ func (e *testEnv) advance(d time.Duration) {
 
 func TestBlockCreatesChallengeAndPushes(t *testing.T) {
 	e := newTestEnv(t)
-	msg, err := e.gate.Block(context.Background(), e.key, "echo__echo")
+	msg, err := e.gate.Block(context.Background(), e.key, "echo__echo", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,12 +124,12 @@ func TestBlockCreatesChallengeAndPushes(t *testing.T) {
 func TestBlockRenotifyFloor(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	// Within the 30s floor: no second push, same message shape.
 	e.advance(10 * time.Second)
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	if e.ntf.count() != 1 {
@@ -137,7 +137,7 @@ func TestBlockRenotifyFloor(t *testing.T) {
 	}
 	// Past the floor: new challenge supersedes, second push.
 	e.advance(31 * time.Second)
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	if e.ntf.count() != 2 {
@@ -148,7 +148,7 @@ func TestBlockRenotifyFloor(t *testing.T) {
 func TestBlockPushFailureVariant(t *testing.T) {
 	e := newTestEnv(t)
 	e.ntf.err = errors.New("ntfy down")
-	msg, err := e.gate.Block(context.Background(), e.key, "echo__echo")
+	msg, err := e.gate.Block(context.Background(), e.key, "echo__echo", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestBlockPushFailureVariant(t *testing.T) {
 func TestVerifyWrongThenCorrect(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	otp := e.ntf.last().PendingOTP
@@ -191,7 +191,7 @@ func TestVerifyWrongThenCorrect(t *testing.T) {
 func TestVerifyAttemptsExhaust(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "t"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "t", ""); err != nil {
 		t.Fatal(err)
 	}
 	otp := e.ntf.last().PendingOTP
@@ -217,7 +217,7 @@ func TestVerifyAttemptsExhaust(t *testing.T) {
 func TestVerifyExpired(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "t"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "t", ""); err != nil {
 		t.Fatal(err)
 	}
 	otp := e.ntf.last().PendingOTP
@@ -237,7 +237,7 @@ func TestVerifyNoChallenge(t *testing.T) {
 func TestApproveDenySignature(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	ch := e.ntf.last()
@@ -265,7 +265,7 @@ func TestApproveDenySignature(t *testing.T) {
 	}
 	// Approve on a fresh challenge grants a session with origin approve.
 	e2 := newTestEnv(t)
-	if _, err := e2.gate.Block(ctx, e2.key, "t"); err != nil {
+	if _, err := e2.gate.Block(ctx, e2.key, "t", ""); err != nil {
 		t.Fatal(err)
 	}
 	ch2 := e2.ntf.last()
@@ -299,7 +299,7 @@ func TestApproveURLShape(t *testing.T) {
 func TestPendingCodeKeptInMemoryUntilExpiry(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
-	if _, err := e.gate.Block(ctx, e.key, "echo__echo"); err != nil {
+	if _, err := e.gate.Block(ctx, e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	ch := e.ntf.last()
@@ -325,7 +325,7 @@ func TestDefaultsAndLateNotifier(t *testing.T) {
 		DefaultTTL: time.Hour, BaseURL: "http://proxy.local", SignSecret: []byte("0123456789abcdef0123456789abcdef")})
 	ntf := &fakeNotifier{}
 	g.SetNotifier(ntf)
-	if _, err := g.Block(context.Background(), e.key, "echo__echo"); err != nil {
+	if _, err := g.Block(context.Background(), e.key, "echo__echo", ""); err != nil {
 		t.Fatal(err)
 	}
 	ch := ntf.last()

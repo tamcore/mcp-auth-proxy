@@ -5,9 +5,16 @@
     <p class="mb-4 wrap-anywhere"><strong>{{.Client}}</strong> wants to connect to this MCP auth proxy{{with .Account}} as <strong data-testid="consent-account">{{.}}</strong>{{end}}.</p>
     {{if .Changed}}<p class="alert-error mb-4" role="alert" data-testid="consent-changed">Nothing was granted: the account, its servers or its whitelist changed after you opened the page. Check them below, then decide again.</p>{{end}}
     <div class="mb-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="note">
-      <p>This grants an <em>identity</em> only: a new key with which the client can list the tools of {{range $i, $s := .Servers}}{{if $i}}, {{end}}<strong class="wrap-anywhere">{{$s}}</strong>{{else}}no server yet{{end}} and ask for authorization. <strong>It does not authorize tool calls{{if .Allowed}}, except those on your whitelist{{end}}.</strong></p>
+      <p>This grants an <em>identity</em> only: a new key with which the client can list the tools of {{range $i, $s := .Servers}}{{if $i}}, {{end}}<strong class="wrap-anywhere">{{$s}}</strong>{{else}}no server yet{{end}} and ask for authorization. <strong>It does not authorize tool calls{{if or .Allowed .Patterns}}, except those on your whitelist{{end}}.</strong></p>
       {{if .Allowed}}<p class="mt-2" data-testid="consent-whitelist">Your <a href="/portal/whitelist">whitelist</a> has rules for all your clients. This client can call these tools at once, without a code: {{range $i, $t := .Allowed}}{{if $i}}, {{end}}<code class="font-mono wrap-anywhere">{{$t}}</code>{{end}}.</p>{{end}}
-      <p class="mt-2">{{if .Allowed}}For every other tool, the{{else}}The{{end}} first call needs your approval or a one-time code, from the notification or the portal. That opens a session of {{.SessionTTL}} in which this key needs no other code. In the portal you can end the session, change its length, pre-authorize networks whose calls need no code, or put tools on your whitelist.</p>
+      {{if .Patterns}}<div class="mt-2" data-testid="consent-patterns">
+        <p>Rules for all your clients also have patterns. This client can call every tool that matches, now <strong>and in the future</strong>, without a code:</p>
+        <ul class="mt-1 list-disc space-y-1 pl-5">
+          {{range .Patterns}}<li class="wrap-anywhere"><code class="font-mono">{{.Name}}</code>{{if .Unknown}} (the server did not say which tools match now){{else if .Matches}}, now {{range $i, $t := .Matches}}{{if $i}}, {{end}}<code class="font-mono">{{$t}}</code>{{end}}{{else}}, now no tool{{end}}</li>
+          {{end}}
+        </ul>
+      </div>{{end}}
+      <p class="mt-2">{{if or .Allowed .Patterns}}For every other tool, the{{else}}The{{end}} first call needs your approval or a one-time code, from the notification or the portal. That opens a session of {{.SessionTTL}} in which this key needs no other code. In the portal you can end the session, change its length, pre-authorize networks whose calls need no code, or put tools on your whitelist.</p>
     </div>
     <form method="post" action="/oauth/consent" class="space-y-4">
       <input type="hidden" name="response_type" value="code">

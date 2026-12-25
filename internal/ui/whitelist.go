@@ -12,7 +12,9 @@ type Rule struct {
 	AllKeys  bool
 	Keys     []RuleKey
 	Tools    []RuleTool
-	// Stale says that at least one tool belongs to a removed or replaced server.
+	Patterns []RulePattern
+	// Stale says that at least one tool or pattern belongs to a removed or
+	// replaced server.
 	Stale bool
 }
 
@@ -23,10 +25,32 @@ type RuleKey struct {
 }
 
 // RuleTool is a tool of a rule, or a choice in the editor. Value names the
-// exact server and the tool in the form.
+// exact server and the tool in the form. Writes says that the server does not
+// call the tool read-only.
 type RuleTool struct {
-	Value, Name       string
-	Missing, Selected bool
+	Value, Name               string
+	Missing, Selected, Writes bool
+}
+
+// RulePattern is a pattern of a rule or in the editor. Value names it, its exact
+// server and the shown Matches in the form. Future says that it also covers
+// tools that the server offers later; without it, the pattern is not saved.
+type RulePattern struct {
+	Value, Name     string
+	Matches         []RuleTool
+	Problem         string
+	Future, Missing bool
+}
+
+// Writing counts the matches that are not read-only.
+func (p RulePattern) Writing() int {
+	n := 0
+	for _, t := range p.Matches {
+		if t.Writes {
+			n++
+		}
+	}
+	return n
 }
 
 // RuleServer is a server with its tools in the editor. Problem says why the
@@ -43,6 +67,8 @@ type RuleEditor struct {
 	AllKeys        bool
 	Keys           []RuleKey
 	Servers        []RuleServer
+	Patterns       []RulePattern
+	PatternText    string
 	Field, Message string
 }
 

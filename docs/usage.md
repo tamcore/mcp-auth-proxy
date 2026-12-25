@@ -52,8 +52,23 @@ Open requests are always listed at the top of the portal with their code and App
 
 A whitelist rule lets clients call tools without a one-time code, also without a session, until you remove it. Use it for jobs that run while nobody can approve, for example a daily summary of issues. On the **Whitelist** page you see, add, edit and remove all your rules. A rule has:
 
-- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools that the new client can call at once. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
-- **Tools**: exact tools of exact servers, with any arguments. There are no wildcards, and new tools of a server are never added by themselves.
+- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools and the patterns for future tools that the new client can use at once. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
+- **Tools**: exact tools of exact servers, with any arguments. New tools of a server are never added by themselves, except with a pattern for future tools, see below.
+
+**Select by pattern** ticks many tools at once. Enter the name of one of your servers, two underscores and a pattern for the tool; `*` stands for any characters, also none, and everything else is literal:
+
+| Pattern | Selects |
+|---------|---------|
+| `kb__*`, or short `kb_*` | all tools of the server `kb`, also those that write and delete |
+| `github__list_*` | tools of `github` whose names start with `list_` |
+| `github__*_read` | tools of `github` whose names end with `_read` |
+| `github__get_file_contents` | one tool |
+
+The server cannot have a wildcard, and conditions on arguments are not supported. **Select matches** shows the tools and marks those that the server does not call read-only (that is the claim of the server). It saves nothing: check the selection, clear what you do not want, then save.
+
+- By default, the rule has only the tools that you see selected. A tool that the server adds later is not part of it, also if it matches.
+- **Include future matching tools** is a separate choice for each pattern. Then every tool of this server that matches can be called without a code as soon as the server offers it, also one that changes or deletes data. The list marks such a rule with "and future tools". This choice is independent of **All my clients**, which is about future keys.
+- When you save, the proxy asks the server again. If the matches changed, or the server does not answer, it saves nothing new and shows what changed.
 
 How a rule applies:
 

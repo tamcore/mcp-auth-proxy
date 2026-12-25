@@ -22,6 +22,8 @@
       <ul class="col-span-2 row-start-3 flex min-w-0 flex-col items-start gap-1 md:col-span-1 md:row-start-auto" aria-label="Tools" data-testid="rule-tools">
         {{range .Tools}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}</li>
         {{end}}
+        {{range .Patterns}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code> <span class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40" data-testid="rule-future">and future tools</span>{{if .Missing}} <span class="badge">unavailable</span>{{end}}</li>
+        {{end}}
         {{if .Stale}}<li class="muted text-xs" data-testid="rule-stale">Unavailable: the server was removed or replaced, or its account or credential changed. The rule never covers another server or account. Edit it to select the tools again.</li>{{end}}
       </ul>
       <div class="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 md:col-start-auto md:row-start-auto">
@@ -37,6 +39,7 @@
 <form method="post" action="/portal/whitelist" class="card" data-rule-form data-once>
   <h2 class="card-title">{{if .ID}}Edit rule{{else}}Add rule{{end}}</h2>
   <input type="hidden" name="id" value="{{.ID}}">
+  <button hidden data-rule-default></button>
   <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
     <div class="min-w-0 space-y-4">
       <div>
@@ -81,14 +84,42 @@
           <label class="flex min-h-10 cursor-pointer items-center gap-2 border-b border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50 has-checked:bg-teal-50/70 dark:border-slate-700 dark:hover:bg-slate-700/50 dark:has-checked:bg-teal-400/10" data-rule-tool>
             <input type="checkbox" name="tool" value="{{.Value}}" aria-label="{{$server}}__{{.Name}}{{if .Missing}}, not offered now{{end}}"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-teal-700 dark:accent-teal-400">
             <code class="min-w-0 font-mono text-xs wrap-anywhere">{{.Name}}</code>
-            {{if .Missing}}<span class="badge ml-auto shrink-0">not offered now</span>{{end}}
+            {{if .Missing}}<span class="badge ml-auto shrink-0">not offered now</span>{{else if .Writes}}<span class="muted ml-auto shrink-0 text-xs">not read-only</span>{{end}}
           </label>
           {{end}}
         </div>
         {{else}}<p class="muted p-3">You have no servers.</p>{{end}}
         <p class="muted p-3" data-rule-none hidden>No tool matches. Clear the search or show all tools.</p>
       </div>
-      <p class="muted mt-2">The rule covers all arguments for each selected tool. New tools of a server are never added by themselves.</p>
+      <p class="muted mt-2">The rule covers all arguments for each selected tool. New tools of a server are never added by themselves, except where you choose it for a pattern.</p>
+      <div class="mt-4 scroll-mt-4" id="patterns">
+        <label class="field-label" for="new-pattern">Select by pattern</label>
+        <div class="flex items-center gap-2">
+          <input class="field min-w-0 flex-1 font-mono" id="new-pattern" type="text" name="new_pattern" value="{{.PatternText}}" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github__list_*"{{template "invalid" (.Err "new_pattern")}}>
+          <button class="btn-ghost shrink-0" name="preview" value="1" formaction="/portal/whitelist#patterns" data-rule-preview>Select matches</button>
+        </div>
+        {{template "fielderr" (.Err "new_pattern")}}
+        <p class="muted mt-1"><code class="font-mono">*</code> stands for any characters in the name of a tool. <code class="font-mono">server__*</code> selects all tools of a server. This selects the tools above and saves nothing yet.</p>
+        {{template "choiceerr" (.Err "pattern")}}
+        {{if .Patterns}}
+        <ul class="mt-3 space-y-2" aria-label="Patterns" data-testid="rule-patterns">
+          {{range .Patterns}}
+          <li class="rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-700" data-rule-pattern>
+            <input type="hidden" name="pattern" value="{{.Value}}">
+            <details>
+              <summary class="cursor-pointer wrap-anywhere"><code class="font-mono text-xs">{{.Name}}</code> matches {{len .Matches}} {{if eq (len .Matches) 1}}tool{{else}}tools{{end}} now{{with .Writing}}, {{.}} not read-only{{end}}</summary>
+              <ul class="mt-2 max-h-48 space-y-1 overflow-y-auto" aria-label="Matches of {{.Name}}">
+                {{range .Matches}}<li class="wrap-anywhere" data-rule-match="{{.Value}}"><code class="font-mono text-xs">{{.Name}}</code>{{if .Writes}} <span class="badge">not read-only</span>{{end}}</li>
+                {{end}}
+              </ul>
+            </details>
+            {{with .Problem}}<p class="muted mt-1 text-xs">{{.}}</p>{{end}}
+            <label class="mt-2 flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400"> <span>Include future matching tools<span class="muted block text-xs">A tool that the server adds later and that matches can then be called without a code, also if it changes or deletes data. Without this, only the tools selected above count.</span></span></label>
+          </li>
+          {{end}}
+        </ul>
+        {{end}}
+      </div>
     </fieldset>
   </div>
   <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">

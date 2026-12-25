@@ -8,6 +8,15 @@
   const servers = [...form.querySelectorAll("[data-rule-server]")];
   const count = (name) => form.querySelectorAll(`[name=${name}]:checked`).length;
   const some = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  const preview = form.querySelector("[data-rule-preview]");
+  const future = () => [...form.querySelectorAll("[data-rule-pattern]")].filter((p) => p.querySelector("[name=future]").checked);
+  // Each tool counts once, also if several patterns match it.
+  const covered = () => {
+    const tools = new Set([...form.querySelectorAll("[name=tool]:checked")].map((box) => box.value));
+    for (const pattern of future())
+      for (const match of pattern.querySelectorAll("[data-rule-match]")) tools.add(match.dataset.ruleMatch);
+    return tools.size;
+  };
   let onlySelected = false;
 
   const filter = () => {
@@ -31,13 +40,15 @@
     const all = form.elements.scope.value === "all";
     const clients = count("client");
     const tools = count("tool");
-    const ready = (all || clients > 0) && tools > 0;
+    const patterns = future().length;
+    const ready = (all || clients > 0) && tools + patterns > 0;
     only.textContent = onlySelected ? "Show all tools" : `${tools} selected`;
     only.setAttribute("aria-pressed", String(onlySelected));
     form.querySelector("[data-rule-save]").disabled = !ready;
+    form.querySelector("[data-rule-default]").disabled = !ready;
     const who = all ? "All current and future clients" : some(clients, "client");
     form.querySelector("[data-rule-summary]").textContent = ready
-      ? `${who} · ${some(tools, "tool")} · Until removed`
+      ? `${who} · ${some(covered(), "tool")}${patterns ? " and future matches" : ""} · Until removed`
       : all || clients
         ? "Choose at least one tool."
         : "Choose at least one client.";
@@ -47,6 +58,11 @@
   search.addEventListener("input", filter);
   search.addEventListener("keydown", (e) => {
     if (e.key === "Enter") e.preventDefault();
+  });
+  form.querySelector("#new-pattern").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    preview.click();
   });
   only.addEventListener("click", () => {
     onlySelected = !onlySelected;

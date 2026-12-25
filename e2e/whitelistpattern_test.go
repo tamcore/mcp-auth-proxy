@@ -1,0 +1,113 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"testing"
+
+	"github.com/mxschmitt/playwright-go"
+)
+
+const (
+	selectMatches = "Select matches"
+	listPattern   = forgeServer + "__list_*"
+)
+
+// openRuleForm opens the form for a new rule for the client ChatGPT.
+func openRuleForm(t *testing.T, page playwright.Page) {
+	t.Helper()
+	gotoPath(t, page, whitelistPath+"?add=1")
+	must(t, page.Locator("#rule-name").Fill(digestName))
+	must(t, checkbox(page, "ChatGPT").Check())
+}
+
+func TestUIWhitelistPatternSelectsAndFollows(t *testing.T) {
+	page, clients := whitelistPortal(t, playwright.BrowserNewContextOptions{}, "ChatGPT", "Cursor")
+	failOnPageError(t, page)
+	openRuleForm(t, page)
+	text, summary := page.Locator("#new-pattern"), page.Locator("[data-rule-summary]")
+	must(t, text.Fill("github__*(owner=\"x\")"))
+	must(t, text.Press("Enter")) // asks for the matches, also from the keyboard
+	must(t, expect.Locator(page.Locator("#patterns").GetByText("Conditions in parentheses")).ToBeVisible())
+	must(t, expect.Locator(text).ToHaveValue("github__*(owner=\"x\")"))
+	must(t, expect.Locator(checkbox(page, "ChatGPT")).ToBeChecked())
+
+	must(t, text.Fill(listPattern))
+	must(t, clickButton(page, selectMatches))
+	pattern := page.GetByTestId("rule-patterns").Locator("li[data-rule-pattern]")
+	must(t, expect.Locator(pattern.Locator("summary")).ToHaveText(listPattern+" matches 2 tools now, 2 not read-only"))
+	must(t, expect.Locator(pattern).ToBeInViewport())
+	must(t, expect.Locator(summary).ToHaveText("1 client · 2 tools · Until removed"))
+	must(t, pattern.Locator("summary").Press("Enter"))
+	must(t, expect.Locator(pattern.GetByText(forgeServer+"__"+issuesTool)).ToBeVisible())
+
+	must(t, text.Fill(forgeServer+"_*")) // overlaps; each tool counts once
+	must(t, clickButton(page, selectMatches))
+	must(t, expect.Locator(pattern).ToHaveCount(2))
+	must(t, expect.Locator(summary).ToHaveText("1 client · 5 tools · Until removed"))
+	must(t, checkbox(page, forgeServer+"__"+writeTool).Uncheck())
+	must(t, expect.Locator(summary).ToHaveText("1 client · 4 tools · Until removed"))
+	future := pattern.First().GetByRole("checkbox")
+	must(t, expect.Locator(future).Not().ToBeChecked())
+	must(t, future.Check())
+	must(t, expect.Locator(summary).ToHaveText("1 client · 4 tools and future matches · Until removed"))
+	must(t, page.Locator("[data-rule-save]").Click())
+
+	row := ruleRow(page, digestName)
+	must(t, expect.Locator(row.GetByTestId("rule-tools").Locator("code")).ToHaveCount(5))
+	must(t, expect.Locator(row.GetByTestId("rule-tools")).ToContainText(listPattern+" and future tools"))
+	forgeCall(t, clients[0], issuesTool, true)
+	forgeCall(t, clients[0], searchTool, true)
+	forgeCall(t, clients[0], writeTool, false)
+	forgeCall(t, clients[1], issuesTool, false)
+
+	must(t, row.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: "Edit"}).Click())
+	must(t, expect.Locator(pattern).ToHaveCount(1))
+	must(t, expect.Locator(future).ToBeChecked())
+	for _, tool := range []string{searchTool, issuesTool, pullsTool, "issue_read"} {
+		must(t, checkbox(page, forgeServer+"__"+tool).Uncheck())
+	}
+	must(t, expect.Locator(summary).ToHaveText("1 client · 2 tools and future matches · Until removed"))
+	must(t, clickButton(page, saveRule))
+	forgeCall(t, clients[0], pullsTool, true)
+	forgeCall(t, clients[0], searchTool, false)
+}
+
+func TestUIWhitelistPatternWithoutScript(t *testing.T) {
+	page, clients := whitelistPortal(t,
+		playwright.BrowserNewContextOptions{JavaScriptEnabled: playwright.Bool(false)}, "ChatGPT")
+	openRuleForm(t, page)
+	must(t, page.Locator("#new-pattern").Fill(listPattern))
+	must(t, page.Locator("[data-rule-save]").Click()) // does not lose the pattern and saves nothing yet
+	must(t, expect.Locator(page.GetByTestId("no-rules")).ToBeVisible())
+	must(t, expect.Locator(checkbox(page, forgeServer+"__"+issuesTool)).ToBeChecked())
+	must(t, page.Locator("[data-rule-save]").Click())
+	must(t, expect.Locator(ruleRow(page, digestName)).ToBeVisible())
+	forgeCall(t, clients[0], pullsTool, true)
+	forgeCall(t, clients[0], searchTool, false)
+}
+
+func TestUIWhitelistPatternFitsAndIsReachable(t *testing.T) {
+	page, _ := whitelistPortal(t, playwright.BrowserNewContextOptions{}, "ChatGPT")
+	openRuleForm(t, page)
+	must(t, page.Locator("#new-pattern").Fill(forgeServer+"__*"))
+	must(t, clickButton(page, selectMatches))
+	pattern := page.GetByTestId("rule-patterns").Locator("li[data-rule-pattern]")
+	must(t, pattern.Locator("summary").Click())
+	for _, scheme := range []*playwright.ColorScheme{playwright.ColorSchemeLight, playwright.ColorSchemeDark} {
+		must(t, page.EmulateMedia(playwright.PageEmulateMediaOptions{ColorScheme: scheme}))
+		wantContrast(t, "pattern", pattern.Locator("summary"))
+		wantContrast(t, "explanation", pattern.Locator("label span span"))
+		for _, width := range []int{320, 1280} {
+			must(t, page.SetViewportSize(width, 900))
+			fits, err := page.Evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+			must(t, err)
+			if fits != true {
+				t.Errorf("the page scrolls sideways at %dpx", width)
+			}
+		}
+	}
+	if missed := missedControls(t, page); len(missed) != 0 {
+		t.Errorf("no visible focus on %q", missed)
+	}
+}

@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 )
 
 // NamespaceSep separates server and tool names in proxied tool names.
-const NamespaceSep = "__"
+const NamespaceSep = toolselect.Sep
 
 // ToolTarget is one tool of one exact server. Provider identifies the server
 // (config.UpstreamConfig.Provider); Server is only its name.
@@ -20,14 +22,22 @@ type ToolTarget struct{ Provider, Server, Tool string }
 // FullName is the name that clients call the tool by.
 func (t ToolTarget) FullName() string { return t.Server + NamespaceSep + t.Tool }
 
+// ToolPattern covers every tool of one exact server whose name matches, also
+// tools that the server offers later. Pattern is the tool part of a selector.
+type ToolPattern struct{ Provider, Server, Pattern string }
+
+// FullName is the canonical selector.
+func (p ToolPattern) FullName() string { return p.Server + NamespaceSep + p.Pattern }
+
 // ToolRule lets keys of its owner call its tools without a one-time code:
-// each selected key each selected tool. AllKeys covers every current and
+// each selected key each selected tool and each tool that a pattern matches. AllKeys covers every current and
 // future key of the owner; without it, an empty KeyIDs covers none.
 type ToolRule struct {
 	ID, UserID, Name string
 	AllKeys          bool
 	KeyIDs           []string
 	Tools            []ToolTarget
+	Patterns         []ToolPattern
 	CreatedAt        time.Time
 }
 
@@ -38,24 +48,45 @@ func (s *Store) MatchToolRule(ctx context.Context, keyID string, t ToolTarget) (
 	return matchToolRule(ctx, s.db, keyID, t)
 }
 
-func matchToolRule(ctx context.Context, q rowQuerier, keyID string, t ToolTarget) (string, error) {
-	var id string
-	err := q.QueryRowContext(ctx, `
-SELECT r.id FROM keys k
+// ruleQuerier is the database or a transaction on it.
+type ruleQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// matchToolRule reads what the rules of the key have for the server, exact tools
+// first, and takes the first entry that covers the tool.
+func matchToolRule(ctx context.Context, q ruleQuerier, keyID string, t ToolTarget) (string, error) {
+	rows, err := q.QueryContext(ctx, `
+SELECT r.id, e.tool, e.is_pattern FROM keys k
 JOIN users u ON u.id = k.user_id AND u.disabled = 0
 JOIN tool_rules r ON r.user_id = k.user_id
-JOIN tool_rule_tools t ON t.rule_id = r.id AND t.provider = ?1 AND t.server = ?2 AND t.tool = ?3
+JOIN (
+    SELECT rule_id, tool, 0 AS is_pattern FROM tool_rule_tools WHERE provider = ?1 AND server = ?2 AND tool = ?3
+    UNION ALL
+    SELECT rule_id, pattern, 1 FROM tool_rule_patterns WHERE provider = ?1 AND server = ?2
+) e ON e.rule_id = r.id
 WHERE k.id = ?4 AND k.revoked_at IS NULL
     AND EXISTS (SELECT 1 FROM json_each(k.upstreams) WHERE value = ?2)
     AND (r.all_keys = 1 OR EXISTS (SELECT 1 FROM tool_rule_keys c WHERE c.rule_id = r.id AND c.key_id = k.id))
-ORDER BY r.rowid LIMIT 1`, t.Provider, t.Server, t.Tool, keyID).Scan(&id)
-	if isNoRows(err) {
-		return "", ErrNotFound
-	}
+ORDER BY e.is_pattern, r.rowid`, t.Provider, t.Server, t.Tool, keyID)
 	if err != nil {
 		return "", fmt.Errorf("store: match tool rule: %w", err)
 	}
-	return id, nil
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, tool string
+		var isPattern bool
+		if err := rows.Scan(&id, &tool, &isPattern); err != nil {
+			return "", fmt.Errorf("store: scan tool rule: %w", err)
+		}
+		if !isPattern || toolselect.Match(tool, t.Tool) {
+			return id, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("store: match tool rule: %w", err)
+	}
+	return "", ErrNotFound
 }
 
 // ListToolRules returns the user's rules in the order of their creation.
@@ -64,7 +95,9 @@ func (s *Store) ListToolRules(ctx context.Context, userID string) ([]*ToolRule, 
 SELECT r.id, r.user_id, r.name, r.all_keys, r.created_at,
     (SELECT json_group_array(key_id) FROM tool_rule_keys WHERE rule_id = r.id),
     (SELECT json_group_array(json_object('Provider', provider, 'Server', server, 'Tool', tool)
-        ORDER BY server, provider, tool) FROM tool_rule_tools WHERE rule_id = r.id)
+        ORDER BY server, provider, tool) FROM tool_rule_tools WHERE rule_id = r.id),
+    (SELECT json_group_array(json_object('Provider', provider, 'Server', server, 'Pattern', pattern)
+        ORDER BY server, provider, pattern) FROM tool_rule_patterns WHERE rule_id = r.id)
 FROM tool_rules r WHERE r.user_id = ? ORDER BY r.rowid`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list tool rules: %w", err)
@@ -73,14 +106,15 @@ FROM tool_rules r WHERE r.user_id = ? ORDER BY r.rowid`, userID)
 	var out []*ToolRule
 	for rows.Next() {
 		var r ToolRule
-		var created, keys, tools string
-		if err := rows.Scan(&r.ID, &r.UserID, &r.Name, &r.AllKeys, &created, &keys, &tools); err != nil {
+		var created, keys, tools, patterns string
+		if err := rows.Scan(&r.ID, &r.UserID, &r.Name, &r.AllKeys, &created, &keys, &tools, &patterns); err != nil {
 			return nil, fmt.Errorf("store: scan tool rule: %w", err)
 		}
 		if r.CreatedAt, err = ParseTime(created); err != nil {
 			return nil, fmt.Errorf("store: decode tool rule created_at: %w", err)
 		}
-		if err := errors.Join(json.Unmarshal([]byte(keys), &r.KeyIDs), json.Unmarshal([]byte(tools), &r.Tools)); err != nil {
+		if err := errors.Join(json.Unmarshal([]byte(keys), &r.KeyIDs), json.Unmarshal([]byte(tools), &r.Tools),
+			json.Unmarshal([]byte(patterns), &r.Patterns)); err != nil {
 			return nil, fmt.Errorf("store: decode tool rule: %w", err)
 		}
 		out = append(out, &r)
@@ -124,6 +158,7 @@ func replaceToolRule(ctx context.Context, tx *sql.Tx, r *ToolRule) error {
 	for _, q := range []string{
 		`DELETE FROM tool_rule_keys WHERE rule_id = ?`,
 		`DELETE FROM tool_rule_tools WHERE rule_id = ?`,
+		`DELETE FROM tool_rule_patterns WHERE rule_id = ?`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, r.ID); err != nil {
 			return fmt.Errorf("store: clear tool rule: %w", err)
@@ -144,6 +179,13 @@ SELECT ?, id FROM keys WHERE id = ? AND user_id = ?`, r.ID, id, r.UserID); err !
 	for _, t := range r.Tools {
 		if err := changeOne(ctx, tx, `INSERT INTO tool_rule_tools (rule_id, provider, server, tool) VALUES (?, ?, ?, ?)`,
 			r.ID, t.Provider, t.Server, t.Tool); err != nil {
+			return err
+		}
+	}
+	for _, p := range r.Patterns {
+		if err := changeOne(ctx, tx,
+			`INSERT INTO tool_rule_patterns (rule_id, provider, server, pattern) VALUES (?, ?, ?, ?)`,
+			r.ID, p.Provider, p.Server, p.Pattern); err != nil {
 			return err
 		}
 	}
@@ -190,7 +232,7 @@ func (s *Store) AllowPendingTool(ctx context.Context, challengeID string, t Tool
 	}
 	id, err := matchToolRule(ctx, tx, keyID, t)
 	if errors.Is(err, ErrNotFound) {
-		draft.AllKeys, draft.KeyIDs, draft.Tools = false, []string{keyID}, []ToolTarget{t}
+		draft.AllKeys, draft.KeyIDs, draft.Tools, draft.Patterns = false, []string{keyID}, []ToolTarget{t}, nil
 		if err := insertToolRule(ctx, tx, &draft); err != nil {
 			return "", err
 		}

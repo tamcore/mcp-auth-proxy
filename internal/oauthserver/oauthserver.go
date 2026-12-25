@@ -26,6 +26,7 @@ import (
 	"github.com/tamcore/mcp-auth-proxy/internal/identity"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/ui"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
 )
 
 // RFC 7636 lengths: an S256 challenge is unpadded base64url of 32 bytes.
@@ -59,6 +60,9 @@ type Server struct {
 	// CurrentUser resolves the logged-in web user for consent; set by the
 	// server package. Nil means single-user mode (no user binding).
 	CurrentUser func(*http.Request) *store.User
+	// ToolNames asks a server of the user for its tools, for the consent page;
+	// set by the server package. Nil means that they are not known.
+	ToolNames func(context.Context, *store.User, upstream.Reachable) (names []string, ok bool)
 }
 
 // New builds the AS. The store's clients are synced to config: configured ones

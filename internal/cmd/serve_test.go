@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/egress"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
@@ -159,5 +160,16 @@ func TestMissingStateDirIsCreatedOwnerOnly(t *testing.T) {
 	}
 	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Fatalf("a new state dir must be 0700: %v %v", fi, err)
+	}
+}
+
+func TestStartLogShowsTheBooleansInUse(t *testing.T) {
+	cfg := &config.Config{EgressAllow: egress.Allow{Any: false}, Audit: config.AuditConfig{Enabled: true}}
+	var log bytes.Buffer
+	logStart(slog.New(slog.NewTextHandler(&log, nil)), cfg)
+	for _, want := range []string{"egress_restrict=true", "audit_enabled=true", "audit_log_responses=false"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("start log %q has no %s", log.String(), want)
+		}
 	}
 }

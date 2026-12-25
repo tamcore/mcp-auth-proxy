@@ -109,8 +109,14 @@ func runServe(cmd *cobra.Command) error {
 	srv.SetDevices(devices)
 	app := newHTTPServer(cfg.ListenAddr, srv.Handler())
 	ops := newHTTPServer(cfg.OpsListenAddr, srv.OpsHandler())
-	logger.Info("starting", "addr", cfg.ListenAddr, "ops_addr", cfg.OpsListenAddr, "base_url", cfg.BaseURL)
+	logStart(logger, cfg)
 	return serveUntilDone(ctx, logger, shutdownGrace, app, ops)
+}
+
+func logStart(logger *slog.Logger, cfg *config.Config) {
+	logger.Info("starting", "addr", cfg.ListenAddr, "ops_addr", cfg.OpsListenAddr, "base_url", cfg.BaseURL,
+		"egress_restrict", !cfg.EgressAllow.Any,
+		"audit_enabled", cfg.Audit.Enabled, "audit_log_responses", cfg.Audit.LogResponses)
 }
 
 // openState secures the state dir before anything in it is opened or created.

@@ -4,6 +4,8 @@
 
 A duration needs a unit, for example `90s`, `30m` or `720h`. There is no unit for days. The proxy does not start with a plain number, also not with `0`, or with a value below the minimum: one minute for `audit.retention`, one second for `session_ttl`, `otp.expiry`, `oauth.token_ttl` and `oauth.authorize_code_ttl`, and `0s` for `otp.renotify_floor`. Check these six settings before you upgrade from a version that accepted other values: `0` for `otp.renotify_floor` becomes `0s`.
 
+Use `true` or `false` for `egress_restrict`, `audit.enabled` and `audit.log_responses`. `1` and `0` also work. The proxy rejects `yes`, `on` and quoted empty strings. A YAML key with no value uses its default unless overridden by the environment. The `starting` log entry of `serve` shows all three effective values.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `base_url` | `http://127.0.0.1:8080` | canonical public URL (button URLs, MCP URL, passkey RP ID) |

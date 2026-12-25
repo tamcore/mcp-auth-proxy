@@ -177,7 +177,7 @@ func (l *whitelist) conditionTool(form *ruleForm, p store.ToolPattern, t listedT
 	out := view.RuleTool{Name: t.Name, Writes: !t.readOnly, Selected: slices.Contains(form.rule.Patterns, p),
 		Optional: strings.Join(optional, ", "), Others: strings.Join(conditions.Others(t.Schema), ", "),
 		AnyValue: l.value(target), IsAny: allowsAny(form.rule, target),
-		Covered: strings.Join(l.otherGrants(form.rule, target), ", ")}
+		Grants: l.otherGrants(form.rule.ID, target)}
 	if canBeExact(p) {
 		out.Value = l.formValue(form, p, []listedTool{t})
 	}
@@ -188,15 +188,27 @@ func allowsAny(rule *store.ToolRule, t store.ToolTarget) bool {
 	return slices.Contains(rule.Tools, t) || coveredBy(rule.Patterns, t) != ""
 }
 
-// otherGrants names the other rules that allow the tool with any arguments for a
-// client of rule.
-func (l *whitelist) otherGrants(rule *store.ToolRule, t store.ToolTarget) []string {
-	var out []string
+// otherGrants returns the other rules that allow the tool with any arguments, for
+// whichever clients: the user can still change the clients of the open rule.
+func (l *whitelist) otherGrants(ruleID string, t store.ToolTarget) []view.RuleGrant {
+	var out []view.RuleGrant
 	for _, r := range l.rules {
-		isShared := rule.AllKeys || r.AllKeys ||
-			slices.ContainsFunc(r.KeyIDs, func(id string) bool { return slices.Contains(rule.KeyIDs, id) })
-		if r.ID != rule.ID && isShared && allowsAny(r, t) {
-			out = append(out, ruleName(r))
+		if r.ID == ruleID || !allowsAny(r, t) {
+			continue
+		}
+		if r.AllKeys {
+			out = append(out, view.RuleGrant{Rule: ruleName(r), Clients: "all your clients", KeyIDs: "*"})
+			continue
+		}
+		var ids, labels []string
+		for _, k := range l.keys {
+			if !k.Revoked() && slices.Contains(r.KeyIDs, k.ID) {
+				ids, labels = append(ids, k.ID), append(labels, k.Label+" #"+k.Ref())
+			}
+		}
+		if len(ids) > 0 {
+			out = append(out, view.RuleGrant{Rule: ruleName(r), Clients: strings.Join(labels, ", "),
+				KeyIDs: strings.Join(ids, " ")})
 		}
 	}
 	return out

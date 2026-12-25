@@ -4,7 +4,7 @@
   <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="note" data-testid="scope-warning"><strong>A match does not prove what a call affects.</strong> The proxy compares only the arguments that the client sends; the server decides what to do with them. A tool can ignore a field for some methods, find its target by another field such as an ID, or write to a second place. Look at the other fields of each tool that is not read-only, select single tools instead of all, and add a condition for the method where there is one.</p>
   {{range $i, $c := .Conditions}}
   <div class="rounded-xl border border-slate-200 p-4 text-sm dark:border-slate-700" role="group" aria-label="{{.Server}} with {{.Conditions}}" data-rule-conditions>
-    <p class="wrap-anywhere"><strong>{{.Server}}</strong> only with <code class="font-mono text-xs" data-testid="conditions-text">{{.Conditions}}</code></p>
+    <p class="wrap-anywhere"><strong>{{.Server}}</strong> only with <code class="font-mono text-xs whitespace-break-spaces" data-testid="conditions-text">{{.Conditions}}</code></p>
     {{with .Problem}}<p class="muted mt-1 text-xs">{{.}}</p>{{end}}
     <dl class="mt-3 grid grid-cols-3 gap-2 text-center text-xs" data-testid="field-counts">
       <div class="rounded-lg bg-slate-50 p-2 dark:bg-slate-900/60"><dt>Fields required</dt><dd class="text-base font-semibold">{{.Required}}</dd></div>
@@ -22,17 +22,18 @@
         </label>
         {{range .By}}<p class="text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-rule-by="{{.Value}}"{{if not .Future}} hidden{{end}}>allowed by {{.Name}} with these conditions</p>
         {{end}}
-        {{with .Optional}}<p class="muted text-xs wrap-anywhere">Optional: {{.}}. A call that leaves one out needs a code.</p>{{end}}
+        {{with .Optional}}<p class="muted text-xs wrap-anywhere">Optional: {{.}}. A call that leaves one out does not match these conditions.</p>{{end}}
         {{if and .Writes .Others}}<p class="text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-testid="other-fields">Not compared: {{.Others}}</p>{{end}}
         {{if .AnyValue}}<p class="text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-rule-any="{{.AnyValue}}"{{if not .IsAny}} hidden{{end}}>This rule also allows it with any arguments, so the conditions have no effect.</p>{{end}}
-        {{with .Covered}}<p class="text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-testid="other-rules">Also allowed with any arguments by: {{.}}</p>{{end}}
+        {{range .Grants}}<p class="text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-testid="other-rules" data-rule-other="{{.KeyIDs}}">The rule {{.Rule}} allows it with any arguments for {{.Clients}}.</p>
+        {{end}}
       </li>
       {{end}}
     </ul>
     {{end}}
     {{if .Excluded}}
     <details class="mt-3">
-      <summary class="cursor-pointer">{{len .Excluded}} matching {{if eq (len .Excluded) 1}}tool is{{else}}tools are{{end}} left out and still {{if eq (len .Excluded) 1}}needs{{else}}need{{end}} a code</summary>
+      <summary class="cursor-pointer">{{len .Excluded}} matching {{if eq (len .Excluded) 1}}tool is{{else}}tools are{{end}} left out: these conditions do not allow {{if eq (len .Excluded) 1}}it{{else}}them{{end}}</summary>
       <ul class="mt-2 max-h-48 space-y-1 overflow-y-auto" aria-label="Tools that are left out">
         {{range .Excluded}}<li class="wrap-anywhere"><code class="font-mono text-xs">{{.Name}}</code> <span class="muted text-xs">{{.Why}}</span></li>
         {{end}}
@@ -69,11 +70,15 @@
       </div>
       <div class="min-w-0" role="status" data-testid="sample-result">
         {{if .IsChecked}}
-        <p class="{{if .IsAllowed}}badge-accent{{else}}badge{{end}}">{{if .IsAllowed}}Match: no code needed{{else}}No match: the usual approval applies{{end}}</p>
-        <ul class="mt-2 space-y-1 text-xs">
-          {{range .Reasons}}<li class="wrap-anywhere">{{.}}</li>
-          {{end}}
-        </ul>
+        <div data-rule-decision>
+          <p class="muted mb-1 text-xs">Result of the last comparison:</p>
+          <p class="{{if .IsAllowed}}badge-accent{{else}}badge{{end}}">{{if .IsAllowed}}Match: no code needed{{else}}No match: this rule does not allow the call{{end}}</p>
+          <ul class="mt-2 space-y-1 text-xs">
+            {{range .Reasons}}<li class="wrap-anywhere whitespace-break-spaces">{{.}}</li>
+            {{end}}
+          </ul>
+        </div>
+        <p class="muted text-xs" data-rule-stale hidden>The call or the selection changed. Compare again.</p>
         {{end}}
       </div>
     </div>

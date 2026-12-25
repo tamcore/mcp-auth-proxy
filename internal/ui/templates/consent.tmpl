@@ -17,7 +17,7 @@
       {{if .Conditional}}<div class="mt-2" data-testid="consent-conditions">
         <p>Rules for all your clients also have conditions. This client can make these calls without a code if the arguments match:</p>
         <ul class="mt-1 list-disc space-y-1 pl-5">
-          {{range .Conditional}}<li class="wrap-anywhere">{{if .Name}}<code class="font-mono">{{.Name}}</code>, now <strong>and in the future</strong>{{if .Unknown}} (the server did not say which tools match now){{else if .Matches}}: {{end}}{{end}}{{range $i, $t := .Matches}}{{if $i}}, {{end}}<code class="font-mono">{{$t}}</code>{{end}} only with <code class="font-mono">{{.Conditions}}</code></li>
+          {{range .Conditional}}<li class="wrap-anywhere">{{if .Name}}<code class="font-mono">{{.Name}}</code>, now <strong>and in the future</strong>{{if .Unknown}} (the server did not say which tools match now){{else if .Matches}}: {{end}}{{end}}{{range $i, $t := .Matches}}{{if $i}}, {{end}}<code class="font-mono">{{$t}}</code>{{end}} only with <code class="font-mono whitespace-break-spaces" data-testid="conditions-text">{{.Conditions}}</code></li>
           {{end}}
         </ul>
         <p class="mt-1">The proxy compares only the arguments. The server decides what a call affects.</p>

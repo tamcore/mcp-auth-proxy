@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -64,19 +66,35 @@ func (c Condition) holds(value string) bool {
 	return len(value) <= maxValue && Match(c.Text, value)
 }
 
+// quote returns a JSON string in which every character can be seen: two texts
+// that look the same could otherwise differ, for example in the kind of a space.
 func quote(s string) string {
 	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(s) // a string cannot fail
-	return strings.TrimSuffix(b.String(), "\n")
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case unicode.IsPrint(r):
+			b.WriteRune(r)
+		default:
+			for _, unit := range utf16.Encode([]rune{r}) {
+				fmt.Fprintf(&b, `\u%04x`, unit)
+			}
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
+
+var errTooLong = fmt.Errorf("the conditions must be valid text with at most %d characters", maxExpression)
 
 // ParseConditions reads the canonical or a hand-written form with its
 // parentheses, for example (owner="tamcore", repo~="mcp-*").
 func ParseConditions(text string) (Conditions, error) {
 	if len(text) > maxExpression || !utf8.ValidString(text) {
-		return nil, fmt.Errorf("the conditions must be valid text with at most %d characters", maxExpression)
+		return nil, errTooLong
 	}
 	p := &conditionParser{rest: text}
 	if !p.take("(") {
@@ -106,6 +124,9 @@ func ParseConditions(text string) (Conditions, error) {
 		return nil, errors.New("nothing can follow the closing parenthesis")
 	}
 	slices.SortFunc(out, func(a, b Condition) int { return strings.Compare(a.Field, b.Field) })
+	if len(out.String()) > maxExpression { // it is stored in this form
+		return nil, errTooLong
+	}
 	return out, nil
 }
 

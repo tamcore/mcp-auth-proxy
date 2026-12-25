@@ -30,7 +30,9 @@ func TestConditionsHaveOneCanonicalForm(t *testing.T) {
 		`(repo~="mcp-*")`:                 `(repo~="mcp-*")`,
 		`(a="x, y) \"z\" \\ \u00e9 <&>")`: `(a="x, y) \"z\" \\ é <&>")`,
 		`(a="")`:                          `(a="")`,
-		`(a=" spaces stay ", b.c-d$="1")`: `(a=" spaces stay ", b.c-d$="1")`,
+		"(a=\"x  y\u00a0z\u200b\u202e\U000e0001\")": `(a="x  y\u00a0z\u200b\u202e\udb40\udc01")`,
+		`(a="\n\t\u2028")`:                          `(a="\u000a\u0009\u2028")`,
+		`(a=" spaces stay ", b.c-d$="1")`:           `(a=" spaces stay ", b.c-d$="1")`,
 	} {
 		got := parse(t, text)
 		if got.String() != want {
@@ -56,7 +58,8 @@ func TestBrokenConditionsAreNeverUsed(t *testing.T) {
 		`(owner=~"x")`, `(owner~"x")`, `(owner="x"`, `(owner="x)`, `(owner="x\")`, `(owner="x\q")`, `(owner="\ud800")`,
 		`(owner="x",)`, `(,owner="x")`, `(owner="x" repo="y")`, `(owner="x"; repo="y")`, `(owner="x") ` + "x",
 		`(owner="x")(repo="y")`, `(owner="x", owner="y")`, `(owner="x", Owner="y")`, `(own er="x")`, `("owner"="x")`,
-		"(owner=\"a\nb\")", "(owner=\"\xff\")", "(" + many + `b="x")`, `(a="` + strings.Repeat("x", maxExpression) + `")`,
+		"(owner=\"a\nb\")", "(owner=\"\xff\")", "(" + many + `b="x")`,
+		`(a="` + strings.Repeat("\u00a0", maxExpression/4) + `")`, `(a="` + strings.Repeat("x", maxExpression) + `")`,
 	} {
 		if c, err := ParseConditions(text); err == nil {
 			t.Errorf("%q gives %s", text, c)
@@ -164,7 +167,7 @@ func FuzzParseConditions(f *testing.F) {
 			return
 		}
 		again, err := ParseConditions(c.String())
-		if len(c.String()) <= maxExpression && (err != nil || again.String() != c.String()) {
+		if err != nil || again.String() != c.String() {
 			t.Errorf("%q is %s, and that is %s, %v", text, c, again, err)
 		}
 		if len(c) == 0 {

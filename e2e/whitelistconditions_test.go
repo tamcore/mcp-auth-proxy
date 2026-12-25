@@ -17,7 +17,7 @@ import (
 const (
 	pullTool, reviewTool, codeTool = "pull_request_read", "pull_request_review_write", "search_code"
 	repoSelector                   = `github__*(owner="tamcore", repo~="mcp-*")`
-	usualApproval                  = "No match: the usual approval applies"
+	usualApproval                  = "No match: this rule does not allow the call"
 	ruleSummary                    = "[data-rule-summary]"
 )
 
@@ -98,6 +98,7 @@ func TestUIWhitelistConditionsLifecycle(t *testing.T) {
 	result = trySample(t, page, `{"owner":"tamcore","repo":"mcp-auth-proxy"}`)
 	must(t, expect.Locator(result).ToContainText("Match: no code needed"))
 
+	wantStaleResult(t, page, result)
 	overlap := card.Locator("li").Filter(playwright.LocatorFilterOptions{HasText: pullTool}).Locator("[data-rule-any]")
 	exact := page.GetByTestId("tool-choices").GetByRole("checkbox",
 		playwright.LocatorGetByRoleOptions{Name: forgeServer + "__" + pullTool})
@@ -125,6 +126,42 @@ func TestUIWhitelistConditionsLifecycle(t *testing.T) {
 	confirmAction(t, row, removeRule)
 	must(t, expect.Locator(page.GetByTestId("no-rules")).ToBeVisible())
 	repoCall(t, clients[0], "search_issues", "mcp-auth-proxy", false)
+}
+
+// wantStaleResult starts and ends with a matching call.
+func wantStaleResult(t *testing.T, page playwright.Page, result playwright.Locator) {
+	t.Helper()
+	const stale = "The call or the selection changed. Compare again."
+	text, tool := page.Locator("#sample-arguments"), page.Locator("#sample-tool")
+	want := func(shown, hidden string) {
+		t.Helper()
+		must(t, expect.Locator(result.GetByText(shown)).ToBeVisible())
+		must(t, expect.Locator(result.GetByText(hidden)).ToBeHidden())
+	}
+	matching, err := text.InputValue()
+	must(t, err)
+	want("Match: no code needed", stale)
+	must(t, text.Fill(`{"owner":"tamcore","repo":"example-app"}`))
+	want(stale, "Match: no code needed")
+	must(t, clickButton(page, "Compare"))
+	want(usualApproval, stale)
+	exact := page.GetByTestId("tool-choices").GetByRole("checkbox",
+		playwright.LocatorGetByRoleOptions{Name: forgeServer + "__" + pullTool})
+	must(t, exact.Check())
+	want(stale, usualApproval)
+	must(t, clickButton(page, "Compare"))
+	want("Match: no code needed", stale)
+	want("This rule also allows the tool with any arguments.", stale)
+	must(t, exact.Uncheck())
+	want(stale, "Match: no code needed")
+	_, err = tool.SelectOption(playwright.SelectOptionValues{Values: &[]string{forgeServer + "__search_issues"}})
+	must(t, err)
+	want(stale, "Match: no code needed")
+	_, err = tool.SelectOption(playwright.SelectOptionValues{Values: &[]string{forgeServer + "__" + pullTool}})
+	must(t, err)
+	must(t, text.Fill(matching))
+	must(t, clickButton(page, "Compare"))
+	want("Match: no code needed", stale)
 }
 
 // wantAlwaysAllowBeyondConditions decides the open request for pullTool. The
@@ -188,11 +225,59 @@ func TestUIWhitelistConditionsCountCoveredTools(t *testing.T) {
 	must(t, expect.Locator(page.Locator(ruleSummary)).ToHaveText("Choose at least one tool."))
 }
 
+// Another rule matters as soon as its client is selected, and what is left out of
+// the conditions can still be allowed by the same form.
+func TestUIWhitelistConditionsNameOtherGrants(t *testing.T) {
+	page, _ := forgePortal(t, playwright.BrowserNewContextOptions{}, repoForge(t), "ChatGPT", "Cursor")
+	gotoPath(t, page, whitelistPath+"?add=1")
+	must(t, page.Locator("#rule-name").Fill("Everything"))
+	must(t, checkbox(page, "Cursor").Check())
+	must(t, checkbox(page, forgeServer+"__"+pullTool).Check())
+	must(t, clickButton(page, addRule))
+
+	openRuleForm(t, page)
+	must(t, checkbox(page, forgeServer+"__"+codeTool).Check())
+	must(t, page.Locator("#new-pattern").Fill(repoSelector))
+	must(t, clickButton(page, selectMatches))
+	left := page.Locator("[data-rule-conditions] details")
+	must(t, expect.Locator(left.Locator("summary")).ToHaveText(
+		"1 matching tool is left out: these conditions do not allow it"))
+	must(t, expect.Locator(checkbox(page, forgeServer+"__"+codeTool)).ToBeChecked())
+
+	other := page.GetByTestId("other-rules")
+	must(t, expect.Locator(other).ToHaveCount(1))
+	must(t, expect.Locator(other).ToBeHidden())
+	must(t, checkbox(page, "Cursor").Check())
+	must(t, expect.Locator(other).ToBeVisible())
+	must(t, expect.Locator(other).ToContainText("The rule Everything allows it with any arguments for Cursor #"))
+	must(t, checkbox(page, "Cursor").Uncheck())
+	must(t, expect.Locator(other).ToBeHidden())
+	must(t, page.GetByLabel("All my clients").Check())
+	must(t, expect.Locator(other).ToBeVisible())
+	must(t, page.GetByLabel("Selected clients").Check())
+	must(t, expect.Locator(other).ToBeHidden())
+	must(t, checkbox(page, "Cursor").Check())
+	must(t, clickButton(page, addRule))
+	must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: "Edit " + digestName}).Click())
+	must(t, expect.Locator(other).ToBeVisible())
+}
+
+// innerText is what a person sees, with every space.
+func wantInnerText(t *testing.T, in playwright.Locator, want string) {
+	t.Helper()
+	must(t, expect.Locator(in).ToBeVisible())
+	if got, err := in.InnerText(); err != nil || got != want {
+		t.Errorf("shown %q, %v, want %q", got, err, want)
+	}
+}
+
 func TestUIWhitelistConditionsWithoutScript(t *testing.T) {
 	page, clients := forgePortal(t, playwright.BrowserNewContextOptions{JavaScriptEnabled: playwright.Bool(false)},
 		repoForge(t), "ChatGPT")
 	fillConditions(t, page)
-	must(t, expect.Locator(trySample(t, page, `{"owner":"tamcore"}`)).ToContainText("repo is missing"))
+	result := trySample(t, page, `{"owner":"tamcore"}`)
+	must(t, expect.Locator(result).ToContainText("repo is missing"))
+	must(t, expect.Locator(result).ToContainText("Result of the last comparison:"))
 	must(t, page.Locator("[data-rule-save]").Click())
 	must(t, expect.Locator(ruleRow(page, digestName)).ToBeVisible())
 	repoCall(t, clients[0], pullTool, "mcp-auth-proxy", true)
@@ -209,7 +294,7 @@ func TestUIWhitelistConditionsFitAndAreReachable(t *testing.T) {
 		wantContrast(t, "warning", page.GetByTestId("scope-warning"))
 		wantContrast(t, "other fields", card.GetByTestId("other-fields"))
 		wantContrast(t, "counts", card.GetByTestId("field-counts").Locator("dt").First())
-		wantContrast(t, "result", result.Locator("p"))
+		wantContrast(t, "result", result.GetByText(usualApproval))
 		for _, width := range []int{320, 1280} {
 			must(t, page.SetViewportSize(width, 900))
 			fits, err := page.Evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")
@@ -245,24 +330,25 @@ func TestUIConsentFollowsConditions(t *testing.T) {
 			must(t, p.GetByLabel("All my clients").Check())
 			must(t, p.Locator("#new-pattern").Fill("echo__echo"+conditions))
 			must(t, clickButton(p, selectMatches))
+			wantInnerText(t, p.Locator("[data-rule-conditions]").GetByTestId("conditions-text"), conditions)
 			must(t, p.Locator("[data-rule-save]").Click())
-			must(t, expect.Locator(ruleRow(p, conditions)).ToBeVisible())
+			wantInnerText(t, p.GetByTestId("rule").Last().GetByTestId("conditions-text"), conditions)
 		}
-		first, second := `(text="one")`, `(text="two")`
+		first, second := `(text="a  b")`, `(text="a b")` // only a space differs
 		saveForAll(page, first)
 		gotoPath(t, page, authorizePath(false))
 		shown := page.GetByTestId("consent-conditions")
-		must(t, expect.Locator(shown.Locator("li")).ToHaveText("echo__echo only with "+first))
+		wantInnerText(t, shown.GetByTestId("conditions-text"), first)
 		other, err := page.Context().NewPage()
 		must(t, err)
 		saveForAll(other, second)
 		must(t, clickButton(page, "Grant identity"))
 		must(t, expect.Locator(page.GetByTestId("consent-changed")).ToBeVisible())
-		must(t, expect.Locator(shown).ToContainText(second))
+		wantInnerText(t, shown.GetByTestId("conditions-text").Last(), second)
 		gotoPath(t, other, whitelistPath)
-		for _, name := range []string{first, second} {
-			confirmAction(t, ruleRow(other, name), removeRule)
-			must(t, expect.Locator(ruleRow(other, name)).ToHaveCount(0))
+		for left := 1; left >= 0; left-- {
+			confirmAction(t, other.GetByTestId("rule").Last(), removeRule)
+			must(t, expect.Locator(other.GetByTestId("rule")).ToHaveCount(left))
 		}
 	}
 }

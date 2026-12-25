@@ -23,7 +23,7 @@ const (
 	ourRepo               = `(owner="tamcore", repo="mcp-auth-proxy")`
 	ourArgs               = `{"owner":"tamcore","repo":"mcp-auth-proxy"}`
 	noCodeNeeded          = "Match: no code needed"
-	usualApproval         = "No match: the usual approval applies"
+	usualApproval         = "No match: this rule does not allow the call"
 	repoFields            = `"owner":{"type":"string"},"repo":{"type":"string"}`
 	repoRequired          = `{"type":"object","required":["owner","repo"],"properties":{` + repoFields
 )
@@ -85,7 +85,7 @@ func TestConditionsPreviewSortsTheTools(t *testing.T) {
 	if !strings.Contains(out, "search_code") || !strings.Contains(out, "it has no field owner") {
 		t.Errorf("left out: %s", out)
 	}
-	for _, want := range []string{"Optional: owner, repo. A call", "Optional: repo. A call",
+	for _, want := range []string{"Optional: owner, repo. A call that leaves one out", "Optional: repo. A call",
 		"Not compared: method, threadId", "A match does not prove what a call affects."} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page does not say %q", want)
@@ -310,16 +310,30 @@ func TestPreviewDecidesTheSharedCases(t *testing.T) {
 	}
 }
 
+// The form names the clients too, because the selection can still change.
 func TestOtherRulesWithoutConditionsAreNamed(t *testing.T) {
 	e := newRepoUI(t)
 	wide := e.previewed("github__" + pullRead)
 	wide.Set(nameField, "everything")
-	e.saved(wide)
+	id := e.saved(wide).ID
 	const mark = `data-testid="other-rules"`
-	_, page := e.preview("github__pull_*" + ourRepo)
-	if strings.Count(page, mark) != 1 || !strings.Contains(section(t, page, mark, "</p>"), "everything") {
-		t.Error("the wider rule is not named")
+	want := func(text string) {
+		t.Helper()
+		form := e.form(scopeAll)
+		form.Set(newPatternField, "github__pull_*"+ourRepo)
+		_, page := e.save(form)
+		if strings.Count(page, mark) != 1 || !strings.Contains(section(t, page, mark, "</p>"), text) {
+			t.Errorf("the page does not say %q", text)
+		}
 	}
+	want("The rule everything allows it with any arguments for ")
+	want(`data-rule-other="` + aliceKey + `"`)
+	wide.Set("id", id)
+	wide.Set(scopeField, scopeAll)
+	if code, _ := e.save(wide); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	want(`data-rule-other="*">The rule everything allows it with any arguments for all your clients.`)
 }
 
 // A move has a second place that the condition for the first one says nothing

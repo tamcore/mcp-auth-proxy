@@ -32,8 +32,8 @@ type RuleKey struct {
 type RuleTool struct {
 	Value, Name               string
 	Missing, Selected, Writes bool
-	// Covered names what else allows the tool with any arguments: patterns for
-	// future tools or, for a tool with conditions, other rules.
+	// Covered names the patterns for future tools that also allow the tool with
+	// any arguments.
 	Covered string
 
 	// The rest is only for a tool with conditions. Optional and Others name the
@@ -45,7 +45,13 @@ type RuleTool struct {
 	IsAny                           bool
 	// By lists the patterns with the same conditions that match the tool.
 	By []RulePattern
+	// Grants are other rules that allow the tool with any arguments.
+	Grants []RuleGrant
 }
+
+// RuleGrant is another rule of the user. KeyIDs are its keys, separated by
+// spaces, or * for all.
+type RuleGrant struct{ Rule, Clients, KeyIDs string }
 
 // RuleMisfit is a tool with a matching name that cannot meet the conditions.
 type RuleMisfit struct{ Name, Why string }

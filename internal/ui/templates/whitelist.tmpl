@@ -31,7 +31,7 @@
             {{range .Patterns}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code> <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-amber-50 text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40">and future tools</span></li>
             {{end}}
           </ul>
-          <p class="mt-1 text-xs">only with <code class="font-mono wrap-anywhere">{{.Conditions}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}{{with .Problem}} <span class="badge">{{.}}</span>{{end}}</p>
+          <p class="mt-1 text-xs">only with <code class="font-mono wrap-anywhere whitespace-break-spaces" data-testid="conditions-text">{{.Conditions}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}{{with .Problem}} <span class="badge">{{.}}</span>{{end}}</p>
         </li>
         {{end}}
         {{if .Stale}}<li class="muted text-xs" data-testid="rule-stale">Unavailable: the server was removed or replaced, or its account or credential changed. The rule never covers another server or account. Edit it to select the tools again.</li>{{end}}

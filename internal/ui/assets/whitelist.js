@@ -54,9 +54,34 @@
     form.querySelector("[data-rule-none]").hidden = shown > 0 || !(want || onlySelected);
   };
 
+  // Marks which other rules matter for the clients that are selected now.
+  const markOtherRules = (all) => {
+    const clients = new Set([...form.querySelectorAll("[name=client]:checked")].map((box) => box.value));
+    for (const mark of form.querySelectorAll("[data-rule-other]")) {
+      const keys = mark.dataset.ruleOther;
+      mark.hidden = !(all || (keys === "*" ? clients.size > 0 : keys.split(" ").some((id) => clients.has(id))));
+    }
+  };
+
+  // The result of a comparison is about the call and the selection that the page
+  // came with.
+  const checkDecision = () => {
+    const decision = form.querySelector("[data-rule-decision]");
+    if (!decision) return;
+    const { sample, sample_tool: tool } = form.elements;
+    const isStale =
+      sample.value !== sample.defaultValue ||
+      !tool.selectedOptions[0]?.defaultSelected ||
+      [...form.querySelectorAll("[name=tool], [name=future]")].some((box) => box.checked !== box.defaultChecked);
+    decision.hidden = isStale;
+    form.querySelector("[data-rule-stale]").hidden = !isStale;
+  };
+
   const summarize = () => {
     const all = form.elements.scope.value === "all";
     const clients = count("client");
+    markOtherRules(all);
+    checkDecision();
     covered = covering();
     for (const mark of form.querySelectorAll("[data-rule-covered]")) {
       const by = covered.get(mark.closest("[data-rule-tool]").querySelector("input").value);
@@ -91,6 +116,7 @@
 
   form.querySelector("[data-rule-filter]").hidden = false;
   search.addEventListener("input", filter);
+  form.querySelector("[name=sample]")?.addEventListener("input", checkDecision);
   search.addEventListener("keydown", (e) => {
     if (e.key === "Enter") e.preventDefault();
   });

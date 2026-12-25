@@ -40,7 +40,7 @@ func (ui *WebUI) confirmUser(r *http.Request, pu *passkeyUser) (int, string) {
 	if pw := r.PostForm.Get("current"); pw != "" {
 		return ui.confirmPassword(r, pu.user, pw)
 	}
-	data, ok := ui.ceremonies.finish(r, confirmCeremony, pu.user.ID)
+	data, ok := ui.ceremonies.finish(r, confirmCeremony, ui.ceremonyOwner(pu.user))
 	if !ok {
 		return http.StatusForbidden, "Enter your current password first."
 	}
@@ -73,7 +73,7 @@ func (ui *WebUI) handlePasskeyConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	assertion, data, err := ui.webauthn.BeginLogin(pu, webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err == nil {
-		err = ui.ceremonies.start(w, confirmCeremony, data, user.ID)
+		err = ui.ceremonies.start(w, confirmCeremony, data, ui.ceremonyOwner(user))
 	}
 	if err != nil {
 		ui.logger.Error("begin passkey confirmation", "user", user.Username, "error", err)

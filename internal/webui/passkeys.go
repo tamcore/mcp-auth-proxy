@@ -79,7 +79,7 @@ const (
 type ceremony struct {
 	kind     ceremonyKind
 	data     webauthn.SessionData
-	userID   string
+	owner    string // see ceremonyOwner; empty for a passkey login
 	deadline time.Time
 }
 
@@ -97,7 +97,7 @@ type ceremonies struct {
 }
 
 // start stores a ceremony and sets the cookie that names it.
-func (c *ceremonies) start(w http.ResponseWriter, kind ceremonyKind, data *webauthn.SessionData, userID string) error {
+func (c *ceremonies) start(w http.ResponseWriter, kind ceremonyKind, data *webauthn.SessionData, owner string) error {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return err
@@ -106,7 +106,7 @@ func (c *ceremonies) start(w http.ResponseWriter, kind ceremonyKind, data *webau
 	now := time.Now()
 	c.mu.Lock()
 	c.makeRoom(now, kind)
-	c.m[id] = ceremony{kind: kind, data: *data, userID: userID, deadline: now.Add(ceremonyTTL)}
+	c.m[id] = ceremony{kind: kind, data: *data, owner: owner, deadline: now.Add(ceremonyTTL)}
 	c.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: ceremonyCookie, Value: id, Path: "/", MaxAge: int(ceremonyTTL / time.Second),
 		HttpOnly: true, Secure: c.secure, SameSite: http.SameSiteStrictMode})
@@ -133,9 +133,16 @@ func (c *ceremonies) makeRoom(now time.Time, kind ceremonyKind) {
 	}
 }
 
+// ceremonyOwner names the user and the state of the account. A ceremony that
+// began before a password change, a disable or a logout everywhere therefore
+// belongs to nobody any more, also not to a new login of the same user.
+func (ui *WebUI) ceremonyOwner(user *store.User) string {
+	return user.ID + "." + ui.sessions.state(user)
+}
+
 // finish removes and returns the request's ceremony if it is live, of this kind
-// and belongs to userID ("" for passkey login).
-func (c *ceremonies) finish(r *http.Request, kind ceremonyKind, userID string) (*webauthn.SessionData, bool) {
+// and belongs to owner.
+func (c *ceremonies) finish(r *http.Request, kind ceremonyKind, owner string) (*webauthn.SessionData, bool) {
 	ck, err := r.Cookie(ceremonyCookie)
 	if err != nil {
 		return nil, false
@@ -144,7 +151,7 @@ func (c *ceremonies) finish(r *http.Request, kind ceremonyKind, userID string) (
 	defer c.mu.Unlock()
 	cer, ok := c.m[ck.Value]
 	delete(c.m, ck.Value)
-	if !ok || cer.kind != kind || cer.userID != userID || time.Now().After(cer.deadline) {
+	if !ok || cer.kind != kind || cer.owner != owner || time.Now().After(cer.deadline) {
 		return nil, false
 	}
 	return &cer.data, true
@@ -182,7 +189,7 @@ func (ui *WebUI) handlePasskeyBegin(w http.ResponseWriter, r *http.Request) {
 		}),
 		webauthn.WithExclusions(webauthn.Credentials(pu.creds).CredentialDescriptors()))
 	if err == nil {
-		err = ui.ceremonies.start(w, registerCeremony, data, user.ID)
+		err = ui.ceremonies.start(w, registerCeremony, data, ui.ceremonyOwner(user))
 	}
 	if err != nil {
 		ui.logger.Error("begin passkey registration", "user", user.Username, "error", err)
@@ -198,7 +205,7 @@ func (ui *WebUI) handlePasskeyFinish(w http.ResponseWriter, r *http.Request) {
 	if !ok || ui.passkeysOff(w) {
 		return
 	}
-	data, ok := ui.ceremonies.finish(r, registerCeremony, user.ID)
+	data, ok := ui.ceremonies.finish(r, registerCeremony, ui.ceremonyOwner(user))
 	pu, err := ui.loadPasskeyUser(r, user)
 	if !ok || err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{errorField: "registration expired; start again"})

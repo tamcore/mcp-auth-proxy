@@ -97,7 +97,7 @@ func TestFullCeremonyMapDropsTheOldestInsteadOfRefusing(t *testing.T) {
 
 func TestLoginFloodCannotEvictARegistration(t *testing.T) {
 	c := &ceremonies{m: map[string]ceremony{}}
-	c.m["reg"] = ceremony{kind: registerCeremony, userID: "u1", deadline: time.Now().Add(time.Second)}
+	c.m["reg"] = ceremony{kind: registerCeremony, owner: "u1", deadline: time.Now().Add(time.Second)}
 	for range maxCeremonies + 5 {
 		if err := c.start(httptest.NewRecorder(), loginCeremony, &webauthn.SessionData{}, ""); err != nil {
 			t.Fatal(err)

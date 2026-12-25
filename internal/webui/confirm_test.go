@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
 const (
@@ -194,6 +196,58 @@ func TestPasskeyIsNotAddedWithoutAConfirmation(t *testing.T) {
 	}
 	if code, _ := b.post(beginConfirm, jsonType, ""); code != http.StatusBadRequest {
 		t.Errorf("confirmation without a passkey: %d, want 400", code)
+	}
+}
+
+// TestResetEndsAnOpenRegistration resets the password between the two steps of a
+// registration. The same browser then logs in as the same user again.
+func TestResetEndsAnOpenRegistration(t *testing.T) {
+	st, ts := newTestUI(t)
+	alice, bob := seedUser(t, st, testAlice, oldPw), seedUser(t, st, testBob, oldPw)
+	begin := func(b *browser, pw string) string {
+		t.Helper()
+		code, challenge := b.beginWithPassword(pw)
+		if code != http.StatusOK {
+			t.Fatalf("begin: %d", code)
+		}
+		return challenge
+	}
+	a, other := newBrowser(t, ts, login(t, ts, testAlice, oldPw)), newBrowser(t, ts, login(t, ts, testBob, oldPw))
+	stale, unaffected := begin(a, oldPw), begin(other, oldPw)
+
+	now := time.Now().UTC()
+	token, err := st.CreateInvite(t.Context(), alice.ID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := store.HashPassword(newPw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ConsumeInvite(t.Context(), token, hash, now, now); err != nil {
+		t.Fatal(err)
+	}
+	a.cookies[SessionCookie] = login(t, ts, testAlice, newPw)
+	added := newAuthenticator(t, alice.ID, "pk_after_reset")
+	open := a.cookies[ceremonyCookie]
+	for range 2 { // the first try uses the registration up
+		a.cookies[ceremonyCookie] = open
+		if code, _ := a.post(finishAdd, jsonType, added.attestation(t, stale)); code != http.StatusBadRequest {
+			t.Errorf("finish of a registration from before the reset: %d, want 400", code)
+		}
+	}
+	if list, err := st.ListPasskeys(t.Context(), alice.ID); err != nil || len(list) != 0 {
+		t.Errorf("%d passkeys after the reset, %v", len(list), err)
+	}
+	if code, _ := a.beginWithPassword(oldPw); code != http.StatusBadRequest {
+		t.Errorf("confirmation with the old password: %d, want 400", code)
+	}
+	if code, _ := a.post(finishAdd, jsonType, added.attestation(t, begin(a, newPw))); code != http.StatusOK {
+		t.Errorf("a new registration after a new confirmation: %d", code)
+	}
+	foreign := newAuthenticator(t, bob.ID, "pk_bob")
+	if code, _ := other.post(finishAdd, jsonType, foreign.attestation(t, unaffected)); code != http.StatusOK {
+		t.Errorf("the registration of another user: %d", code)
 	}
 }
 

@@ -6,8 +6,8 @@ import (
 )
 
 // FormState is a refused portal form: the page shows it again with its input
-// and the error at the field. ID is the key it belongs to, if any. Values never
-// has a secret.
+// and the error at the field. ID identifies the key or server, if any.
+// Only non-secret input belongs in Values.
 type FormState struct {
 	Name, ID       string
 	Field, Message string

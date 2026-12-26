@@ -39,6 +39,10 @@ func effectiveServers(configured []config.UpstreamConfig, own []*store.UserUpstr
 			unusable = append(unusable, s)
 			continue
 		}
+		s.CanEditURL = u.URL != "" && len(u.Command) == 0
+		if s.CanEditURL && isPlainURL(u.URL) {
+			s.PlainURL = u.URL
+		}
 		ownByName[u.Name] = s
 	}
 	for i := range configured {

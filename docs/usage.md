@@ -38,11 +38,15 @@ At `{base_url}/login` a user logs in with username and password, or with a passk
 - create API keys for the globally configured MCP servers available to them, and change a key's servers later; optionally set a per-key session TTL (1m to 168h in whole seconds, e.g. `90s` or `1h30m`; empty follows `session_ttl`; a change applies from the next authorization); each key is one row with its servers, when it was last seen and when its sessions end; **Manage** on the row has everything else: authorize, edit and revoke;
 - run the OAuth flow for registered clients;
 - revoke keys, delete own servers, unlink accounts and delete passkeys; the portal asks for a confirmation that names the target and the keys it affects. Removing something that is already gone returns to the list;
-- add their **own** MCP servers (stored in the database, visible only to them); a URL server must answer MCP `initialize` and `tools/list` when it is added, so the proxy never talks to other URLs on a user's behalf; an own server takes precedence over a configured one with the same name, and the portal lists each name once with the server that is used. After an own server is deleted, keys that have its name use the configured one, or show the name as unavailable if there is none;
+- add their **own** MCP servers (stored in the database, visible only to them); a URL server must answer MCP `initialize` and `tools/list` before the proxy saves a new or changed URL; an own server takes precedence over a configured one with the same name, and the portal lists each name once with the server that is used. After an own server is deleted, keys that have its name use the configured one, or show the name as unavailable if there is none;
 - link their own account at an OAuth upstream ("Link my account");
 - view their **audit log**: which client called which tool with which parameters and how the call ended: success, an error from the tool, or no answer from the server (responses optional via `audit.log_responses`). The log and the counts on the admin page cover the same time, `audit.retention` (default 30 days). Older entries are removed on start and then every hour, or more often for a retention below an hour. The log has 100 calls per page.
 
 Config upstreams may be global or restricted via `users: [alice]`; a user's own upstreams always win over same-named global ones.
+
+To move your own server to a new address, open **MCP servers → Edit URL**, enter the full endpoint and choose **Save URL**. If the new server needs a bearer token, enter it here. The proxy never sends the saved token to the new address. If the check fails, the old address and token stay in use.
+
+Your keys keep the same server name and use the new endpoint on their next request. Sessions for that specific server and whitelist rules for its tools do not transfer. Select the tools again in **Whitelist** if you want to allow them. Sessions for all servers on a key still apply.
 
 Links right below the open requests go to the form for a new key and to the servers. After a change, the portal goes back to the row of the key. On a narrow screen, the tables of the audit log and the admin page show each row as a list of labelled values.
 

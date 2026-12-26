@@ -128,3 +128,36 @@ func scanUserUpstream(sc scanner) (*UserUpstream, error) {
 	}
 	return &u, nil
 }
+
+// A URL edit must target an owned HTTP server, never a command. An empty
+// command slice is encoded as null or [] by CreateUserUpstream.
+const ownedURL = `user_id = ? AND id = ? AND url <> '' AND command IN ('null', '[]')`
+
+// UserUpstreamURL returns the name and address for an edit, without loading
+// credentials that should never be sent to a replacement server.
+func (s *Store) UserUpstreamURL(ctx context.Context, userID, id string) (name, address string, err error) {
+	err = scanOne(ctx, s, `SELECT name, url FROM user_upstreams WHERE `+ownedURL, []any{userID, id}, &name, &address)
+	return name, address, err
+}
+
+// ReplaceUserUpstreamURL swaps the endpoint and provider ID in one write.
+// Keys select the unchanged name. A concurrent edit or deletion during the
+// probe makes oldID stale and the update fails.
+func (s *Store) ReplaceUserUpstreamURL(ctx context.Context, oldID string, next *UserUpstream) error {
+	if next.ID == "" || next.ID == oldID || next.URL == "" || len(next.Command) != 0 {
+		return fmt.Errorf("store: expected a URL server with a fresh ID")
+	}
+	hdr, err := json.Marshal(next.Headers)
+	if err != nil {
+		return fmt.Errorf("store: marshal headers: %w", err)
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE user_upstreams SET id = ?, url = ?, headers = ? WHERE `+ownedURL,
+		next.ID, next.URL, string(hdr), next.UserID, oldID)
+	if err != nil {
+		return fmt.Errorf("store: replace user upstream URL: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

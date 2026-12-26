@@ -33,6 +33,10 @@ type Server struct {
 	ID     string
 	OAuth  bool
 	Linked bool
+	// CanEditURL is set only for an owned HTTP server. PlainURL is empty
+	// when the saved address might include a credential.
+	CanEditURL bool
+	PlainURL   string
 	// Replaces is the kind of the configured server of the same name that this
 	// own one takes precedence over, empty for none.
 	Replaces string

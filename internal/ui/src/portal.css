@@ -80,9 +80,12 @@
   .form-actions { text-align: right; }
 
   @media (width >= 40rem) {
-    .portal-header { grid-template-columns: minmax(0, 1fr) auto; }
-    .portal-header h1 { grid-column: 1; grid-row: 1; }
-    .portal-header nav { grid-column: 2; grid-row: 1; }
+    /* Keep links after the controls that precede them in the tab order. */
+    .portal-header:not(:has(.notice, .requests)) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      & h1 { grid-column: 1; grid-row: 1; }
+      & nav { grid-column: 2; grid-row: 1; }
+    }
   }
   @media (width < 40rem) {
     .portal-header { gap: 1rem; }

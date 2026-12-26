@@ -68,7 +68,8 @@
     color: var(--secondary);
   }
   .appearance button[aria-pressed=true] {
-    background: light-dark(white, #656568);
+    background: white;
+    @variant dark { background: #656568; }
     box-shadow: 0 1px 4px #0002, 0 0 0 1px #00000006;
     color: var(--ink);
   }
@@ -100,7 +101,8 @@
       flex-direction: column;
       gap: 1.5rem;
       padding: 2rem .875rem 1rem;
-      background: light-dark(#e9ebf1, #202023);
+      background: #e9ebf1;
+      @variant dark { background: #202023; }
       border-right: 1px solid var(--separator);
     }
     .sidebar .brand { padding-inline: .5rem; }
@@ -180,7 +182,8 @@
       min-height: var(--tabs);
       padding-bottom: env(safe-area-inset-bottom);
       border-top: 1px solid var(--separator);
-      background: light-dark(#fafafaf7, #202023f7);
+      background: #fafafaf7;
+      @variant dark { background: #202023f7; }
       -webkit-backdrop-filter: blur(20px);
       backdrop-filter: blur(20px);
     }

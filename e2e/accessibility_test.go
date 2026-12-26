@@ -66,8 +66,9 @@ func wantOneHeading(t *testing.T, page playwright.Page, path string) {
 
 func TestUIHeadingsLinksAndContrastInBothThemes(t *testing.T) {
 	e, logs := startMultiUserEnvAt(t, "localhost")
-	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	page := newPage(t, e, playwright.BrowserNewContextOptions{Viewport: &playwright.Size{Width: 1280, Height: 800}})
 	uiAcceptInvite(t, page, logs, "alice")
+	blockCall(t, e, uiNewToken(t, page, "notebook"))
 	anonymous := newPage(t, e, playwright.BrowserNewContextOptions{})
 	for _, scheme := range []*playwright.ColorScheme{playwright.ColorSchemeLight, playwright.ColorSchemeDark} {
 		media := playwright.PageEmulateMediaOptions{ColorScheme: scheme}
@@ -85,6 +86,7 @@ func TestUIHeadingsLinksAndContrastInBothThemes(t *testing.T) {
 		gotoPath(t, page, "/")
 		link := page.GetByRole("link", playwright.PageGetByRoleOptions{Name: settingsLink})
 		wantContrast(t, "link in the text", link)
+		wantContrast(t, "Deny", button(page.GetByTestId("pending"), "Deny"))
 		must(t, expect.Locator(link).ToHaveCSS("text-decoration-line", "underline"))
 	}
 }

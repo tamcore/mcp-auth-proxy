@@ -38,14 +38,24 @@
 @layer base {
   html {
     color-scheme: light dark;
-    --ink: light-dark(#1c1c1e, #f8f8fa);
-    --secondary: light-dark(#62626b, #b6b6bf);
-    --surface: light-dark(white, #1c1c1e);
-    --fill: light-dark(#7676801a, #78788040);
-    --separator: light-dark(#3c3c431f, #ebebf528);
-    --accent: light-dark(var(--color-blue-700), #65b1ff);
-    --action: light-dark(#006be0, #0671df);
-    --danger: light-dark(#c52323, #ff716a);
+    --ink: #1c1c1e;
+    --secondary: #62626b;
+    --surface: white;
+    --fill: #7676801a;
+    --separator: #3c3c431f;
+    --accent: var(--color-blue-700);
+    --action: #006be0;
+    --danger: #c52323;
+    @variant dark {
+      --ink: #f8f8fa;
+      --secondary: #b6b6bf;
+      --surface: #1c1c1e;
+      --fill: #78788040;
+      --separator: #ebebf528;
+      --accent: #65b1ff;
+      --action: #0671df;
+      --danger: #ff9a94;
+    }
     --control-height: 2rem;
     --control-radius: .46rem;
     scroll-padding-top: 1rem;
@@ -59,7 +69,8 @@
   html[data-theme=dark] { color-scheme: dark; }
   body {
     min-height: 100dvh;
-    background: light-dark(#f2f2f7, #111113);
+    background: #f2f2f7;
+    @variant dark { background: #111113; }
     color: var(--ink);
     font-size: .9375rem;
     -webkit-font-smoothing: antialiased;
@@ -112,7 +123,8 @@
     }
   }
   :focus-visible {
-    outline: 3px solid light-dark(#007aff, #65b1ff);
+    outline: 3px solid #007aff;
+    @variant dark { outline-color: #65b1ff; }
     outline-offset: 2px;
   }
 }
@@ -153,7 +165,8 @@
     text-decoration: none;
     color: inherit;
     border-radius: var(--control-radius);
-    background: light-dark(white, #434346);
+    background: white;
+    @variant dark { background: #434346; }
     box-shadow: 0 0 0 1px var(--separator), 0 1px 3px #0002;
     &:active { filter: brightness(.9); }
     &:disabled { opacity: .6; cursor: default; }
@@ -174,13 +187,16 @@
     min-width: 0;
     min-height: var(--control-height);
     padding: .35rem .65rem;
-    border: 1px solid light-dark(#cfcfd6, #535358);
+    border: 1px solid #cfcfd6;
+    @variant dark { border-color: #535358; }
     border-radius: var(--control-radius);
     box-shadow: inset 0 1px 2px #00000009;
-    background: light-dark(white, #2c2c2e);
+    background: white;
+    @variant dark { background: #2c2c2e; }
     font-size: .875rem;
     line-height: 1.35;
-    &::placeholder { color: light-dark(#74747d, #ababaf); }
+    &::placeholder { color: #74747d; }
+    @variant dark { &::placeholder { color: #ababaf; } }
     /* Leave room for requests that arrive above an invalid field. */
     &[aria-invalid=true] { border-color: var(--danger); scroll-margin-bottom: 60vh; }
   }
@@ -198,7 +214,8 @@
   }
   .badge-accent {
     color: var(--accent);
-    background: light-dark(#eaf3ff, #0a84ff26);
+    background: #eaf3ff;
+    @variant dark { background: #0a84ff26; }
   }
   .mono {
     @apply rounded-md px-1.5 py-0.5 font-mono text-xs break-all;

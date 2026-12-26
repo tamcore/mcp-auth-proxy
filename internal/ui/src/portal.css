@@ -13,11 +13,18 @@
     align-items: center;
     font-size: .875rem;
     border-radius: .875rem;
-    background: light-dark(#fff6e3, #372c1e);
-    color: light-dark(#744608, #ffdb9a);
+    background: #fff6e3;
+    color: #744608;
+    @variant dark {
+      background: #372c1e;
+      color: #ffdb9a;
+    }
   }
   .notice .symbol { font-size: 1.25rem; }
-  .card.requests { border: 1px solid light-dark(#f3bf68, #915c15); }
+  .card.requests {
+    border: 1px solid #f3bf68;
+    @variant dark { border-color: #915c15; }
+  }
   .requests strong { color: var(--ink); }
   .decisions { display: flex; flex-wrap: wrap; gap: .75rem; }
   .key-help { color: var(--accent); margin-bottom: .5rem; }
@@ -31,7 +38,8 @@
     width: 2.25rem;
     height: 2.25rem;
     border-radius: .65rem;
-    background: light-dark(#e7f2ff, #0a84ff30);
+    background: #e7f2ff;
+    @variant dark { background: #0a84ff30; }
     color: var(--accent);
     font-size: 1.25rem;
   }
@@ -62,8 +70,12 @@
     font-size: .875rem;
   }
   .server-choice:has(:checked) {
-    background: light-dark(#eff6ff, #0a84ff20);
-    border-color: light-dark(#bddaff, #215488);
+    background: #eff6ff;
+    border-color: #bddaff;
+    @variant dark {
+      background: #0a84ff20;
+      border-color: #215488;
+    }
   }
   .form-actions { text-align: right; }
 

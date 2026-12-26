@@ -293,7 +293,7 @@
           <div>
             <label class="field-label" for="edit-bearer-{{.ID}}">Bearer token <span class="muted">(optional)</span></label>
             {{$tokenError := $.Data.Form.Err "edit-url" .ID "bearer"}}
-            <input class="field" id="edit-bearer-{{.ID}}" type="password" name="bearer" autocomplete="off"{{if $tokenError}}{{template "invalid" $tokenError}}{{else}} aria-describedby="token-note-{{.ID}}"{{end}}>
+            <input class="field" id="edit-bearer-{{.ID}}" type="password" name="bearer" autocomplete="new-password"{{if $tokenError}}{{template "invalid" $tokenError}}{{else}} aria-describedby="token-note-{{.ID}}"{{end}}>
             {{template "fielderr" $tokenError}}
             <p class="muted mt-1 text-xs" id="token-note-{{.ID}}">Enter a new token without the Bearer prefix.{{if .HasBearer}} Leave blank to use the option below or to remove the token.{{end}}</p>
           </div>
@@ -335,7 +335,7 @@
     </div>
     <div>
       <label class="field-label" for="up-bearer">Bearer token <span class="muted">(optional, for URL)</span></label>
-      <input class="field" id="up-bearer" type="password" name="bearer" autocomplete="off" placeholder="e.g. a long-lived access token"{{template "invalid" ($.Data.Form.Err "server" "" "bearer")}}>
+      <input class="field" id="up-bearer" type="password" name="bearer" autocomplete="new-password" placeholder="e.g. a long-lived access token"{{template "invalid" ($.Data.Form.Err "server" "" "bearer")}}>
       {{template "fielderr" ($.Data.Form.Err "server" "" "bearer")}}
     </div>
     {{if $.User.Admin}}

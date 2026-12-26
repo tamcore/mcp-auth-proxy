@@ -109,10 +109,12 @@ func (ui *WebUI) whitelistFor(w http.ResponseWriter, r *http.Request, user *stor
 // ruleForm is the open form. shown has the patterns on it that the rule does not
 // have, text what the user entered as a new one, invalid why it was refused.
 type ruleForm struct {
-	rule    *store.ToolRule
-	shown   []store.ToolPattern
-	text    string
-	invalid *fieldError
+	editing   *view.RuleEdit
+	previewed bool
+	rule      *store.ToolRule
+	shown     []store.ToolPattern
+	text      string
+	invalid   *fieldError
 	// warning says what changed in the selection since the user saw it. unseen
 	// has the submitted values of the patterns that this is about: a preview of
 	// another pattern does not count as a review of them.
@@ -133,7 +135,7 @@ func (ui *WebUI) renderWhitelist(w http.ResponseWriter, user *store.User, list *
 		data.Editor = &view.RuleEditor{ID: open.ID, Name: open.Name, AllKeys: open.AllKeys,
 			Keys: list.keyChoices(open), Servers: list.toolChoices(open, list.catalog()),
 			Patterns: list.patternRows(form), PatternText: form.text, Warning: form.warning,
-			Conditions: list.conditionCards(form)}
+			Conditions: list.conditionCards(form), Editing: form.editing, Previewed: form.previewed}
 		data.Editor.Sample = list.sample(form, data.Editor.Conditions)
 		if form.invalid != nil {
 			data.Editor.Field, data.Editor.Message = form.invalid.field, form.invalid.message
@@ -245,13 +247,9 @@ func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this rule does not exist any more", http.StatusNotFound)
 		return
 	}
-	form := list.parseRule(r.PostForm, saved)
-	if text := strings.TrimSpace(r.PostForm.Get(newPatternField)); text != "" || r.PostForm.Has(previewField) {
-		ui.renderWhitelist(w, user, list, list.preview(text, form))
-		return
-	}
-	if form.sample.isAsked || form.invalid != nil {
-		ui.renderWhitelist(w, user, list, form.unsaved())
+	form, save := list.submittedRule(r.PostForm, saved)
+	if !save {
+		ui.renderWhitelist(w, user, list, form)
 		return
 	}
 	rule := form.rule

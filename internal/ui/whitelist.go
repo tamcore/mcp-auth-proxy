@@ -30,6 +30,7 @@ type RuleKey struct {
 // exact server and the tool in the form. Writes says that the server does not
 // call the tool read-only.
 type RuleTool struct {
+	EditID                    string
 	Value, Name               string
 	Missing, Selected, Writes bool
 	// Covered names the patterns for future tools that also allow the tool with
@@ -60,6 +61,7 @@ type RuleMisfit struct{ Name, Why string }
 // Required and Optional count the tools whose calls always or not always have
 // all of the fields.
 type RuleConditions struct {
+	EditID             string
 	Server, Conditions string
 	Tools              []RuleTool
 	Patterns           []RulePattern
@@ -83,6 +85,7 @@ type RuleSample struct {
 // server and the shown Matches in the form. Future says that it also covers
 // tools that the server offers later; without it, the pattern is not saved.
 type RulePattern struct {
+	EditID          string
 	Value, Name     string
 	Matches         []RuleTool
 	Problem         string
@@ -112,6 +115,8 @@ type RuleServer struct {
 // RuleEditor is the form for one rule; ID is empty for a new one. After a
 // refused submission it has the input and the error at its field.
 type RuleEditor struct {
+	Editing     *RuleEdit
+	Previewed   bool
 	ID, Name    string
 	AllKeys     bool
 	Keys        []RuleKey
@@ -131,4 +136,12 @@ func (e RuleEditor) Err(field string) string {
 		return ""
 	}
 	return e.Message
+}
+
+// RuleEdit is one draft replacement within the open rule. A group shares
+// conditions across the checked tools and patterns in Entries.
+type RuleEdit struct {
+	ID, Server, Text string
+	Group, Future    bool
+	Entries          []string
 }

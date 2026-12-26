@@ -138,9 +138,11 @@ func (l *whitelist) replacement(p store.ToolPattern, text string) (store.ToolPat
 // back into a wildcard: tools may have been deliberately left out.
 func (l *whitelist) replaceEntries(form *ruleForm, target, next store.ToolPattern) string {
 	rule := *form.rule
+	sample := form.sample
 	rule.Patterns = make([]store.ToolPattern, 0, len(form.rule.Patterns))
 	for _, p := range form.rule.Patterns {
 		if inEdit(target, p) {
+			old := p
 			if target.Pattern == "" {
 				p.Conditions = next.Conditions
 			} else {
@@ -155,12 +157,14 @@ func (l *whitelist) replaceEntries(form *ruleForm, target, next store.ToolPatter
 			case len(tools) == 0:
 				return "No available tool matches " + p.Pattern + "."
 			}
+			sample.refreshExample(old, p, tools)
 		}
 		if !slices.Contains(rule.Patterns, p) {
 			rule.Patterns = append(rule.Patterns, p)
 		}
 	}
 	form.shown = updatedPreviews(form, target, next)
+	form.sample = sample
 	form.rule = &rule
 	return ""
 }

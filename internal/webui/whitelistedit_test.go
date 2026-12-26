@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/config"
@@ -63,15 +64,16 @@ func TestEditOnlyCheckedEntriesOfOneGroup(t *testing.T) {
 func TestEntryEditFailsAsAUnit(t *testing.T) {
 	l, p := editFixture()
 	old := []store.ToolPattern{p, exactly(p, writeRefTool)}
+	sample := sampleCall{tool: p.Server + toolselect.Sep + p.Pattern, arguments: exampleFor(firstRepo), isFilled: true}
 	id, one := l.editID(exactly(p, "")), l.editID(p)
 	for _, tc := range []struct{ id, text string }{
 		{id, ""}, {id, "(bad)"}, {id, `(ref="main")`}, // ref fits only the first tool
 		{one, "Github__read"}, {one, "Github__*" + nextRepo}, {one, "Github__absent" + nextRepo},
 		{one, "elsewhere__read" + nextRepo}, {"stale", nextRepo},
 	} {
-		form := &ruleForm{rule: &store.ToolRule{Patterns: slices.Clone(old)}}
+		form := &ruleForm{rule: &store.ToolRule{Patterns: slices.Clone(old)}, sample: sample}
 		got := l.editEntry(form, url.Values{editingField: {tc.id}, replacementField: {tc.text}})
-		if got.invalid == nil || !slices.Equal(got.rule.Patterns, old) || len(got.rule.Tools) != 0 {
+		if got.invalid == nil || !slices.Equal(got.rule.Patterns, old) || len(got.rule.Tools) != 0 || got.sample != sample {
 			t.Errorf("invalid edit %q changed the rule or showed no error", tc.text)
 		}
 	}
@@ -80,6 +82,43 @@ func TestEntryEditFailsAsAUnit(t *testing.T) {
 	got := l.editEntry(form, url.Values{editingField: {id}, replacementField: {nextRepo}})
 	if got.invalid == nil || !slices.Equal(got.rule.Patterns, old) {
 		t.Error("edited a replaced provider")
+	}
+}
+
+func TestEditRefreshesOnlyTheAffectedExample(t *testing.T) {
+	l, p := editFixture()
+	prefix := p.Server + toolselect.Sep
+	read, write := prefix+p.Pattern, prefix+writeRefTool
+	old, next := exampleFor(firstRepo), exampleFor(nextRepo)
+	posted := strings.ReplaceAll(old, "\n", "\r\n")
+	other := exactly(p, listRefsTool)
+	other.Conditions = `(repo="three")`
+	for _, tc := range []struct {
+		name, pattern, replacement, tool, input, wantTool, wantInput string
+	}{
+		{"shared conditions", "", nextRepo, read, posted, read, next},
+		{"one tool", p.Pattern, read + nextRepo, read, old, read, next},
+		{"change the tool", p.Pattern, write + nextRepo, read, posted, write, next},
+		{"narrower pattern", "*", prefix + "w*" + nextRepo, read, posted, write, next},
+		{"keep matching tool", "*", prefix + "*" + nextRepo, write, old, write, next},
+		{"another tool", writeRefTool, write + nextRepo, read, posted, read, posted},
+		{"custom JSON formatting", "", nextRepo, read, `{"repo":"one"}`, read, `{"repo":"one"}`},
+		{"empty user input", "", nextRepo, read, "", read, ""},
+		{"unfinished JSON", "", nextRepo, read, "{", read, "{"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := exactly(p, tc.pattern)
+			entries := []store.ToolPattern{other, p, exactly(p, writeRefTool)}
+			if toolselect.IsPattern(tc.pattern) {
+				entries = []store.ToolPattern{other, target}
+			}
+			form := &ruleForm{rule: &store.ToolRule{Patterns: entries},
+				sample: sampleCall{tool: tc.tool, arguments: tc.input, isFilled: true}}
+			got := l.editEntry(form, url.Values{editingField: {l.editID(target)}, replacementField: {tc.replacement}})
+			if got.invalid != nil || got.sample.tool != tc.wantTool || got.sample.arguments != tc.wantInput {
+				t.Errorf("unexpected sample after edit: %+v", got.sample)
+			}
+		})
 	}
 }
 

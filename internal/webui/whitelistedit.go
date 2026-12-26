@@ -164,7 +164,9 @@ func (l *whitelist) replaceEntries(form *ruleForm, target, next store.ToolPatter
 		}
 	}
 	form.shown = updatedPreviews(form, target, next)
-	form.sample = sample
+	if !l.allowsSample(&rule, form.sample) {
+		form.sample = sample
+	}
 	form.rule = &rule
 	return ""
 }

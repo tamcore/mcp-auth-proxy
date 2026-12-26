@@ -91,6 +91,13 @@ func exampleFor(text string) string {
 	return string(out)
 }
 
+// allowsSample reports whether the rule allows the call as it is.
+func (l *whitelist) allowsSample(rule *store.ToolRule, s sampleCall) bool {
+	call := view.RuleSample{Tool: s.tool, Arguments: s.arguments}
+	l.judge(rule, &call)
+	return call.IsAllowed
+}
+
 // judge decides like the gate, but with the form instead of the saved rules.
 func (l *whitelist) judge(rule *store.ToolRule, out *view.RuleSample) {
 	out.IsChecked = true

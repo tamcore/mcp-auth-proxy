@@ -106,11 +106,12 @@
       <div class="mt-4 scroll-mt-4" id="patterns">
         <label class="field-label" for="new-pattern">Select by pattern</label>
         <div class="flex items-center gap-2">
-          <input class="field min-w-0 flex-1 font-mono" id="new-pattern" type="text" name="new_pattern" value="{{.PatternText}}" maxlength="2304" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github__list_*"{{template "invalid" (.Err "new_pattern")}}>
+          <input class="field min-w-0 flex-1 font-mono" id="new-pattern" type="text" name="new_pattern" value="{{.PatternText}}" maxlength="2304" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="server__list_*"{{template "invalid" (.Err "new_pattern")}}>
           <button class="btn-ghost shrink-0" name="preview" value="1" formaction="/portal/whitelist#patterns" data-rule-preview>Select matches</button>
         </div>
         {{template "fielderr" (.Err "new_pattern")}}
-        <p class="muted mt-1"><code class="font-mono">*</code> stands for any characters in the name of a tool. <code class="font-mono">server__*</code> selects all tools of a server. This selects the tools above and saves nothing yet. Add conditions to compare arguments, for example <code class="font-mono wrap-anywhere">github__list_*(owner="me", repo~="mcp-*")</code>: <code class="font-mono">=</code> is exactly this text, <code class="font-mono">~=</code> a pattern.</p>
+        <p class="muted mt-1">Replace <code class="font-mono">server</code> with the name shown above, including capitalization. <code class="font-mono">*</code> matches any part of a tool name. <code class="font-mono">server__*</code> selects all tools on that server. Selecting matches saves nothing yet.</p>
+        <p class="muted mt-1">To limit calls by their arguments, use a pattern like <code class="font-mono wrap-anywhere">server__list_*(owner="me", repo~="mcp-*")</code>. Use <code class="font-mono">=</code> for exact text and <code class="font-mono">~=</code> for a pattern.</p>
         {{template "choiceerr" (.Err "pattern")}}
         {{with .Warning}}<p class="alert-error mt-2" role="alert" data-testid="rule-warning">{{.}}</p>{{end}}
         {{if .Patterns}}

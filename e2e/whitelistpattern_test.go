@@ -22,6 +22,26 @@ func openRuleForm(t *testing.T, page playwright.Page) {
 	must(t, checkbox(page, "ChatGPT").Check())
 }
 
+func TestUIWhitelistPatternSuggestsServerCase(t *testing.T) {
+	page, _ := forgePortal(t, playwright.BrowserNewContextOptions{}, repoForge(t), "ChatGPT")
+	openRuleForm(t, page)
+	const conditions = `(owner="tamcore", repo="packtrace")`
+	const wrong = "Github__*" + conditions
+	input := page.Locator("#new-pattern")
+	must(t, input.Fill(wrong))
+	must(t, clickButton(page, selectMatches))
+	must(t, expect.Locator(page.Locator("#form-error")).ToHaveText(
+		`Server names are case-sensitive. Start the pattern with "github__".`))
+	must(t, expect.Locator(input).ToHaveValue(wrong))
+	must(t, expect.Locator(checkbox(page, "ChatGPT")).ToBeChecked())
+	must(t, expect.Locator(page.Locator("[data-rule-save]")).ToBeDisabled())
+
+	must(t, input.Fill(forgeServer+"__*"+conditions))
+	must(t, clickButton(page, selectMatches))
+	must(t, expect.Locator(page.Locator(ruleSummary)).ToHaveText("1 client · 3 tools with conditions · Until removed"))
+	must(t, expect.Locator(page.GetByTestId("no-rules")).ToBeVisible())
+}
+
 func TestUIWhitelistPatternSelectsAndFollows(t *testing.T) {
 	page, clients := whitelistPortal(t, playwright.BrowserNewContextOptions{}, "ChatGPT", "Cursor")
 	failOnPageError(t, page)

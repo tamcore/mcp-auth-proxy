@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -74,11 +73,7 @@ func auditGC(t *testing.T, st *Store, ctx context.Context, now time.Time, u *Use
 
 func TestUserUpstreamCRUD(t *testing.T) {
 	ctx := context.Background()
-	st, err := Open(ctx, filepath.Join(t.TempDir(), "proxy.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
+	st := openTest(t)
 	now := nowUTC()
 	u := &User{ID: "u_1", Username: "alice", PasswordHash: "x", CreatedAt: now}
 	if err := st.CreateUser(ctx, u); err != nil {
@@ -97,11 +92,25 @@ func TestUserUpstreamCRUD(t *testing.T) {
 	if err := st.CreateUserUpstream(ctx, up); err == nil {
 		t.Fatal("duplicate name must fail")
 	}
+	// Two edits probed different endpoints for the same row. Only the first
+	// to save may replace it.
+	next := &UserUpstream{ID: "us_new", UserID: u.ID, URL: "https://new.example/mcp"}
+	if err := st.ReplaceUserUpstreamURL(ctx, up.ID, next); err != nil {
+		t.Fatal(err)
+	}
+	stale := &UserUpstream{ID: "us_late", UserID: u.ID, URL: "https://late.example/mcp"}
+	if err := st.ReplaceUserUpstreamURL(ctx, up.ID, stale); err != ErrNotFound {
+		t.Fatalf("stale edit: %v", err)
+	}
+	name, address, err := st.UserUpstreamURL(ctx, u.ID, next.ID)
+	if err != nil || name != up.Name || address != next.URL {
+		t.Fatalf("replacement lost: %v", err)
+	}
 	// delete scoped to owner
-	if err := st.DeleteUserUpstream(ctx, "u_other", up.ID); err != ErrNotFound {
+	if err := st.DeleteUserUpstream(ctx, "u_other", next.ID); err != ErrNotFound {
 		t.Fatalf("other user delete: %v", err)
 	}
-	if err := st.DeleteUserUpstream(ctx, u.ID, up.ID); err != nil {
+	if err := st.DeleteUserUpstream(ctx, u.ID, next.ID); err != nil {
 		t.Fatal(err)
 	}
 }

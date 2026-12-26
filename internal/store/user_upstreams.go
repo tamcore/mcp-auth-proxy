@@ -128,3 +128,65 @@ func scanUserUpstream(sc scanner) (*UserUpstream, error) {
 	}
 	return &u, nil
 }
+
+// A URL edit must target an owned HTTP server, never a command. An empty
+// command slice is encoded as null or [] by CreateUserUpstream.
+const ownedURL = `user_id = ? AND id = ? AND url <> '' AND command IN ('null', '[]')`
+
+// UserUpstreamURL returns the name and address for an edit, without loading
+// credentials that should never be sent to a replacement server.
+func (s *Store) UserUpstreamURL(ctx context.Context, userID, id string) (name, address string, err error) {
+	err = scanOne(ctx, s, `SELECT name, url FROM user_upstreams WHERE `+ownedURL, []any{userID, id}, &name, &address)
+	return name, address, err
+}
+
+// ReplaceUserUpstreamURL moves the owner's server and its saved grants together.
+// Pending requests close in the same transaction. A new ID keeps in-flight
+// calls and stale forms tied to the old endpoint.
+func (s *Store) ReplaceUserUpstreamURL(ctx context.Context, oldID string, next *UserUpstream) error {
+	if next.ID == "" || next.ID == oldID || next.URL == "" || len(next.Command) != 0 {
+		return fmt.Errorf("store: expected a URL server with a fresh ID")
+	}
+	hdr, err := json.Marshal(next.Headers)
+	if err != nil {
+		return fmt.Errorf("store: marshal headers: %w", err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin URL change: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var name string
+	err = tx.QueryRowContext(ctx, `UPDATE user_upstreams SET id = ?, url = ?, headers = ? WHERE `+ownedURL+
+		` RETURNING name`, next.ID, next.URL, string(hdr), next.UserID, oldID).Scan(&name)
+	if isNoRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("store: replace user upstream URL: %w", err)
+	}
+
+	before, after := config.UpstreamConfig{OwnID: oldID}, next.Config()
+	const ownerKeys = `SELECT id FROM keys WHERE user_id = ?1`
+	oldScope := Scope{Provider: before.Provider(), Server: name}
+	if err := retirePending(ctx, tx, ownerKeys, next.UserID, oldScope, nowUTC()); err != nil {
+		return err
+	}
+
+	// Only change the provider. Keep session deadlines, key selections,
+	// patterns and conditions exactly as the owner chose them.
+	const ruleEntries = ` SET provider = ? WHERE provider = ? AND server = ?
+    AND rule_id IN (SELECT id FROM tool_rules WHERE user_id = ?)`
+	for _, q := range []string{
+		`UPDATE sessions SET provider = ? WHERE provider = ? AND server = ?
+    AND key_id IN (SELECT id FROM keys WHERE user_id = ?)`,
+		`UPDATE tool_rule_tools` + ruleEntries,
+		`UPDATE tool_rule_patterns` + ruleEntries,
+		`UPDATE tool_rule_conditions` + ruleEntries,
+	} {
+		if _, err := tx.ExecContext(ctx, q, after.Provider(), before.Provider(), name, next.UserID); err != nil {
+			return fmt.Errorf("store: move server permissions: %w", err)
+		}
+	}
+	return tx.Commit()
+}

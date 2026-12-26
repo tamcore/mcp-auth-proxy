@@ -3,6 +3,7 @@ package webui
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -68,16 +69,10 @@ func (ui *WebUI) handleAddUpstream(w http.ResponseWriter, r *http.Request) {
 		invalid = ui.checkOwnServer(r, user, up)
 	}
 	if invalid != nil {
-		values, omitted := repeatableServer(r.PostForm)
-		if len(omitted) > 0 {
-			invalid.message += " Enter again what can have a secret: " + strings.Join(omitted, ", ") + "."
-		}
-		ui.refuseForm(w, r, user, serverForm, "", *invalid, values)
+		ui.refuseServer(w, r, user, serverForm, "", *invalid)
 		return
 	}
-	id := make([]byte, 8)
-	_, _ = rand.Read(id)
-	up.ID, up.UserID = "us_"+hex.EncodeToString(id), user.ID
+	up.ID, up.UserID = newServerID(), user.ID
 	if err := ui.store.CreateUserUpstream(r.Context(), up); err != nil {
 		ui.logger.Error("save own upstream", "user", user.Username, "error", err)
 		http.Error(w, "could not save the server", http.StatusInternalServerError)
@@ -85,6 +80,70 @@ func (ui *WebUI) handleAddUpstream(w http.ResponseWriter, r *http.Request) {
 	}
 	ui.upstreamsChanged(user.ID)
 	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+func newServerID() string {
+	id := make([]byte, 8)
+	_, _ = rand.Read(id)
+	return "us_" + hex.EncodeToString(id)
+}
+
+func (ui *WebUI) handleEditUpstreamURL(w http.ResponseWriter, r *http.Request) {
+	user, ok := ui.sessions.Require(w, r, ui.store)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil || r.PostForm.Get(commandField) != "" {
+		http.Error(w, "invalid URL edit", http.StatusBadRequest)
+		return
+	}
+	id := r.PostForm.Get("id")
+	name, oldURL, err := ui.store.UserUpstreamURL(r.Context(), user.ID, id)
+	if err != nil {
+		ui.editServerError(w, err)
+		return
+	}
+	// The name belongs to the saved server. Only use credentials supplied
+	// with this edit, including for the probe.
+	r.PostForm.Set(nameField, name)
+	next, invalid := parseOwnServer(r.PostForm, false)
+	if invalid == nil {
+		if next.URL == oldURL {
+			invalid = &fieldError{urlField, "Enter a different URL."}
+		} else {
+			invalid = ui.checkServerURL(r, user, next)
+		}
+	}
+	if invalid != nil {
+		ui.refuseServer(w, r, user, "edit-url", id, *invalid)
+		return
+	}
+	next.ID, next.UserID = newServerID(), user.ID
+	if err := ui.store.ReplaceUserUpstreamURL(r.Context(), id, next); err != nil {
+		ui.editServerError(w, err)
+		return
+	}
+	ui.upstreamsChanged(user.ID)
+	ui.logger.Info("own upstream URL changed", "user", user.Username, "upstream", name, "url", scrub.URL(next.URL))
+	http.Redirect(w, r, "/#servers", http.StatusSeeOther)
+}
+
+func (ui *WebUI) editServerError(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		http.Error(w, "server not found or already changed", http.StatusNotFound)
+		return
+	}
+	ui.logger.Error("edit own upstream", "error", err)
+	http.Error(w, "could not edit the server", http.StatusInternalServerError)
+}
+
+func (ui *WebUI) refuseServer(w http.ResponseWriter, r *http.Request, user *store.User,
+	form, id string, invalid fieldError) {
+	values, omitted := repeatableServer(r.PostForm)
+	if len(omitted) > 0 {
+		invalid.message += " Enter again what can have a secret: " + strings.Join(omitted, ", ") + "."
+	}
+	ui.refuseForm(w, r, user, form, id, invalid, values)
 }
 
 // repeatableServer returns the input that a refused form may show again, and
@@ -130,6 +189,14 @@ func (ui *WebUI) checkOwnServer(r *http.Request, user *store.User, up *store.Use
 	}
 	if up.URL == "" {
 		return nil
+	}
+	return ui.checkServerURL(r, user, up)
+}
+
+func (ui *WebUI) checkServerURL(r *http.Request, user *store.User, up *store.UserUpstream) *fieldError {
+	u, err := url.Parse(up.URL)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return &fieldError{urlField, "Enter the URL of the server, starting with https:// or http://."}
 	}
 	if err := ui.probeMCP(r.Context(), up); err != nil {
 		ui.logger.Warn("own upstream is not an MCP server", "user", user.Username, "upstream", up.Name,

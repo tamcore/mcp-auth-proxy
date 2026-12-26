@@ -130,3 +130,96 @@ func mustURL(t *testing.T, raw string) *url.URL {
 	must(t, err)
 	return u
 }
+
+func TestUIEditServerURLOnPhone(t *testing.T) {
+	old := httpMCPUpstream(t)
+	page, clients := forgePortal(t, playwright.BrowserNewContextOptions{}, old, "laptop")
+	if got := upstreamTools(t, clients[0]); !strings.Contains(got, "github__ping") {
+		t.Fatalf("before edit: %q", got)
+	}
+	must(t, page.SetViewportSize(375, 800))
+	gotoPath(t, page, "/")
+	row := page.GetByTestId("server").Filter(playwright.LocatorFilterOptions{Has: page.Locator("[data-tools=github]")})
+	must(t, row.GetByText("Edit URL").Click())
+	address := row.Locator("input[name=url]")
+	must(t, expect.Locator(address).ToHaveValue(old))
+	must(t, address.Fill("http://127.0.0.1:1/mcp"))
+	must(t, row.GetByText("Save URL").Click())
+	must(t, expect.Locator(address).ToBeFocused())
+	must(t, expect.Locator(row.Locator("#form-error")).ToContainText("MCP server"))
+	fits, err := page.Evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+	must(t, err)
+	if fits != true {
+		t.Fatal("the open URL editor scrolls sideways")
+	}
+	next := forgeUpstream(t)
+	must(t, address.Fill(next))
+	must(t, row.GetByText("Save URL").Click())
+	must(t, expect.Locator(row.Locator("code")).ToHaveText(next))
+	if got := upstreamTools(t, clients[0]); !strings.Contains(got, "github__"+searchTool) ||
+		strings.Contains(got, "github__ping") {
+		t.Fatalf("same client after edit: %q", got)
+	}
+}
+
+func moveForge(t *testing.T, page playwright.Page) {
+	t.Helper()
+	next := forgeUpstream(t)
+	row := page.GetByTestId("server").Filter(playwright.LocatorFilterOptions{Has: page.Locator("[data-tools=github]")})
+	must(t, row.GetByText("Edit URL").Click())
+	must(t, row.Locator("input[name=url]").Fill(next))
+	must(t, row.GetByText("Save URL").Click())
+	must(t, expect.Locator(row.Locator("code")).ToHaveText(next))
+}
+
+// Two connected clients use different grants on the same GitHub server.
+func TestUIEditServerURLKeepsSessionAndWhitelist(t *testing.T) {
+	page, clients := whitelistPortal(t, playwright.BrowserNewContextOptions{}, "ChatGPT", "Cursor")
+	openRuleForm(t, page)
+	must(t, checkbox(page, forgeServer+"__"+searchTool).Check())
+	must(t, page.Locator("[data-rule-save]").Click())
+	must(t, expect.Locator(ruleRow(page, digestName)).ToBeVisible())
+	gotoPath(t, page, "/")
+	key := page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: "Cursor"})
+	openManage(t, key)
+	authorizeNow(t, key, "github only")
+	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("github authorized until"))
+	end := sessionEnd(t, key, forgeServer)
+	forgeCall(t, clients[0], searchTool, true)
+	forgeCall(t, clients[1], writeTool, true)
+
+	moveForge(t, page)
+	forgeCall(t, clients[0], searchTool, true)
+	forgeCall(t, clients[1], writeTool, true)
+	forgeCall(t, clients[0], writeTool, false)
+	if !sessionEnd(t, key, forgeServer).Equal(end) {
+		t.Error("the move changed the session expiry")
+	}
+}
+
+func TestUIEditServerURLRetiresPendingRequest(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	uiSetPushTarget(t, e, page)
+	uiAddServer(t, page, forgeServer, forgeUpstream(t))
+	sess := e.mcpClient(t, uiNewToken(t, page, "laptop"))
+	forgeCall(t, sess, searchTool, false)
+	e.ntfy.waitFor(t, 1)
+	stale := actionURL(t, e.ntfy, "Approve")
+	gotoPath(t, page, "/")
+	must(t, expect.Locator(page.GetByTestId("pending")).ToHaveCount(1))
+	moveForge(t, page)
+	must(t, expect.Locator(page.GetByTestId("pending")).ToHaveCount(0))
+	resp, err := e.client.Post(stale, "", nil)
+	must(t, err)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 410 {
+		t.Fatalf("old approval: status %d, want 410", resp.StatusCode)
+	}
+	forgeCall(t, sess, searchTool, false)
+	e.ntfy.waitFor(t, 2)
+	if actionURL(t, e.ntfy, "Approve") == stale {
+		t.Error("the next call reused the old request")
+	}
+}

@@ -43,7 +43,7 @@ type WebUI struct {
 	// Devices sends Web Push; nil hides device subscriptions.
 	Devices Devices
 
-	// OnUpstreamsChanged runs after a user added or deleted an own upstream, or
+	// OnUpstreamsChanged runs after a user added, edited or deleted an own upstream, or
 	// linked or unlinked an OAuth one.
 	OnUpstreamsChanged func(userID string)
 	// Processes tracks the stdio servers that a page starts, so that they end
@@ -101,6 +101,7 @@ func (ui *WebUI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /portal/key/end-session", ui.handleEndKeySession)
 	mux.HandleFunc("POST /portal/key/authorize", ui.handleAuthorizeKey)
 	mux.HandleFunc("POST /portal/upstream", ui.handleAddUpstream)
+	mux.HandleFunc("POST /portal/upstream/url", ui.handleEditUpstreamURL)
 	mux.HandleFunc("POST /portal/upstream/delete", ui.handleDeleteUpstream)
 	mux.HandleFunc("POST /portal/pending/{id}/approve-all", ui.handleApproveAll)
 	mux.HandleFunc("GET "+whitelistPath, ui.handleWhitelist)

@@ -14,6 +14,13 @@ const (
 	replacementInput   = "#replacement"
 )
 
+func editDigest(t *testing.T, page playwright.Page) playwright.Locator {
+	t.Helper()
+	row := ruleRow(page, digestName)
+	must(t, row.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: "Edit " + digestName}).Click())
+	return row
+}
+
 func TestUIWhitelistEditSharedConditions(t *testing.T) {
 	page, _ := forgePortal(t, playwright.BrowserNewContextOptions{}, repoForge(t), "ChatGPT")
 	failOnPageError(t, page)
@@ -21,8 +28,7 @@ func TestUIWhitelistEditSharedConditions(t *testing.T) {
 	must(t, withConditions(page, reviewTool).Uncheck())
 	must(t, clickButton(page, addRule))
 
-	row := ruleRow(page, digestName)
-	must(t, row.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: "Edit"}).Click())
+	row := editDigest(t, page)
 
 	const after = `(owner="tamcore", repo="packtrace")`
 	edit, input := card.GetByText("Edit conditions"), page.Locator(replacementInput)
@@ -65,8 +71,7 @@ func TestUIWhitelistEditFuturePatternWithoutScript(t *testing.T) {
 	must(t, checkbox(page, forgeServer+"__"+pullsTool).Uncheck())
 	must(t, clickButton(page, addRule))
 
-	row := ruleRow(page, digestName)
-	must(t, row.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: "Edit"}).Click())
+	row := editDigest(t, page)
 	must(t, pattern.GetByText("Edit pattern").Click())
 	input := page.Locator(replacementInput)
 	must(t, expect.Locator(input).ToHaveValue(listPattern))
@@ -91,8 +96,7 @@ func TestUIWhitelistEditOneSearch(t *testing.T) {
 	must(t, page.Locator("#new-pattern").Fill(old))
 	must(t, clickButton(page, selectMatches))
 	must(t, clickButton(page, addRule))
-	row := ruleRow(page, digestName)
-	must(t, row.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: "Edit"}).Click())
+	row := editDigest(t, page)
 	must(t, clickButton(page, "Edit tool "+search))
 	input := page.Locator(replacementInput)
 	must(t, expect.Locator(input).ToHaveValue(old))

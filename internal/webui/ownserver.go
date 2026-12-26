@@ -15,9 +15,12 @@ import (
 )
 
 const (
-	serverForm   = "server"
-	commandField = "command"
-	bearerField  = "bearer"
+	serverForm          = "server"
+	commandField        = "command"
+	bearerField         = "bearer"
+	preserveField       = "preserve_credentials"
+	confirmField        = "current"
+	authorizationHeader = "Authorization"
 )
 
 // fieldError is an input error that the user can correct at a field.
@@ -46,7 +49,7 @@ func parseOwnServer(f url.Values, admin bool) (*store.UserUpstream, *fieldError)
 		up.Command = strings.Fields(command)
 	}
 	if bearer != "" {
-		up.Headers = map[string]string{"Authorization": "Bearer " + bearer}
+		up.Headers = map[string]string{authorizationHeader: "Bearer " + bearer}
 	}
 	return up, nil
 }
@@ -103,16 +106,19 @@ func (ui *WebUI) handleEditUpstreamURL(w http.ResponseWriter, r *http.Request) {
 		ui.editServerError(w, err)
 		return
 	}
-	// The name belongs to the saved server. Only use credentials supplied
-	// with this edit, including for the probe.
+	// The name belongs to the saved server. Resolve credentials before the
+	// probe so it uses exactly the headers we would save.
 	r.PostForm.Set(nameField, name)
 	next, invalid := parseOwnServer(r.PostForm, false)
+	if invalid == nil && next.URL == oldURL {
+		invalid = &fieldError{urlField, "Enter a different URL."}
+	}
+	preserve := r.PostForm.Has(preserveField)
+	if invalid == nil && preserve && !ui.preserveBearer(w, r, user, id, next) {
+		return
+	}
 	if invalid == nil {
-		if next.URL == oldURL {
-			invalid = &fieldError{urlField, "Enter a different URL."}
-		} else {
-			invalid = ui.checkServerURL(r, user, next)
-		}
+		invalid = ui.checkServerURL(r, user, next, preserve)
 	}
 	if invalid != nil {
 		ui.refuseServer(w, r, user, "edit-url", id, *invalid)
@@ -124,8 +130,49 @@ func (ui *WebUI) handleEditUpstreamURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.upstreamsChanged(user.ID)
-	ui.logger.Info("own upstream URL changed", "user", user.Username, "upstream", name, "url", scrub.URL(next.URL))
+	ui.logger.Info("own upstream URL changed", "user", user.Username, "upstream", name,
+		"url", scrub.URL(next.URL), "preserved_credentials", preserve)
 	http.Redirect(w, r, "/#servers", http.StatusSeeOther)
+}
+
+func isBearer(header string) bool {
+	token, ok := strings.CutPrefix(header, "Bearer ")
+	return ok && strings.TrimSpace(token) != ""
+}
+
+// A portal session alone must not be enough to send a saved token elsewhere.
+// Confirm the owner's password before reading the header or probing the URL.
+func (ui *WebUI) preserveBearer(w http.ResponseWriter, r *http.Request, user *store.User,
+	id string, next *store.UserUpstream) bool {
+	refuse := func(field, message string) bool {
+		ui.refuseServer(w, r, user, "edit-url", id, fieldError{field, message})
+		return false
+	}
+	if !slices.Equal(r.PostForm[preserveField], []string{"1"}) || next.Headers != nil {
+		return refuse(bearerField, "Choose Preserve credentials or enter a new bearer token.")
+	}
+	password := r.PostForm.Get(confirmField)
+	if password == "" {
+		return refuse(confirmField, "Enter your current password to preserve credentials.")
+	}
+	status, msg := ui.confirmPassword(r, user, password)
+	if status == http.StatusBadRequest {
+		return refuse(confirmField, msg)
+	}
+	if status != http.StatusOK {
+		http.Error(w, msg, status)
+		return false
+	}
+	header, err := ui.store.UserUpstreamAuthorization(r.Context(), user.ID, id)
+	if err != nil {
+		ui.editServerError(w, err)
+		return false
+	}
+	if !isBearer(header) {
+		return refuse(bearerField, "This server has no saved bearer token.")
+	}
+	next.Headers = map[string]string{authorizationHeader: header}
+	return true
 }
 
 func (ui *WebUI) editServerError(w http.ResponseWriter, err error) {
@@ -190,17 +237,20 @@ func (ui *WebUI) checkOwnServer(r *http.Request, user *store.User, up *store.Use
 	if up.URL == "" {
 		return nil
 	}
-	return ui.checkServerURL(r, user, up)
+	return ui.checkServerURL(r, user, up, false)
 }
 
-func (ui *WebUI) checkServerURL(r *http.Request, user *store.User, up *store.UserUpstream) *fieldError {
+func (ui *WebUI) checkServerURL(r *http.Request, user *store.User, up *store.UserUpstream, preserved bool) *fieldError {
 	u, err := url.Parse(up.URL)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return &fieldError{urlField, "Enter the URL of the server, starting with https:// or http://."}
 	}
 	if err := ui.probeMCP(r.Context(), up); err != nil {
-		ui.logger.Warn("own upstream is not an MCP server", "user", user.Username, "upstream", up.Name,
-			"error", scrub.Error(err))
+		ui.logger.Warn("own upstream check failed", "user", user.Username, "upstream", up.Name,
+			"url", scrub.URL(up.URL), "preserved_credentials", preserved, "error", scrub.Error(err))
+		if errors.Is(err, scrub.StatusError(http.StatusUnauthorized)) {
+			return &fieldError{bearerField, "The server requires authentication (HTTP 401). Check the bearer token."}
+		}
 		return &fieldError{urlField, "This address did not answer as an MCP server."}
 	}
 	return nil

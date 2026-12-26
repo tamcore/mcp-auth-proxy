@@ -101,6 +101,7 @@ func (ui *WebUI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /portal/key/end-session", ui.handleEndKeySession)
 	mux.HandleFunc("POST /portal/key/authorize", ui.handleAuthorizeKey)
 	mux.HandleFunc("POST /portal/upstream", ui.handleAddUpstream)
+	mux.Handle("GET /portal/upstream/url", http.RedirectHandler("/#servers", http.StatusSeeOther))
 	mux.HandleFunc("POST /portal/upstream/url", ui.handleEditUpstreamURL)
 	mux.HandleFunc("POST /portal/upstream/delete", ui.handleDeleteUpstream)
 	mux.HandleFunc("POST /portal/pending/{id}/approve-all", ui.handleApproveAll)

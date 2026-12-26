@@ -292,9 +292,24 @@
           </div>
           <div>
             <label class="field-label" for="edit-bearer-{{.ID}}">Bearer token <span class="muted">(optional)</span></label>
-            <input class="field" id="edit-bearer-{{.ID}}" type="password" name="bearer" autocomplete="off" aria-describedby="token-note-{{.ID}}">
-            <p class="muted mt-1 text-xs" id="token-note-{{.ID}}">Enter a token if the new server needs one. The old token won’t be reused.</p>
+            {{$tokenError := $.Data.Form.Err "edit-url" .ID "bearer"}}
+            <input class="field" id="edit-bearer-{{.ID}}" type="password" name="bearer" autocomplete="new-password"{{if $tokenError}}{{template "invalid" $tokenError}}{{else}} aria-describedby="token-note-{{.ID}}"{{end}}>
+            {{template "fielderr" $tokenError}}
+            <p class="muted mt-1 text-xs" id="token-note-{{.ID}}">Enter a new token without the Bearer prefix.{{if .HasBearer}} Leave blank to use the option below or to remove the token.{{end}}</p>
           </div>
+          {{if .HasBearer}}
+          <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="preserve_credentials" value="1" autocomplete="off" class="mt-0.5 size-4 shrink-0 accent-blue-700 dark:accent-blue-400">
+            <span>Preserve credentials<span class="muted block text-xs">The proxy sends your saved bearer token to the new URL during the check, even if it fails. HTTP sends it without encryption.</span></span>
+          </label>
+          <div>
+            <label class="field-label" for="edit-current-{{.ID}}">Current portal password</label>
+            {{$passwordError := $.Data.Form.Err "edit-url" .ID "current"}}
+            <input class="field" id="edit-current-{{.ID}}" type="password" name="current" autocomplete="current-password"{{if $passwordError}}{{template "invalid" $passwordError}}{{else}} aria-describedby="password-note-{{.ID}}"{{end}}>
+            {{template "fielderr" $passwordError}}
+            <p class="muted mt-1 text-xs" id="password-note-{{.ID}}">Required only when you select Preserve credentials. Enter it again on each attempt.</p>
+          </div>
+          {{end}}
           <div class="form-actions sm:col-span-2"><button type="submit" class="btn">Save URL</button></div>
         </form>
       </details>
@@ -320,7 +335,7 @@
     </div>
     <div>
       <label class="field-label" for="up-bearer">Bearer token <span class="muted">(optional, for URL)</span></label>
-      <input class="field" id="up-bearer" type="password" name="bearer" autocomplete="off" placeholder="e.g. a long-lived access token"{{template "invalid" ($.Data.Form.Err "server" "" "bearer")}}>
+      <input class="field" id="up-bearer" type="password" name="bearer" autocomplete="new-password" placeholder="e.g. a long-lived access token"{{template "invalid" ($.Data.Form.Err "server" "" "bearer")}}>
       {{template "fielderr" ($.Data.Form.Err "server" "" "bearer")}}
     </div>
     {{if $.User.Admin}}

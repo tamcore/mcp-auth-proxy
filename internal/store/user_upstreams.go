@@ -133,11 +133,19 @@ func scanUserUpstream(sc scanner) (*UserUpstream, error) {
 // command slice is encoded as null or [] by CreateUserUpstream.
 const ownedURL = `user_id = ? AND id = ? AND url <> '' AND command IN ('null', '[]')`
 
-// UserUpstreamURL returns the name and address for an edit, without loading
-// credentials that should never be sent to a replacement server.
+// UserUpstreamURL returns the name and address for an edit without credentials.
 func (s *Store) UserUpstreamURL(ctx context.Context, userID, id string) (name, address string, err error) {
 	err = scanOne(ctx, s, `SELECT name, url FROM user_upstreams WHERE `+ownedURL, []any{userID, id}, &name, &address)
 	return name, address, err
+}
+
+// UserUpstreamAuthorization reads only the owner's saved Authorization header
+// when they explicitly choose to preserve it during a URL edit.
+func (s *Store) UserUpstreamAuthorization(ctx context.Context, userID, id string) (string, error) {
+	const query = `SELECT coalesce(json_extract(headers, '$.Authorization'), '') FROM user_upstreams WHERE ` + ownedURL
+	var header string
+	err := scanOne(ctx, s, query, []any{userID, id}, &header)
+	return header, err
 }
 
 // ReplaceUserUpstreamURL moves the owner's server and its saved grants together.

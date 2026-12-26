@@ -44,7 +44,13 @@ At `{base_url}/login` a user logs in with username and password, or with a passk
 
 Config upstreams may be global or restricted via `users: [alice]`; a user's own upstreams always win over same-named global ones.
 
-To move your own server to a new address, open **MCP servers → Edit URL**, enter the full endpoint and choose **Save URL**. If the new server needs a bearer token, enter it here. The proxy never sends the saved token to the new address. If the check fails, the old address and token stay in use.
+To move your own server, open **MCP servers → Edit URL** and enter the full endpoint. Choose how to authenticate before selecting **Save URL**.
+
+- To reuse a saved bearer token, select **Preserve credentials**, leave the token field blank and enter your **current portal password**. The proxy confirms your password before it reads the token or contacts the destination. The same limit on wrong passwords applies as for a password change. The proxy sends the token to the new URL during the check, even if the check fails. Verify the destination first. Plain HTTP does not encrypt the token.
+- To replace the token, enter the new token without the `Bearer` prefix and leave **Preserve credentials** unchecked.
+- To use no token, leave the field blank and the checkbox unchecked.
+
+If the check fails, the old address and token stay in use. The form clears both password fields and resets the checkbox. To preserve the token on a retry, select the option again and confirm your password.
 
 Your keys keep the same server name and use the new endpoint on their next request. Active sessions keep their original expiry times. Whitelist rules carry over with the same keys, tool names, patterns and conditions, so only move to a server you trust. The move closes pending requests for the old endpoint. Their codes and links stop working, and the next call that needs approval can request a new code immediately. Deleting a server and adding another with the same name does not transfer permissions.
 

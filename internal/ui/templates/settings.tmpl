@@ -1,10 +1,10 @@
 {{define "content"}}{{with .Data}}
-<h1 class="text-xl font-semibold text-slate-900 dark:text-white">Settings</h1>
+<h1>Settings</h1>
 {{with .Error}}<p class="alert-error" role="alert">{{.}}</p>{{end}}
-{{with .Flash}}<p class="rounded-xl bg-teal-50 px-3 py-2 text-sm text-teal-900 ring-1 ring-teal-200 dark:bg-teal-400/10 dark:text-teal-100 dark:ring-teal-400/30" role="status">{{.}}</p>{{end}}
+{{with .Flash}}<p class="rounded-xl bg-blue-50 px-3 py-2 text-sm text-blue-900 ring-1 ring-blue-200 dark:bg-blue-400/10 dark:text-blue-100 dark:ring-blue-400/30" role="status">{{.}}</p>{{end}}
 
 <section class="card" aria-labelledby="password">
-  <h2 id="password" class="card-title">Change password</h2>
+  <h2 id="password" class="card-title">{{template "symbol" "lock"}}Change password</h2>
   <p class="muted mb-4">All your other browser sessions are logged out; this one stays.</p>
   {{if and .PasskeysEnabled .Passkeys}}<p class="mb-4 text-sm" data-testid="remaining-passkeys">These passkeys still log in after the change: {{range $i, $p := .Passkeys}}{{if $i}}, {{end}}<strong class="wrap-anywhere">{{$p.Name}}</strong>{{end}}. <a href="#passkeys">Delete</a> those that you do not trust.</p>{{end}}
   <form method="post" action="/settings/password" class="grid gap-4 sm:grid-cols-3">
@@ -25,7 +25,7 @@
 </section>
 
 <section class="card" aria-labelledby="passkeys">
-  <h2 id="passkeys" class="card-title">Passkeys</h2>
+  <h2 id="passkeys" class="card-title">{{template "symbol" "key"}}Passkeys</h2>
   {{if not .PasskeysEnabled}}
   <p class="muted">Passkeys need a base_url with a host name.</p>
   {{else}}
@@ -46,11 +46,11 @@
   <p class="mb-4 text-sm">No passkeys yet.</p>
   {{end}}
   <div class="flex flex-wrap items-end gap-3">
-    <div class="min-w-48 flex-1">
+    <div class="min-w-[min(100%,12rem)] flex-1">
       <label class="field-label" for="passkey-name">Name</label>
       <input class="field" id="passkey-name" type="text" maxlength="60" placeholder="e.g. MacBook Touch ID">
     </div>
-    <div class="min-w-48 flex-1">
+    <div class="min-w-[min(100%,12rem)] flex-1">
       <label class="field-label" for="passkey-current">Current password</label>
       <input class="field" id="passkey-current" type="password" autocomplete="current-password" aria-describedby="passkey-confirm">
     </div>
@@ -62,7 +62,7 @@
 </section>
 
 <section class="card" aria-labelledby="notify">
-  <h2 id="notify" class="card-title">Push notifications</h2>
+  <h2 id="notify" class="card-title">{{template "symbol" "bell"}}Push notifications</h2>
   <p class="mb-4 text-sm"><a href="/#pending">Open requests in the portal</a></p>
   {{if .NotifyURL}}
   <p class="mb-4 text-sm">Codes for your keys go to <code class="mono">{{.NotifyServer}}</code>, topic <code class="mono">{{.NotifyTopic}}</code>, {{if .NotifyHasToken}}with a saved access token{{else}}without an access token{{end}}.</p>
@@ -81,9 +81,9 @@
     <fieldset class="sm:col-span-3">
       <legend class="field-label">Access token</legend>
       <div class="space-y-2 text-sm">
-        {{if .NotifyHasToken}}<label class="flex items-center gap-2"><input type="radio" name="token_mode" value="keep"{{if eq .FormTokenMode "keep"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> Keep the saved token <span class="muted">(only for {{.NotifyServer}})</span></label>{{end}}
-        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="clear"{{if eq .FormTokenMode "clear"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> No token</label>
-        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="replace"{{if eq .FormTokenMode "replace"}} checked{{end}} class="accent-teal-700 dark:accent-teal-400"> Use this token:</label>
+        {{if .NotifyHasToken}}<label class="flex items-center gap-2"><input type="radio" name="token_mode" value="keep"{{if eq .FormTokenMode "keep"}} checked{{end}} class="accent-blue-700 dark:accent-blue-400"> Keep the saved token <span class="muted">(only for {{.NotifyServer}})</span></label>{{end}}
+        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="clear"{{if eq .FormTokenMode "clear"}} checked{{end}} class="accent-blue-700 dark:accent-blue-400"> No token</label>
+        <label class="flex items-center gap-2"><input type="radio" name="token_mode" value="replace"{{if eq .FormTokenMode "replace"}} checked{{end}} class="accent-blue-700 dark:accent-blue-400"> Use this token:</label>
         <input class="field" id="ntfy-token" type="password" name="token" autocomplete="off" aria-label="New access token" placeholder="tk_…">
       </div>
     </fieldset>

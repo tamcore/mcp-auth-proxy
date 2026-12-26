@@ -151,6 +151,12 @@ func TestUIPendingFirstAndKeyboardOrderWithManyKeys(t *testing.T) {
 		gotoPath(t, page, "/")
 		must(t, expect.Locator(page.Locator("main section").First()).ToHaveAttribute("data-testid", "pending"))
 		wantAllInSight(t, page, fmt.Sprintf("a request at %dpx", width))
+		after, err := page.GetByTestId("pending").Evaluate(`el =>
+  el.getBoundingClientRect().bottom <= document.querySelector("a[href='#create']").getBoundingClientRect().top`, nil)
+		must(t, err)
+		if after != true {
+			t.Errorf("%dpx: portal links precede the requests visually but follow them in the tab order", width)
+		}
 		must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: settingsLink}).Focus())
 		wantStops(t, page, "Approve echo only · 8h", "Deny", "Approve all servers · 8h",
 			"Always allow", createKeyButton, "Servers",

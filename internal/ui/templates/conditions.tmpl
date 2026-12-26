@@ -18,7 +18,7 @@
       <li class="px-3 py-1.5" data-rule-limited="{{$c.Server}}__{{.Name}}">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <label class="flex min-h-9 min-w-0 {{if .Value}}cursor-pointer {{end}}items-center gap-2">
-            {{if .Value}}<input type="checkbox" name="future" value="{{.Value}}" aria-label="{{$c.Server}}__{{.Name}} with conditions"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-teal-700 dark:accent-teal-400" data-rule-conditional>{{end}}
+            {{if .Value}}<input type="checkbox" name="future" value="{{.Value}}" aria-label="{{$c.Server}}__{{.Name}} with conditions"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-blue-700 dark:accent-blue-400" data-rule-conditional>{{end}}
             <code class="min-w-0 font-mono text-xs wrap-anywhere">{{.Name}}</code>
             {{if .Missing}}<span class="badge ml-auto">{{.Why}}</span>{{else if .Writes}}<span class="muted ml-auto shrink-0 text-xs">not read-only</span>{{end}}
           </label>
@@ -47,7 +47,7 @@
     {{range .Patterns}}
     <div class="mt-3">
       <input type="hidden" name="pattern" value="{{.Value}}">
-      <label class="flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400" data-rule-conditional data-rule-future> <span class="min-w-0 wrap-anywhere">Include future tools that match <code class="font-mono text-xs">{{.Name}}</code><span class="muted block text-xs">A tool that the server adds later must have the same text fields, and each call must meet the conditions. While this is on, to clear a single tool above does not stop its calls: the list marks what the pattern allows.</span></span></label>
+      <label class="flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-blue-700 dark:accent-blue-400" data-rule-conditional data-rule-future> <span class="min-w-0 wrap-anywhere">Include future tools that match <code class="font-mono text-xs">{{.Name}}</code><span class="muted block text-xs">A tool that the server adds later must have the same text fields, and each call must meet the conditions. While this is on, to clear a single tool above does not stop its calls: the list marks what the pattern allows.</span></span></label>
       {{if .Future}}{{template "edit-pattern" .}}{{end}}
     </div>
     {{end}}

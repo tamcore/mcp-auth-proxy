@@ -1,0 +1,111 @@
+@layer components {
+  .portal-header {
+    display: grid;
+    align-items: center;
+    gap: 1.25rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .portal-header > * { grid-column: 1 / -1; }
+  .notice {
+    display: flex;
+    gap: .75rem;
+    padding: .875rem 1rem;
+    align-items: center;
+    font-size: .875rem;
+    border-radius: .875rem;
+    background: #fff6e3;
+    color: #744608;
+    @variant dark {
+      background: #372c1e;
+      color: #ffdb9a;
+    }
+  }
+  .notice .symbol { font-size: 1.25rem; }
+  .card.requests {
+    border: 1px solid #f3bf68;
+    @variant dark { border-color: #915c15; }
+  }
+  .requests strong { color: var(--ink); }
+  .decisions { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .key-help { color: var(--accent); margin-bottom: .5rem; }
+  .key-info { position: relative; padding-left: 3rem; }
+  .key-icon {
+    position: absolute;
+    top: .125rem;
+    left: 0;
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: .65rem;
+    background: #e7f2ff;
+    @variant dark { background: #0a84ff30; }
+    color: var(--accent);
+    font-size: 1.25rem;
+  }
+  .state {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    color: var(--secondary);
+    font-size: .8125rem;
+  }
+  .state::before {
+    content: "";
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: #98989d;
+  }
+  .state.active::before { background: #28bd55; }
+  .state.revoked::before { background: var(--danger); }
+  .server-choice {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .4rem .65rem;
+    border: 1px solid var(--separator);
+    border-radius: .55rem;
+    font-size: .875rem;
+  }
+  .server-choice:has(:checked) {
+    background: #eff6ff;
+    border-color: #bddaff;
+    @variant dark {
+      background: #0a84ff20;
+      border-color: #215488;
+    }
+  }
+  .form-actions { text-align: right; }
+
+  @media (width >= 40rem) {
+    /* Keep links after the controls that precede them in the tab order. */
+    .portal-header:not(:has(.notice, .requests)) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      & h1 { grid-column: 1; grid-row: 1; }
+      & nav { grid-column: 2; grid-row: 1; }
+    }
+  }
+  @media (width < 40rem) {
+    .portal-header { gap: 1rem; }
+    .portal-header nav a { flex: 1; padding-inline: .5rem; }
+    .form-actions .btn, .requests button { width: 100%; }
+    .requests form { flex: 1 1 100%; }
+    .requests .decisions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: .625rem;
+    }
+    .decisions > :first-child { grid-column: 1 / -1; text-align: center; }
+    .key-help { margin-block: -.35rem 0; }
+    .key-label { padding-right: 6rem; flex-direction: column; }
+    .key-label strong { font-size: 1.0625rem; }
+    .key-row .manage { padding-inline: .25rem; background: none; }
+    .key-row .key-info p { font-size: .8125rem; }
+    .key-info { padding-left: 0; }
+    .key-icon { display: none; }
+    .server-choice { width: 100%; }
+    .server-choice .muted { margin-left: auto; }
+  }
+}

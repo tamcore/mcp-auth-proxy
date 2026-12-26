@@ -209,3 +209,15 @@ func TestEditReportsUnauthorizedWithoutEchoingTheServer(t *testing.T) {
 		t.Errorf("missing authentication guidance for a refused edit, got status %d", code)
 	}
 }
+
+func TestReopenEditURLReturnsToServers(t *testing.T) {
+	_, ts := newLinkUI(t, "https://idp/token")
+	resp, err := noRedirectClient().Get(ts.URL + editURLPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/#servers" {
+		t.Errorf("expected a redirect to the server list, got status %d", resp.StatusCode)
+	}
+}

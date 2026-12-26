@@ -52,6 +52,9 @@ func TestUIWhitelistEditSharedConditions(t *testing.T) {
 	must(t, expect.Locator(withConditions(page, "search_issues")).ToBeChecked())
 	must(t, expect.Locator(card.Locator("[data-rule-conditional]:checked")).ToHaveCount(2))
 	must(t, expect.Locator(page.Locator("[name=tool]:checked")).ToHaveCount(0))
+	must(t, clickButton(page, "Compare"))
+	must(t, expect.Locator(page.GetByTestId("sample-result")).ToContainText("Match: no code needed"))
+	must(t, expect.Locator(row.GetByTestId("conditions-text")).ToHaveText(originalConditions))
 	must(t, clickButton(page, saveRule))
 	must(t, expect.Locator(row.GetByTestId("conditions-text")).ToHaveText(after))
 	must(t, expect.Locator(row.GetByTestId("rule-tools").Locator("code")).ToHaveText([]string{

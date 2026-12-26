@@ -4,7 +4,7 @@
 {{define "confirm"}}{{/* id, action, field, value, button, title, consequence */}}
 {{$id := index . 0}}
 <button type="button" class="btn-danger" popovertarget="{{$id}}" aria-haspopup="dialog">{{index . 4}}</button>
-<div popover id="{{$id}}" role="alertdialog" aria-labelledby="{{$id}}-title" aria-describedby="{{$id}}-text" class="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-5 text-left whitespace-normal text-slate-800 shadow-xl backdrop:bg-slate-900/50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+<div popover id="{{$id}}" role="alertdialog" aria-labelledby="{{$id}}-title" aria-describedby="{{$id}}-text" class="confirmation">
   <p id="{{$id}}-title" class="card-title wrap-anywhere">{{index . 5}}</p>
   <p id="{{$id}}-text" class="mb-5 text-sm wrap-anywhere">{{index . 6}}</p>
   <div class="flex flex-wrap justify-end gap-2">
@@ -24,7 +24,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}} · mcp-auth-proxy</title>
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#f2f2f7">
 <link rel="manifest" href="{{asset "manifest.json"}}">
 <link rel="icon" type="image/png" href="{{asset "icon-192.png"}}">
 <link rel="apple-touch-icon" href="{{asset "icon-180.png"}}">
@@ -33,44 +33,64 @@
 <script defer src="{{asset "push.js"}}"></script>
 <script defer src="{{asset "pending.js"}}"></script>
 </head>
-<body>
-<header class="border-b border-slate-200/80 bg-white/70 backdrop-blur dark:border-slate-700/60 dark:bg-slate-900/60">
-  <div class="mx-auto flex max-w-4xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
-    <a href="/" class="flex items-center gap-2 font-semibold text-slate-900 no-underline hover:no-underline dark:text-white">
-      <span class="grid size-8 place-items-center rounded-xl bg-teal-700 text-white dark:bg-teal-400 dark:text-slate-950" aria-hidden="true">
-        <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-      </span>
-      mcp-auth-proxy
-    </a>
-    {{$section := .Section}}
-    {{with .User}}
-    <nav class="order-last flex w-full gap-1 overflow-x-auto rounded-full bg-slate-100 p-1 sm:order-none sm:w-auto dark:bg-slate-800" aria-label="Main">
-      {{range navItems .Admin}}
-      <a href="{{.Href}}"{{if eq .Section $section}} aria-current="page"{{end}}
-        class="shrink-0 rounded-full px-2 py-1.5 text-sm sm:px-3.5 font-medium whitespace-nowrap text-slate-600 no-underline transition-colors hover:bg-white/60 hover:text-slate-900 hover:no-underline motion-reduce:transition-none aria-[current=page]:bg-white aria-[current=page]:text-teal-800 aria-[current=page]:shadow-sm dark:text-slate-300 dark:hover:bg-slate-700/60 dark:hover:text-white dark:aria-[current=page]:bg-slate-700 dark:aria-[current=page]:text-teal-200">{{.Label}}</a>
-      {{end}}
-    </nav>
+<body{{if .User}} class="signed-in"{{end}}>
+<header class="{{if .User}}sidebar{{else}}guest{{end}}">
+  <a href="/" class="brand">
+    {{if .User}}<img src="{{asset "icon-180.png"}}" width="36" height="36" alt="">{{end}}
+    <span>MCP Auth Proxy</span>
+  </a>
+  {{$section := .Section}}
+  {{with .User}}
+  <nav class="destinations" aria-label="Main">
+    {{range navItems .Admin}}
+    <a href="{{.Href}}"{{if eq .Section $section}} aria-current="page"{{end}}>{{template "symbol" .Section}}{{.Label}}</a>
     {{end}}
-    <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-      <div class="flex rounded-full border border-slate-300 p-0.5 dark:border-slate-600" role="group" aria-label="Color theme">
-        {{range $mode := themes}}
-        <button type="button" data-theme-set="{{$mode}}" aria-pressed="false" title="{{$mode}} theme"
-          class="cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium text-slate-600 aria-pressed:bg-teal-700 aria-pressed:text-white dark:text-slate-300 dark:aria-pressed:bg-teal-400 dark:aria-pressed:text-slate-950">{{$mode}}</button>
-        {{end}}
-      </div>
-      {{with .User}}
-      <span class="flex items-center gap-2 text-sm" title="Logged in as {{.Name}}">
-        <span class="grid size-7 place-items-center rounded-full bg-teal-100 text-xs font-semibold text-teal-800 uppercase dark:bg-teal-400/15 dark:text-teal-200" aria-hidden="true">{{initial .Name}}</span>
-        <strong class="hidden text-slate-800 sm:inline dark:text-slate-100" data-testid="username">{{.Name}}</strong>
-      </span>
-      <form method="post" action="/logout"><button class="btn-ghost" title="Ends all your sessions, on every device">Log out everywhere</button></form>
+  </nav>
+  {{end}}
+  <div class="account-panel">
+    <div class="appearance" role="group" aria-label="Color theme">
+      {{range $mode := themes}}
+      <button type="button" data-theme-set="{{$mode}}" aria-pressed="false" title="{{$mode}} theme" aria-label="{{$mode}} theme">
+        {{template "symbol" $mode}}<span>{{$mode}}</span>
+      </button>
       {{end}}
     </div>
+    {{with .User}}
+    <div class="account" title="Logged in as {{.Name}}">
+      <span class="avatar" aria-hidden="true">{{initial .Name}}</span>
+      <div class="min-w-0">
+        <strong data-testid="username">{{.Name}}</strong>
+        <small class="muted text-xs">{{if .Admin}}Administrator{{else}}User{{end}}</small>
+      </div>
+    </div>
+    <form method="post" action="/logout">
+      <button class="logout" title="Ends all your sessions, on every device">{{template "symbol" "logout"}}Log out everywhere</button>
+    </form>
+    {{end}}
   </div>
 </header>
-<main class="mx-auto max-w-4xl space-y-6 px-4 py-8">
+<main class="mx-auto w-full max-w-[60rem] space-y-5 px-4 pt-2 pb-10 sm:px-7 min-[56rem]:pt-8 xl:px-10">
 {{template "content" .}}
 </main>
 </body>
 </html>
 {{end}}
+{{define "symbol" -}}
+<svg class="symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {{if eq . "portal"}}<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>
+  {{else if eq . "whitelist"}}<path d="M12 2c3 2 6 3 8 3v6q0 7-8 11-8-4-8-11V5q4 0 8-3Z"/><path d="m8.5 11.5 2.5 2.6 4.8-5"/>
+  {{else if eq . "audit"}}<path d="M3 11a9 9 0 1 1 2.5 7.3M3 5.5V11h5.5M12 7v5l3 2"/>
+  {{else if eq . "settings"}}<circle cx="12" cy="12" r="3.5"/><path d="M10 2h4l.5 2.6 2 .8 2.2-1.5 2.4 2.5-1.5 2.1.8 2L23 11v3l-2.6.5-.8 2 1.5 2.1-2.4 2.5-2.2-1.5-2 .8L14 23h-4l-.5-2.6-2-.8-2.2 1.5-2.4-2.5 1.5-2.1-.8-2L1 14v-3l2.6-.5.8-2-1.5-2.1 2.4-2.5 2.2 1.5 2-.8Z"/>
+  {{else if eq . "admin"}}<circle cx="9" cy="8" r="4"/><path d="M2 20v-1a7 5 0 0 1 14 0v1ZM16 4a4 4 0 0 1 0 8m2 2.5c2 .5 4 2 4 4.5v1h-3"/>
+  {{else if eq . "logout"}}<path d="M11 3H5q-2 0-2 2v14q0 2 2 2h6m-1-9h11m-5-5 5 5-5 5"/>
+  {{else if eq . "auto"}}<circle cx="12" cy="12" r="9"/><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z"/>
+  {{else if eq . "light"}}<circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/>
+  {{else if eq . "dark"}}<path d="M21 14A9 9 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z"/>
+  {{else if eq . "key"}}<path d="M9.7 11.3a6 6 0 1 1 3 3L10 17H7v3H3v-2Z"/><circle cx="16.5" cy="7.5" r="1"/>
+  {{else if eq . "servers"}}<rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h2m-2 11h2"/>
+  {{else if eq . "add"}}<path d="M4 12h16M12 4v16"/>
+  {{else if eq . "bell"}}<path d="M10 21q2 2 4 0M3 3l18 18M6 6c-2 3 1 7-3 10v1h14M10 4a6 6 0 0 1 8 6v2"/>
+  {{else if eq . "lock"}}<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 1 1 10 0v3m-5 4v3"/>
+  {{end}}
+</svg>
+{{- end}}

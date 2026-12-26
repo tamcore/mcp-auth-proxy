@@ -24,7 +24,7 @@ import (
 //go:embed assets/app.css assets/*.js assets/manifest.json assets/*.png templates/*.tmpl
 var files embed.FS
 
-// User is the logged-in user shown in the top bar.
+// User is the logged-in user shown in the navigation.
 type User struct {
 	Name  string
 	Admin bool
@@ -196,7 +196,7 @@ func (r *Renderer) TouchIcon() http.Handler {
 	})
 }
 
-// navItem is one header tab; Section is the page name that marks it current.
+// navItem is one navigation link; Section is the page name that marks it current.
 type navItem struct {
 	Href, Label, Section string
 }

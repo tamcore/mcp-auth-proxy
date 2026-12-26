@@ -1,6 +1,6 @@
 {{define "content"}}{{with .Data}}
 <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-  <h1 class="text-xl font-semibold text-slate-900 dark:text-white">Tool whitelist</h1>
+  <h1>Tool whitelist</h1>
   <a href="/portal/whitelist?add=1" class="btn ml-auto no-underline sm:row-span-2">+ Add rule</a>
   <p class="muted w-full">Matching calls skip the one-time code until you remove the rule.</p>
 </div>
@@ -12,7 +12,7 @@
   </div>
   <ul class="divide-y divide-slate-200 md:border-t md:border-slate-200 dark:divide-slate-700 dark:md:border-slate-700">
     {{range .Rules}}
-    <li id="{{.ID}}" class="grid scroll-mt-4 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 p-5 last:rounded-b-2xl target:bg-teal-50 md:grid-cols-[0.9fr_1.2fr_1.7fr_10.5rem] dark:target:bg-teal-400/10" data-testid="rule">
+    <li id="{{.ID}}" class="grid scroll-mt-4 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 p-5 last:rounded-b-2xl target:bg-blue-50 md:grid-cols-[0.9fr_1.2fr_1.7fr_10.5rem] dark:target:bg-blue-400/10" data-testid="rule">
       <h3 class="min-w-0 font-semibold wrap-anywhere" data-testid="rule-name">{{.Name}}</h3>
       <ul class="col-span-2 row-start-2 flex min-w-0 flex-wrap gap-1.5 md:col-span-1 md:row-start-auto" aria-label="AI clients" data-testid="rule-clients">
         {{if .AllKeys}}<li class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40">All my clients</li>
@@ -63,13 +63,13 @@
         <legend class="field-label">AI clients</legend>
         {{template "choiceerr" (.Err "scope")}}
         <div class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-          <label class="flex min-h-9 cursor-pointer items-center gap-2"><input type="radio" name="scope" value="selected"{{if not .AllKeys}} checked{{end}} class="size-4 accent-teal-700 dark:accent-teal-400"> Selected clients</label>
-          <label class="flex min-h-9 cursor-pointer items-center gap-2"><input type="radio" name="scope" value="all"{{if .AllKeys}} checked{{end}} class="size-4 accent-teal-700 dark:accent-teal-400"> All my clients</label>
+          <label class="flex min-h-9 cursor-pointer items-center gap-2"><input type="radio" name="scope" value="selected"{{if not .AllKeys}} checked{{end}} class="size-4 accent-blue-700 dark:accent-blue-400"> Selected clients</label>
+          <label class="flex min-h-9 cursor-pointer items-center gap-2"><input type="radio" name="scope" value="all"{{if .AllKeys}} checked{{end}} class="size-4 accent-blue-700 dark:accent-blue-400"> All my clients</label>
         </div>
         <div class="mt-2 max-h-80 divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 group-has-[[value=all]:checked]/clients:hidden dark:divide-slate-700 dark:border-slate-700" data-testid="client-choices">
           {{range .Keys}}
-          <label class="flex min-h-11 cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-slate-50 has-checked:bg-teal-50/70 dark:hover:bg-slate-700/50 dark:has-checked:bg-teal-400/10">
-            <input type="checkbox" name="client" value="{{.ID}}"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-teal-700 dark:accent-teal-400">
+          <label class="flex min-h-11 cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-slate-50 has-checked:bg-blue-50/70 dark:hover:bg-slate-700/50 dark:has-checked:bg-blue-400/10">
+            <input type="checkbox" name="client" value="{{.ID}}"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-blue-700 dark:accent-blue-400">
             <span class="min-w-0 font-medium wrap-anywhere">{{.Label}}{{if .Revoked}} (revoked){{end}}</span>
             <span class="muted ml-auto font-mono text-xs whitespace-nowrap">{{.Kind}} · #{{.Ref}}</span>
           </label>
@@ -93,8 +93,8 @@
           {{with .Problem}}<p class="muted px-3 py-2 text-xs" data-testid="server-problem">{{.}}</p>{{end}}
           {{$server := .Name}}
           {{range .Tools}}
-          <label class="flex min-h-10 cursor-pointer items-center gap-2 border-b border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50 has-checked:bg-teal-50/70 dark:border-slate-700 dark:hover:bg-slate-700/50 dark:has-checked:bg-teal-400/10" data-rule-tool>
-            <input type="checkbox" name="tool" value="{{.Value}}" aria-label="{{$server}}__{{.Name}}{{if .Missing}}, not offered now{{end}}"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-teal-700 dark:accent-teal-400">
+          <label class="flex min-h-10 cursor-pointer items-center gap-2 border-b border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50 has-checked:bg-blue-50/70 dark:border-slate-700 dark:hover:bg-slate-700/50 dark:has-checked:bg-blue-400/10" data-rule-tool>
+            <input type="checkbox" name="tool" value="{{.Value}}" aria-label="{{$server}}__{{.Name}}{{if .Missing}}, not offered now{{end}}"{{if .Selected}} checked{{end}} class="size-4 shrink-0 accent-blue-700 dark:accent-blue-400">
             <span class="min-w-0"><code class="font-mono text-xs wrap-anywhere">{{.Name}}</code>
             <span class="block text-xs text-amber-900 wrap-anywhere dark:text-amber-100" data-rule-covered{{if not .Covered}} hidden{{end}}>allowed by {{.Covered}}</span></span>
             {{if .Missing}}<span class="badge ml-auto shrink-0">not offered now</span>{{else if .Writes}}<span class="muted ml-auto shrink-0 text-xs">not read-only</span>{{end}}
@@ -131,7 +131,7 @@
             {{if .Future}}{{template "edit-pattern" .}}{{end}}
             {{with .Problem}}<p class="muted mt-1 text-xs">{{.}}</p>{{end}}
             {{with .Fields}}<p class="muted mt-1 text-xs wrap-anywhere" data-testid="pattern-fields">Fields for conditions: {{.}}.</p>{{end}}
-            <label class="mt-2 flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400"> <span>Include future matching tools<span class="muted block text-xs">A tool that the server adds later and that matches can then be called without a code, also if it changes or deletes data. To clear a single tool above does not stop this: the list marks what a pattern allows. To take that access away, clear this choice, then only the tools selected above count.</span></span></label>
+            <label class="mt-2 flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-blue-700 dark:accent-blue-400"> <span>Include future matching tools<span class="muted block text-xs">A tool that the server adds later and that matches can then be called without a code, also if it changes or deletes data. To clear a single tool above does not stop this: the list marks what a pattern allows. To take that access away, clear this choice, then only the tools selected above count.</span></span></label>
           </li>
           {{end}}
         </ul>

@@ -1,8 +1,8 @@
 {{define "content"}}{{with .Data}}
-<h1 class="text-xl font-semibold text-slate-900 dark:text-white">Admin</h1>
+<h1>Admin</h1>
 {{with .Notice}}<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="status" data-testid="invite-gone">{{.}}</p>{{end}}
 {{if .Invite}}
-<section class="card border-teal-300 ring-4 ring-teal-500/10 dark:border-teal-400/40" aria-labelledby="newinvite" data-testid="new-invite" data-one-time>
+<section class="card border-blue-300 ring-4 ring-blue-500/10 dark:border-blue-400/40" aria-labelledby="newinvite" data-testid="new-invite" data-one-time>
   <h2 id="newinvite" class="card-title wrap-anywhere">{{if .InviteResets}}Password reset link{{else}}Invite link{{end}} for {{.InviteFor}}, hand it over now</h2>
   <div class="flex flex-wrap items-center gap-2">
     <code class="mono min-w-0 flex-1">{{.Invite}}</code>

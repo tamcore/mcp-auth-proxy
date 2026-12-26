@@ -15,6 +15,7 @@
   const apply = () => {
     const p = pref();
     root.dataset.theme = p === "dark" || (p === "auto" && system.matches) ? "dark" : "light";
+    document.querySelector("meta[name=theme-color]").content = root.dataset.theme === "dark" ? "#111113" : "#f2f2f7";
     for (const b of document.querySelectorAll("[data-theme-set]")) {
       b.setAttribute("aria-pressed", String(b.dataset.themeSet === p));
     }
@@ -53,7 +54,7 @@
     if (describesInput(t.input)) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");
-      summary.className = "cursor-pointer text-sm text-teal-700 dark:text-teal-300";
+      summary.className = "cursor-pointer text-sm text-blue-700 dark:text-blue-300";
       summary.textContent = "Input";
       const schema = document.createElement("pre");
       schema.className = "mono whitespace-pre-wrap";

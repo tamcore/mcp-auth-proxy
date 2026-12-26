@@ -37,3 +37,28 @@ func TestUIResponsiveNavigation(t *testing.T) {
 		}
 	}
 }
+
+// Simulate a landscape phone with a cutout and a Home indicator.
+func TestUISafeArea(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{Viewport: &playwright.Size{Width: 844, Height: 390}})
+	cdp, err := page.Context().NewCDPSession(page)
+	must(t, err)
+	_, err = cdp.Send("Emulation.setSafeAreaInsetsOverride", map[string]any{
+		"insets": map[string]int{"left": 47, "right": 47, "bottom": 21},
+	})
+	must(t, err)
+	uiAcceptInvite(t, page, logs, "alice")
+	ok, err := page.Evaluate(`() => {
+  const box = selector => document.querySelector(selector).getBoundingClientRect();
+  const bar = box(".destinations");
+  const inside = selector => box(selector).left >= 47 && box(selector).right <= innerWidth - 47;
+  return bar.bottom === innerHeight && box(".destinations a").bottom <= innerHeight - 21
+    && ["header .brand", ".appearance", "h1", ".destinations a:first-child",
+        ".destinations a:last-child"].every(inside);
+}`)
+	must(t, err)
+	if ok != true {
+		t.Error("the tab bar must reach the bottom and controls must stay inside the safe area")
+	}
+}

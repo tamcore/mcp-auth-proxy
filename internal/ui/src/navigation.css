@@ -1,3 +1,21 @@
+@layer base {
+  html {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+  }
+  /* The page background reaches the edges. Keep content clear of cutouts
+     in both orientations, including when launched from the Home Screen. */
+  body {
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  }
+  dialog, [popover] {
+    inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 2rem);
+  }
+}
+
 @layer components {
   .symbol {
     width: 1.15em;
@@ -94,8 +112,8 @@
     }
     .sidebar {
       position: sticky;
-      top: 0;
-      height: 100dvh;
+      top: var(--safe-top);
+      height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -136,11 +154,11 @@
 
   @media (width < 56rem) {
     :root:has(.signed-in) {
-      --tabs: calc(3.75rem + env(safe-area-inset-bottom));
-      scroll-padding-bottom: calc(var(--tabs) + 1rem);
+      --tabs: 3.75rem;
+      scroll-padding-bottom: calc(var(--tabs) + var(--safe-bottom) + 1rem);
     }
     .signed-in main { padding-bottom: calc(var(--tabs) + 1.5rem); }
-    [data-pending-moved] { margin-bottom: var(--tabs); }
+    [data-pending-moved] { margin-bottom: calc(var(--tabs) + var(--safe-bottom)); }
     .guest, .sidebar { padding: .875rem 1rem; }
     .guest .brand { font-size: .9375rem; }
     .guest .appearance { min-width: 0; }
@@ -179,8 +197,8 @@
       z-index: 20;
       inset: auto 0 0;
       display: flex;
-      min-height: var(--tabs);
-      padding-bottom: env(safe-area-inset-bottom);
+      min-height: calc(var(--tabs) + var(--safe-bottom));
+      padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
       border-top: 1px solid var(--separator);
       background: #fafafaf7;
       @variant dark { background: #202023f7; }

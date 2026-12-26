@@ -100,7 +100,7 @@ const match = window.matchMedia.bind(window);
 window.matchMedia = (q) => q.includes("standalone") ? { matches: true, addEventListener() {} } : match(q);`)}))
 	uiAcceptInvite(t, page, logs, "alice")
 	must(t, expect.Locator(page.Locator("meta[name=viewport]")).
-		ToHaveAttribute("content", "width=device-width, initial-scale=1"))
+		ToHaveAttribute("content", "width=device-width, initial-scale=1, viewport-fit=cover"))
 	suppressed, err := page.Evaluate(`() => {
   const gesture = new Event("gesturestart", { bubbles: true, cancelable: true });
   document.body.dispatchEvent(gesture);

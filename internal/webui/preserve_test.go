@@ -157,3 +157,41 @@ func TestPreserveConfirmsPasswordBeforeAnyRequest(t *testing.T) {
 		t.Error("unconfirmed credentials reached a destination or changed the saved server")
 	}
 }
+
+func TestPreserveLogsOnlyScrubbedDestinationAndChoice(t *testing.T) {
+	st, ts, logs := newSummaryUI(t, "https://configured.example")
+	user := seedUser(t, st, testAlice, linkPw)
+	alice := login(t, ts, testAlice, linkPw)
+	old := &store.UserUpstream{ID: "us_log", UserID: user.ID, Name: mineServer, URL: "https://old.example",
+		Headers: map[string]string{authHeader: "Bearer " + marker}}
+	if err := st.CreateUserUpstream(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"id": {old.ID}, preserveChoice: {"1"}, currentField: {linkPw}}
+	for _, tc := range []struct {
+		bearer, event string
+		status        int
+	}{
+		{"different", "own upstream check failed", http.StatusBadRequest},
+		{marker, "own upstream URL changed", http.StatusSeeOther},
+	} {
+		base := mcpUpstream(t, tc.bearer)
+		form.Set(urlField, base+"/"+marker+"?key="+marker)
+		code, body := postForm(t, ts, alice, editURLPath, form)
+		wantNoMarker(t, "response", body)
+		wantNoMarker(t, "service log", logs.String())
+		if code != tc.status || strings.Contains(logs.String(), linkPw) {
+			t.Fatalf("unexpected status or password in the log, status %d", code)
+		}
+		found := false
+		for _, line := range strings.Split(logs.String(), "\n") {
+			if strings.Contains(line, tc.event) && strings.Contains(line, `"url":"`+base+`/…"`) &&
+				strings.Contains(line, `"preserved_credentials":true`) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s is missing the scrubbed destination or the preservation flag", tc.event)
+		}
+	}
+}

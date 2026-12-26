@@ -113,11 +113,12 @@ func (ui *WebUI) handleEditUpstreamURL(w http.ResponseWriter, r *http.Request) {
 	if invalid == nil && next.URL == oldURL {
 		invalid = &fieldError{urlField, "Enter a different URL."}
 	}
-	if invalid == nil && r.PostForm.Has(preserveField) && !ui.preserveBearer(w, r, user, id, next) {
+	preserve := r.PostForm.Has(preserveField)
+	if invalid == nil && preserve && !ui.preserveBearer(w, r, user, id, next) {
 		return
 	}
 	if invalid == nil {
-		invalid = ui.checkServerURL(r, user, next)
+		invalid = ui.checkServerURL(r, user, next, preserve)
 	}
 	if invalid != nil {
 		ui.refuseServer(w, r, user, "edit-url", id, *invalid)
@@ -129,7 +130,8 @@ func (ui *WebUI) handleEditUpstreamURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.upstreamsChanged(user.ID)
-	ui.logger.Info("own upstream URL changed", "user", user.Username, "upstream", name, "url", scrub.URL(next.URL))
+	ui.logger.Info("own upstream URL changed", "user", user.Username, "upstream", name,
+		"url", scrub.URL(next.URL), "preserved_credentials", preserve)
 	http.Redirect(w, r, "/#servers", http.StatusSeeOther)
 }
 
@@ -235,17 +237,17 @@ func (ui *WebUI) checkOwnServer(r *http.Request, user *store.User, up *store.Use
 	if up.URL == "" {
 		return nil
 	}
-	return ui.checkServerURL(r, user, up)
+	return ui.checkServerURL(r, user, up, false)
 }
 
-func (ui *WebUI) checkServerURL(r *http.Request, user *store.User, up *store.UserUpstream) *fieldError {
+func (ui *WebUI) checkServerURL(r *http.Request, user *store.User, up *store.UserUpstream, preserved bool) *fieldError {
 	u, err := url.Parse(up.URL)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return &fieldError{urlField, "Enter the URL of the server, starting with https:// or http://."}
 	}
 	if err := ui.probeMCP(r.Context(), up); err != nil {
 		ui.logger.Warn("own upstream check failed", "user", user.Username, "upstream", up.Name,
-			"error", scrub.Error(err))
+			"url", scrub.URL(up.URL), "preserved_credentials", preserved, "error", scrub.Error(err))
 		if errors.Is(err, scrub.StatusError(http.StatusUnauthorized)) {
 			return &fieldError{bearerField, "The server requires authentication (HTTP 401). Check the bearer token."}
 		}

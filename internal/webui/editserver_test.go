@@ -187,7 +187,8 @@ func TestEditServerLogsOnlyTheScrubbedAddressOnSuccess(t *testing.T) {
 	wantNoMarker(t, "service log", logs.String())
 	for _, line := range strings.Split(logs.String(), "\n") {
 		if strings.Contains(line, event) && strings.Contains(line, `"user":"alice"`) &&
-			strings.Contains(line, `"upstream":"mine"`) && strings.Contains(line, `"url":"`+base+`/…"`) {
+			strings.Contains(line, `"upstream":"mine"`) && strings.Contains(line, `"url":"`+base+`/…"`) &&
+			strings.Contains(line, `"preserved_credentials":false`) {
 			return
 		}
 	}

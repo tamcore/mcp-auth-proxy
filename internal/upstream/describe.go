@@ -22,16 +22,24 @@ func (e listError) Error() string { return string(e) }
 // have the path of a program or anything that a server sent.
 type describedError struct {
 	category string
+	status   int
 	err      error
 }
 
 func (e *describedError) Error() string { return e.category }
 func (e *describedError) Unwrap() error { return e.err }
 
+// Is lets the portal distinguish an HTTP refusal from a transport error
+// without parsing or displaying the upstream's response.
+func (e *describedError) Is(target error) bool {
+	return e.status >= http.StatusBadRequest && target == scrub.StatusError(e.status)
+}
+
 // describe replaces the text of err by a category, with the HTTP status or the
 // RPC code of the server if there is one.
 func (cs *callStatus) describe(err error) error {
-	return &describedError{category: category(err, int(cs.code.Load())), err: err}
+	status := int(cs.code.Load())
+	return &describedError{category: category(err, status), status: status, err: err}
 }
 
 // sdkRejected is the code of an error that the SDK makes itself when a request

@@ -227,8 +227,11 @@ func (ui *WebUI) checkServerURL(r *http.Request, user *store.User, up *store.Use
 		return &fieldError{urlField, "Enter the URL of the server, starting with https:// or http://."}
 	}
 	if err := ui.probeMCP(r.Context(), up); err != nil {
-		ui.logger.Warn("own upstream is not an MCP server", "user", user.Username, "upstream", up.Name,
+		ui.logger.Warn("own upstream check failed", "user", user.Username, "upstream", up.Name,
 			"error", scrub.Error(err))
+		if errors.Is(err, scrub.StatusError(http.StatusUnauthorized)) {
+			return &fieldError{bearerField, "The server requires authentication (HTTP 401). Check the bearer token."}
+		}
 		return &fieldError{urlField, "This address did not answer as an MCP server."}
 	}
 	return nil

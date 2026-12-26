@@ -193,3 +193,19 @@ func TestEditServerLogsOnlyTheScrubbedAddressOnSuccess(t *testing.T) {
 	}
 	t.Error("missing log entry with user, server and scrubbed address")
 }
+
+func TestEditReportsUnauthorizedWithoutEchoingTheServer(t *testing.T) {
+	st, ts := newLinkUI(t, "https://idp/token")
+	bob := login(t, ts, testBob, linkPw)
+	old := savedBearerServer(t, st)
+	dst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, marker, http.StatusUnauthorized)
+	}))
+	t.Cleanup(dst.Close)
+	form := url.Values{"id": {old.ID}, urlField: {dst.URL}}
+	code, body := postForm(t, ts, bob, editURLPath, form)
+	wantNoMarker(t, "authentication error", body)
+	if code != http.StatusBadRequest || !strings.Contains(body, "HTTP 401") || len(invalidControls(body)) != 1 {
+		t.Errorf("missing authentication guidance for a refused edit, got status %d", code)
+	}
+}

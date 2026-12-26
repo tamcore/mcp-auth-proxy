@@ -36,7 +36,7 @@ func TestUIEditURLPreserveCredentials(t *testing.T) {
 	must(t, expect.Locator(bearer).ToHaveValue(""))
 	must(t, row.Locator("input[name=url]").Fill(dst.URL))
 	must(t, row.GetByText("Save URL").Click())
-	must(t, expect.Locator(row.Locator("#form-error")).ToBeVisible())
+	must(t, expect.Locator(row.Locator("#form-error")).ToContainText("HTTP 401"))
 	must(t, keep.Check())
 	must(t, bearer.Fill("replacement"))
 	must(t, row.GetByText("Save URL").Click())

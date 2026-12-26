@@ -78,11 +78,41 @@ func Parse(text string, servers []string) (Selector, error) {
 		out.Conditions = conditions
 		return out, nil
 	case 0:
-		return Selector{}, errors.New("start with the exact name of one of your servers and two underscores, " +
-			"such as github__list_*; the name of the server cannot have a wildcard")
+		return Selector{}, serverError(text, servers)
 	}
 	return Selector{}, fmt.Errorf("the text can mean %s of %s or %s of %s: select the tools in the list instead",
 		found[0].tool, found[0].server, found[1].tool, found[1].server)
+}
+
+// serverError suggests a spelling only after exact matching failed. Server names
+// can contain Sep, so check every possible split before suggesting one.
+func serverError(text string, servers []string) error {
+	const advice = "start with the exact name of one of your servers followed by two underscores. " +
+		"Server names are case-sensitive and cannot contain wildcards"
+	name, _ := cutConditions(text)
+	if len(name) > MaxLen {
+		return errors.New(advice)
+	}
+	var hint string
+	for i := range name {
+		rest := name[i:]
+		if rest != "_"+Any && (!strings.HasPrefix(rest, Sep) || rest == Sep) {
+			continue
+		}
+		for _, server := range servers {
+			if !strings.EqualFold(name[:i], server) {
+				continue
+			}
+			if hint != "" {
+				return errors.New(advice)
+			}
+			hint = server
+		}
+	}
+	if hint != "" {
+		return fmt.Errorf("server names are case-sensitive. Start the pattern with %q", hint+Sep)
+	}
+	return errors.New(advice)
 }
 
 // cutConditions splits what follows the server at the first parenthesis.

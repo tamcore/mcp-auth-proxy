@@ -70,7 +70,7 @@ func TestParseNamesOneServer(t *testing.T) {
 		"github":                                 exactServer,
 		"github__":                               exactServer,
 		"github_list_*":                          exactServer,
-		"GitHub__*":                              exactServer,
+		"GitHub__*":                              "github__",
 		"a__b__*":                                "can mean b__* of a or * of a__b",
 		"a__b_*":                                 "can mean b_* of a or * of a__b",
 		`github__*(owner="tamcore"`:              "close the parenthesis",
@@ -83,6 +83,34 @@ func TestParseNamesOneServer(t *testing.T) {
 		if got, err := Parse(text, servers); err == nil || !strings.Contains(err.Error(), reason) {
 			t.Errorf("%q: %+v, %v, want %q", text, got, err, reason)
 		}
+	}
+}
+
+func TestServerCaseHintDoesNotSelectAServer(t *testing.T) {
+	const mixed = "Github"
+	const conditions = `(owner="tamcore", repo="packtrace")`
+	for _, tc := range []struct {
+		text    string
+		servers []string
+		want    string
+	}{
+		{"github__*" + conditions, []string{mixed}, "Github__"},
+		{"GITHUB_* " + conditions, []string{mixed}, "Github__"},
+		{"my_kb__list_*", []string{"My_KB"}, "My_KB__"},
+		{"github__*", []string{mixed, "GitHub"}, exactServer},
+		{"a__b__*", []string{"A", "A__B"}, exactServer},
+		{"a__*", []string{"A", "A_"}, exactServer},
+		{"github__" + conditions, []string{mixed}, exactServer},
+	} {
+		got, err := Parse(tc.text, tc.servers)
+		if err == nil || got.Server != "" || !strings.Contains(err.Error(), tc.want) ||
+			strings.Contains(err.Error(), "packtrace") {
+			t.Errorf("%q with %v: %+v, %v, want an error with %q", tc.text, tc.servers, got, err, tc.want)
+		}
+	}
+	text := "Github__*" + conditions
+	if got, err := Parse(text, []string{"GitHub", mixed}); err != nil || got.String() != text {
+		t.Errorf("exact spelling: %+v, %v", got, err)
 	}
 }
 

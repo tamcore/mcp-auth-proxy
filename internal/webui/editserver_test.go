@@ -162,3 +162,34 @@ func TestEditServerRejectsInvalidURLsWithoutLoggingSecrets(t *testing.T) {
 		wantNoMarker(t, "logs", logs.String())
 	}
 }
+
+func TestEditServerLogsOnlyTheScrubbedAddressOnSuccess(t *testing.T) {
+	st, ts, logs := newSummaryUI(t, "https://configured.example")
+	user := seedUser(t, st, testAlice, linkPw)
+	cookie := login(t, ts, testAlice, linkPw)
+	old := &store.UserUpstream{ID: "us_log", UserID: user.ID, Name: mineServer, URL: markedURL("https://old.example")}
+	if err := st.CreateUserUpstream(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	base := mcpUpstream(t, marker)
+	form := url.Values{"id": {old.ID}, urlField: {base + "/" + marker + "?token=" + marker}}
+	if code, _ := postForm(t, ts, cookie, editURLPath, form); code != http.StatusBadRequest {
+		t.Fatalf("missing token: status %d", code)
+	}
+	const event = "own upstream URL changed"
+	if strings.Contains(logs.String(), event) {
+		t.Error("a failed edit was logged as a change")
+	}
+	form.Set(bearerField, marker)
+	if code, _ := postForm(t, ts, cookie, editURLPath, form); code != http.StatusSeeOther {
+		t.Fatalf("edit: status %d", code)
+	}
+	wantNoMarker(t, "service log", logs.String())
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, event) && strings.Contains(line, `"user":"alice"`) &&
+			strings.Contains(line, `"upstream":"mine"`) && strings.Contains(line, `"url":"`+base+`/…"`) {
+			return
+		}
+	}
+	t.Error("missing log entry with user, server and scrubbed address")
+}

@@ -124,6 +124,7 @@ func (ui *WebUI) handleEditUpstreamURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ui.upstreamsChanged(user.ID)
+	ui.logger.Info("own upstream URL changed", "user", user.Username, "upstream", name, "url", scrub.URL(next.URL))
 	http.Redirect(w, r, "/#servers", http.StatusSeeOther)
 }
 

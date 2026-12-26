@@ -46,7 +46,7 @@ Config upstreams may be global or restricted via `users: [alice]`; a user's own 
 
 To move your own server to a new address, open **MCP servers → Edit URL**, enter the full endpoint and choose **Save URL**. If the new server needs a bearer token, enter it here. The proxy never sends the saved token to the new address. If the check fails, the old address and token stay in use.
 
-Your keys keep the same server name and use the new endpoint on their next request. Active sessions keep their original expiry times. Whitelist rules carry over with the same keys, tool names, patterns and conditions, so only move to a server you trust. Pending approval requests stay tied to the old endpoint. Deleting a server and adding another with the same name does not transfer permissions.
+Your keys keep the same server name and use the new endpoint on their next request. Active sessions keep their original expiry times. Whitelist rules carry over with the same keys, tool names, patterns and conditions, so only move to a server you trust. The move closes pending requests for the old endpoint. Their codes and links stop working, and the next call that needs approval can request a new code immediately. Deleting a server and adding another with the same name does not transfer permissions.
 
 Links right below the open requests go to the form for a new key and to the servers. After a change, the portal goes back to the row of the key. On a narrow screen, the tables of the audit log and the admin page show each row as a list of labelled values.
 

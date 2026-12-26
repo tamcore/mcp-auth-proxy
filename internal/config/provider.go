@@ -29,7 +29,7 @@ func WithProviders(ups []UpstreamConfig, key []byte) []UpstreamConfig {
 
 // Provider identifies the server behind a name and the account that the proxy
 // uses there. For an own server it is the row ID. A URL edit moves saved
-// grants to the new ID and leaves pending approvals on the old one. A configured
+// grants to the new ID and closes pending requests for the old one. A configured
 // server without WithProviders has an empty provider and matches nothing.
 // upstream.ProviderOf adds the link of a user at a server with oauth.
 func (u *UpstreamConfig) Provider() string {

@@ -52,6 +52,13 @@ func TestMoveServerKeepsRuleScope(t *testing.T) {
 func TestMoveServerRollsBackOnRuleFailure(t *testing.T) {
 	st := openTest(t)
 	old, next := movingServer(t, st)
+	cfg := old.Config()
+	now := nowUTC()
+	ch := newTestChallenge("c_rollback", "hash", ruleGitHub+NamespaceSep+search, now, now.Add(time.Minute))
+	ch.KeyID, ch.Server, ch.Provider = annOther, ruleGitHub, cfg.Provider()
+	if err := st.CreateChallenge(t.Context(), ch); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := st.DB().ExecContext(t.Context(), `CREATE TRIGGER stop_move BEFORE UPDATE ON tool_rule_conditions
 BEGIN SELECT RAISE(ABORT, 'full'); END`); err != nil {
 		t.Fatal(err)
@@ -62,11 +69,13 @@ BEGIN SELECT RAISE(ABORT, 'full'); END`); err != nil {
 	if _, url, err := st.UserUpstreamURL(t.Context(), annID, old.ID); err != nil || url != old.URL {
 		t.Error("failed move changed the endpoint")
 	}
-	cfg := old.Config()
+	if got, err := st.PendingChallenge(t.Context(), annOther, now); err != nil || got.ID != ch.ID {
+		t.Error("failed move closed the request")
+	}
 	wantMatch(t, st, annKey, ToolTarget{Provider: cfg.Provider(), Server: ruleGitHub, Tool: search}, digestRule)
 }
 
-func TestMoveServerKeepsSessionDeadlineAndLeavesPendingCodeBehind(t *testing.T) {
+func TestMoveServerKeepsSessionDeadlineAndRetiresPendingCode(t *testing.T) {
 	st, now := openTest(t), nowUTC()
 	old, next := movingServer(t, st)
 	before, after := old.Config(), next.Config()
@@ -91,7 +100,12 @@ func TestMoveServerKeepsSessionDeadlineAndLeavesPendingCodeBehind(t *testing.T) 
 	if _, err := st.SessionFor(t.Context(), annOAuth, sess.Scope, now); !errors.Is(err, ErrNotFound) {
 		t.Error("old provider still has a session")
 	}
-	if pending, err := st.PendingChallenge(t.Context(), annOther, now); err != nil || pending.Scope() != ch.Scope() {
-		t.Error("a pending code changed scope")
+	if got, err := st.ChallengeByID(t.Context(), ch.ID); err != nil || got.Status != ChallengeSuperseded {
+		t.Error("old code was not superseded")
+	}
+	fresh := newTestChallenge("c_next", "new", ch.ToolName, now, ch.ExpiresAt)
+	fresh.KeyID, fresh.Server, fresh.Provider = annOther, ruleGitHub, after.Provider()
+	if got, err := st.OpenChallenge(t.Context(), fresh, 30*time.Second); err != nil || got != fresh {
+		t.Errorf("next call did not get a fresh request: %v", err)
 	}
 }

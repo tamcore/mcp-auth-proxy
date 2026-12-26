@@ -141,8 +141,8 @@ func (s *Store) UserUpstreamURL(ctx context.Context, userID, id string) (name, a
 }
 
 // ReplaceUserUpstreamURL moves the owner's server and its saved grants together.
-// A new ID keeps pending approvals, in-flight calls and stale forms tied to
-// the old endpoint. A concurrent edit or deletion makes oldID stale.
+// Pending requests close in the same transaction. A new ID keeps in-flight
+// calls and stale forms tied to the old endpoint.
 func (s *Store) ReplaceUserUpstreamURL(ctx context.Context, oldID string, next *UserUpstream) error {
 	if next.ID == "" || next.ID == oldID || next.URL == "" || len(next.Command) != 0 {
 		return fmt.Errorf("store: expected a URL server with a fresh ID")
@@ -166,9 +166,15 @@ func (s *Store) ReplaceUserUpstreamURL(ctx context.Context, oldID string, next *
 		return fmt.Errorf("store: replace user upstream URL: %w", err)
 	}
 
+	before, after := config.UpstreamConfig{OwnID: oldID}, next.Config()
+	const ownerKeys = `SELECT id FROM keys WHERE user_id = ?1`
+	oldScope := Scope{Provider: before.Provider(), Server: name}
+	if err := retirePending(ctx, tx, ownerKeys, next.UserID, oldScope, nowUTC()); err != nil {
+		return err
+	}
+
 	// Only change the provider. Keep session deadlines, key selections,
 	// patterns and conditions exactly as the owner chose them.
-	before, after := config.UpstreamConfig{OwnID: oldID}, next.Config()
 	const ruleEntries = ` SET provider = ? WHERE provider = ? AND server = ?
     AND rule_id IN (SELECT id FROM tool_rules WHERE user_id = ?)`
 	for _, q := range []string{

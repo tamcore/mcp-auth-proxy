@@ -162,6 +162,16 @@ func TestUIEditServerURLOnPhone(t *testing.T) {
 	}
 }
 
+func moveForge(t *testing.T, page playwright.Page) {
+	t.Helper()
+	next := forgeUpstream(t)
+	row := page.GetByTestId("server").Filter(playwright.LocatorFilterOptions{Has: page.Locator("[data-tools=github]")})
+	must(t, row.GetByText("Edit URL").Click())
+	must(t, row.Locator("input[name=url]").Fill(next))
+	must(t, row.GetByText("Save URL").Click())
+	must(t, expect.Locator(row.Locator("code")).ToHaveText(next))
+}
+
 // Two connected clients use different grants on the same GitHub server.
 func TestUIEditServerURLKeepsSessionAndWhitelist(t *testing.T) {
 	page, clients := whitelistPortal(t, playwright.BrowserNewContextOptions{}, "ChatGPT", "Cursor")
@@ -178,16 +188,38 @@ func TestUIEditServerURLKeepsSessionAndWhitelist(t *testing.T) {
 	forgeCall(t, clients[0], searchTool, true)
 	forgeCall(t, clients[1], writeTool, true)
 
-	next := forgeUpstream(t)
-	row := page.GetByTestId("server").Filter(playwright.LocatorFilterOptions{Has: page.Locator("[data-tools=github]")})
-	must(t, row.GetByText("Edit URL").Click())
-	must(t, row.Locator("input[name=url]").Fill(next))
-	must(t, row.GetByText("Save URL").Click())
-	must(t, expect.Locator(row.Locator("code")).ToHaveText(next))
+	moveForge(t, page)
 	forgeCall(t, clients[0], searchTool, true)
 	forgeCall(t, clients[1], writeTool, true)
 	forgeCall(t, clients[0], writeTool, false)
 	if !sessionEnd(t, key, forgeServer).Equal(end) {
 		t.Error("the move changed the session expiry")
+	}
+}
+
+func TestUIEditServerURLRetiresPendingRequest(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	uiSetPushTarget(t, e, page)
+	uiAddServer(t, page, forgeServer, forgeUpstream(t))
+	sess := e.mcpClient(t, uiNewToken(t, page, "laptop"))
+	forgeCall(t, sess, searchTool, false)
+	e.ntfy.waitFor(t, 1)
+	stale := actionURL(t, e.ntfy, "Approve")
+	gotoPath(t, page, "/")
+	must(t, expect.Locator(page.GetByTestId("pending")).ToHaveCount(1))
+	moveForge(t, page)
+	must(t, expect.Locator(page.GetByTestId("pending")).ToHaveCount(0))
+	resp, err := e.client.Post(stale, "", nil)
+	must(t, err)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 410 {
+		t.Fatalf("old approval: status %d, want 410", resp.StatusCode)
+	}
+	forgeCall(t, sess, searchTool, false)
+	e.ntfy.waitFor(t, 2)
+	if actionURL(t, e.ntfy, "Approve") == stale {
+		t.Error("the next call reused the old request")
 	}
 }

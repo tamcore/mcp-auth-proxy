@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	firstRepo = `(repo="one")`
-	nextRepo  = `(repo="two")`
+	listRefsTool = "list_refs"
+	writeRefTool = "write_ref"
+	firstRepo    = `(repo="one")`
+	nextRepo     = `(repo="two")`
 )
 
 func editFixture() (*whitelist, store.ToolPattern) {
@@ -30,8 +32,8 @@ func editFixture() (*whitelist, store.ToolPattern) {
 	l.catalog = func() []listing {
 		return []listing{{tools: []listedTool{
 			{Tool: toolselect.Tool{Name: p.Pattern, Schema: extra}},
-			{Tool: toolselect.Tool{Name: "write", Schema: schema}},
-			{Tool: toolselect.Tool{Name: "other", Schema: schema}},
+			{Tool: toolselect.Tool{Name: writeRefTool, Schema: schema}},
+			{Tool: toolselect.Tool{Name: listRefsTool, Schema: schema}},
 		}}}
 	}
 	return l, p
@@ -39,7 +41,7 @@ func editFixture() (*whitelist, store.ToolPattern) {
 
 func TestEditOnlyCheckedEntriesOfOneGroup(t *testing.T) {
 	l, p := editFixture()
-	other := exactly(p, "other")
+	other := exactly(p, listRefsTool)
 	other.Conditions = `(repo="three")`
 	wild := exactly(p, "w*")
 	old := []store.ToolPattern{p, wild, other}
@@ -60,7 +62,7 @@ func TestEditOnlyCheckedEntriesOfOneGroup(t *testing.T) {
 
 func TestEntryEditFailsAsAUnit(t *testing.T) {
 	l, p := editFixture()
-	old := []store.ToolPattern{p, exactly(p, "write")}
+	old := []store.ToolPattern{p, exactly(p, writeRefTool)}
 	id, one := l.editID(exactly(p, "")), l.editID(p)
 	for _, tc := range []struct{ id, text string }{
 		{id, ""}, {id, "(bad)"}, {id, `(ref="main")`}, // ref fits only the first tool
@@ -83,7 +85,7 @@ func TestEntryEditFailsAsAUnit(t *testing.T) {
 
 func TestEditOneToolDoesNotChangeTheRest(t *testing.T) {
 	l, p := editFixture()
-	sibling := exactly(p, "write")
+	sibling := exactly(p, writeRefTool)
 	changed := p
 	changed.Conditions = nextRepo
 	for _, old := range [][]store.ToolPattern{{p, sibling}, {p, sibling, changed}} {

@@ -88,6 +88,9 @@ func (l *whitelist) conditionCards(form *ruleForm) []view.RuleConditions {
 	out := make([]view.RuleConditions, len(groups))
 	for i, g := range groups {
 		out[i] = l.conditionCard(form, g)
+		if len(g.exact) > 0 || slices.ContainsFunc(out[i].Patterns, func(p view.RulePattern) bool { return p.Future }) {
+			out[i].EditID = l.editID(g.of)
+		}
 	}
 	return out
 }
@@ -114,8 +117,9 @@ func (l *whitelist) conditionCard(form *ruleForm, g sameConditions) view.RuleCon
 				card.Excluded = append(card.Excluded, view.RuleMisfit{Name: m.name, Why: m.why})
 			}
 		}
-		card.Patterns = append(card.Patterns, view.RulePattern{Value: l.formValue(form, p, tools),
-			Name: p.Server + toolselect.Sep + p.Pattern, Future: slices.Contains(form.rule.Patterns, p)})
+		card.Patterns = append(card.Patterns, view.RulePattern{EditID: l.editID(p),
+			Value: l.formValue(form, p, tools),
+			Name:  p.Server + toolselect.Sep + p.Pattern, Future: slices.Contains(form.rule.Patterns, p)})
 	}
 	for _, name := range g.exact {
 		p := exactly(g.of, name)
@@ -180,6 +184,9 @@ func (l *whitelist) conditionTool(form *ruleForm, p store.ToolPattern, t listedT
 		Grants: l.otherGrants(form.rule.ID, target)}
 	if canBeExact(p) {
 		out.Value = l.formValue(form, p, []listedTool{t})
+		if out.Selected {
+			out.EditID = l.editID(p)
+		}
 	}
 	return out
 }

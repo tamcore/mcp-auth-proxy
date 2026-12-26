@@ -112,7 +112,8 @@ func (l *whitelist) patternRows(form *ruleForm) []view.RulePattern {
 	var out []view.RulePattern
 	row := func(p store.ToolPattern, future bool) {
 		tools, problem := l.matches(p)
-		v := view.RulePattern{Value: l.formValue(form, p, tools), Name: p.FullName(), Problem: problem, Future: future,
+		v := view.RulePattern{Value: l.formValue(form, p, tools), Name: p.FullName(), EditID: l.editID(p),
+			Problem: problem, Future: future,
 			Missing: !upstream.Reaches(l.servers, p.Provider, p.Server), Fields: textFields(tools)}
 		for _, t := range tools {
 			target := store.ToolTarget{Provider: p.Provider, Server: p.Server, Tool: t.Name}

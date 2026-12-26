@@ -86,6 +86,12 @@ The server cannot have a wildcard. **Select matches** shows the tools and marks 
 
 > **A match does not prove what a call affects.** The proxy compares only the arguments; the server decides what to do with them. For example, `pull_request_review_write` of the GitHub server finds the thread for `resolve_thread` and `unresolve_thread` by `threadId` alone and ignores `owner` and `repo`, `fork_repository` can write to another organization, and `bm_move` of Basic Memory can write to another `destination_project`. The form lists the fields that are not compared for each tool that is not read-only. Select single tools rather than `*`, and add a condition for the method.
 
+**Editing an entry.** Open **Whitelist**, choose **Edit** on the rule and find the entry you want to change.
+
+- **Edit conditions** updates the checked tools and future patterns in one group. For example, change `(owner="me", repo="old")` to `(owner="me", repo="new")`. Tools you left out stay unchecked.
+- **Edit tool** changes one checked tool and its conditions. **Edit pattern** changes one pattern that includes future tools. Separately checked tools and other patterns still apply, even if they overlap.
+- Choose **Preview changes** to check the result, then **Save changes** to apply it. **Cancel edit** discards the replacement and returns to the rest of the form. If a checked tool cannot use the new conditions, the whole group keeps its previous conditions.
+
 How a rule applies:
 
 - One rule must cover both the key and the tool. The proxy never combines the client of one rule with the tool of another one. Several rules add up, so a tool stays allowed while another rule covers it.

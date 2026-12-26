@@ -46,15 +46,17 @@
   {{else}}<p class="muted p-5" data-testid="no-rules">No rules yet. Add a rule to allow specific tools without a code.</p>{{end}}
 </section>
 {{with .Editor}}{{$e := .}}
-<form method="post" action="/portal/whitelist" class="card" data-rule-form data-once>
+<form method="post" action="/portal/whitelist" class="card" id="rule-editor" data-rule-form data-once>
   <h2 class="card-title">{{if .ID}}Edit rule{{else}}Add rule{{end}}</h2>
   <input type="hidden" name="id" value="{{.ID}}">
+  {{if .Editing}}{{template "edit-entry" .}}<div hidden>{{end}}
+  {{if .Previewed}}<p class="muted mt-2" role="status">Changes previewed. Review the {{if .Conditions}}<a href="#conditions">tools with conditions</a>{{else}}<a href="#patterns">patterns</a>{{end}} before saving.</p>{{end}}
   <button hidden data-rule-default></button>
   <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
     <div class="min-w-0 space-y-4">
       <div>
         <label class="field-label" for="rule-name">Rule name <span class="muted">(optional)</span></label>
-        <input class="field" id="rule-name" type="text" name="name" value="{{.Name}}" maxlength="80" placeholder="e.g. GitHub digest"{{if not .Message}} autofocus{{end}}{{template "invalid" (.Err "name")}}>
+        <input class="field" id="rule-name" type="text" name="name" value="{{.Name}}" maxlength="80" placeholder="e.g. GitHub digest"{{if not (or .Message .Editing .Previewed)}} autofocus{{end}}{{template "invalid" (.Err "name")}}>
         {{template "fielderr" (.Err "name")}}
       </div>
       <fieldset class="group/clients min-w-0">
@@ -125,6 +127,7 @@
                 {{end}}
               </ul>
             </details>
+            {{if .Future}}{{template "edit-pattern" .}}{{end}}
             {{with .Problem}}<p class="muted mt-1 text-xs">{{.}}</p>{{end}}
             {{with .Fields}}<p class="muted mt-1 text-xs wrap-anywhere" data-testid="pattern-fields">Fields for conditions: {{.}}.</p>{{end}}
             <label class="mt-2 flex min-h-9 cursor-pointer items-start gap-2"><input type="checkbox" name="future" value="{{.Value}}"{{if .Future}} checked{{end}} class="mt-0.5 size-4 shrink-0 accent-teal-700 dark:accent-teal-400"> <span>Include future matching tools<span class="muted block text-xs">A tool that the server adds later and that matches can then be called without a code, also if it changes or deletes data. To clear a single tool above does not stop this: the list marks what a pattern allows. To take that access away, clear this choice, then only the tools selected above count.</span></span></label>
@@ -143,6 +146,7 @@
       <button class="btn disabled:cursor-default disabled:opacity-50 max-sm:flex-1" data-rule-save>{{if $e.ID}}Save changes{{else}}Add rule{{end}}</button>
     </div>
   </div>
+  {{if .Editing}}</div>{{end}}
 </form>
 <script defer src="{{asset "whitelist.js"}}"></script>
 {{end}}

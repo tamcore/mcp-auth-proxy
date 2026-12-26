@@ -46,7 +46,7 @@ Config upstreams may be global or restricted via `users: [alice]`; a user's own 
 
 To move your own server to a new address, open **MCP servers → Edit URL**, enter the full endpoint and choose **Save URL**. If the new server needs a bearer token, enter it here. The proxy never sends the saved token to the new address. If the check fails, the old address and token stay in use.
 
-Your keys keep the same server name and use the new endpoint on their next request. Sessions for that specific server and whitelist rules for its tools do not transfer. Select the tools again in **Whitelist** if you want to allow them. Sessions for all servers on a key still apply.
+Your keys keep the same server name and use the new endpoint on their next request. Active sessions keep their original expiry times. Whitelist rules carry over with the same keys, tool names, patterns and conditions, so only move to a server you trust. Pending approval requests stay tied to the old endpoint. Deleting a server and adding another with the same name does not transfer permissions.
 
 Links right below the open requests go to the form for a new key and to the servers. After a change, the portal goes back to the row of the key. On a narrow screen, the tables of the audit log and the admin page show each row as a list of labelled values.
 
@@ -142,7 +142,7 @@ Under **Settings** (`/settings`) users change their password (all their other br
 - **Authorize now** skips the code before a call. Choose one server or **All servers on this key**; nothing is chosen for you if the key has more than one. **Authorize for a custom time** does the same for a given duration or until a given local time (up to 168h) without changing the key's TTL. It is a form of its own: **Authorize now** always uses the key's TTL.
 - Each server has its own session. You can renew or end one without touching the others, or end all.
 - A session for all servers covers everything until it ends, also if you authorize one server beside it. To narrow it, choose the server and tick **End the session for all servers**.
-- A session belongs to the exact server and, with OAuth, to your linked account, like a [whitelist rule](#tool-whitelist). If the server is replaced, its address, command or header changes, or you link again, the session is not used any more. If you take a server from a key, its session ends. A request is checked the same way when you approve it.
+- A session belongs to the exact server and, with OAuth, to your linked account, like a [whitelist rule](#tool-whitelist). Using **Edit URL** on your own server moves the session with it. Replacing the server, changing an address, command or header in the config, or linking again makes the old session unusable. If you take a server from a key, its session ends. A request is checked the same way when you approve it.
 - A session supersedes the open request of the key if it covers its server: the code and the Approve/Deny links stop working. A session for another server leaves the request open.
 
 An update from a version without sessions for one server keeps the open sessions: they cover all servers until they end. Requests that are open during the update end, because their notifications promised the whole key; the client gets a new one with its next call. Keys without an owner (CLI) get sessions for one server too; their sessions can only be ended with `key revoke`.

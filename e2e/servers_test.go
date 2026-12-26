@@ -161,3 +161,33 @@ func TestUIEditServerURLOnPhone(t *testing.T) {
 		t.Fatalf("same client after edit: %q", got)
 	}
 }
+
+// Two connected clients use different grants on the same GitHub server.
+func TestUIEditServerURLKeepsSessionAndWhitelist(t *testing.T) {
+	page, clients := whitelistPortal(t, playwright.BrowserNewContextOptions{}, "ChatGPT", "Cursor")
+	openRuleForm(t, page)
+	must(t, checkbox(page, forgeServer+"__"+searchTool).Check())
+	must(t, page.Locator("[data-rule-save]").Click())
+	must(t, expect.Locator(ruleRow(page, digestName)).ToBeVisible())
+	gotoPath(t, page, "/")
+	key := page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: "Cursor"})
+	openManage(t, key)
+	authorizeNow(t, key, "github only")
+	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("github authorized until"))
+	end := sessionEnd(t, key, forgeServer)
+	forgeCall(t, clients[0], searchTool, true)
+	forgeCall(t, clients[1], writeTool, true)
+
+	next := forgeUpstream(t)
+	row := page.GetByTestId("server").Filter(playwright.LocatorFilterOptions{Has: page.Locator("[data-tools=github]")})
+	must(t, row.GetByText("Edit URL").Click())
+	must(t, row.Locator("input[name=url]").Fill(next))
+	must(t, row.GetByText("Save URL").Click())
+	must(t, expect.Locator(row.Locator("code")).ToHaveText(next))
+	forgeCall(t, clients[0], searchTool, true)
+	forgeCall(t, clients[1], writeTool, true)
+	forgeCall(t, clients[0], writeTool, false)
+	if !sessionEnd(t, key, forgeServer).Equal(end) {
+		t.Error("the move changed the session expiry")
+	}
+}

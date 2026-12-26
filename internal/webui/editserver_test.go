@@ -41,7 +41,7 @@ func TestEditOwnServerURL(t *testing.T) {
 		t.Error("did not update the endpoint and token under the key's existing server name")
 	}
 	if got.ID == id || got.ID == "" {
-		t.Error("a changed server must have a fresh provider for sessions and whitelist rules")
+		t.Error("a changed server must invalidate stale edit forms")
 	}
 	wantNoMarker(t, "portal after saving", portalBody(t, ts, bob))
 	if code, _ := postForm(t, ts, bob, editURLPath, form); code != http.StatusNotFound {
@@ -115,9 +115,8 @@ func TestEditServerChecksOwnerAndTransportBeforeProbing(t *testing.T) {
 	}
 }
 
-// Both endpoints offer the same tool. Choices made for the first one must
-// not authorize the second, even under the same name.
-func TestEditServerURLLeavesOldPermissionsBehind(t *testing.T) {
+// An edit moves saved grants, but a stale form cannot grant a new session.
+func TestEditServerURLKeepsPermissions(t *testing.T) {
 	e := newRuleUI(t)
 	old := &store.UserUpstream{ID: ownLamp, Name: lamp, UserID: "u_" + testAlice, URL: toolsUpstream(t)}
 	if err := e.st.CreateUserUpstream(t.Context(), old); err != nil {
@@ -136,8 +135,12 @@ func TestEditServerURLLeavesOldPermissionsBehind(t *testing.T) {
 	edit.Set(urlField, toolsUpstream(t))
 	e.post("replace", editURLPath, edit, http.StatusSeeOther)
 	e.post("renew old session", authorize, session, http.StatusBadRequest)
-	if !strings.Contains(e.page(""), `data-testid="rule-stale"`) {
-		t.Error("the whitelist still covers the replacement")
+	if strings.Contains(e.page(""), `data-testid="rule-stale"`) {
+		t.Error("the same tool is marked unavailable after the move")
+	}
+	body := portalBody(t, e.ts, e.alice)
+	if !strings.Contains(body, "lamp authorized until") || strings.Contains(body, "not used: the server changed") {
+		t.Error("the session no longer covers the server")
 	}
 }
 

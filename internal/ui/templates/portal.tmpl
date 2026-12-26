@@ -284,7 +284,7 @@
         <summary class="btn-ghost">Edit URL<span class="sr-only"> for {{.Name}}</span></summary>
         <form method="post" action="/portal/upstream/url" class="mt-3 grid gap-3 sm:grid-cols-2" data-once>
           <input type="hidden" name="id" value="{{.ID}}">
-          <p class="muted text-sm wrap-anywhere sm:col-span-2">{{usedBy .UsedBy}} Server-specific sessions and whitelist rules won’t carry over to the new URL.</p>
+          <p class="muted text-sm wrap-anywhere sm:col-span-2">{{usedBy .UsedBy}} Active sessions and whitelist rules will apply at the new URL. Only use a server you trust.</p>
           <div>
             <label class="field-label" for="edit-url-{{.ID}}">New URL</label>
             <input class="field" id="edit-url-{{.ID}}" type="url" name="url" value="{{$.Data.Form.Value "edit-url" .ID "url" .PlainURL}}" placeholder="https://…/mcp" required autocomplete="off"{{template "invalid" ($.Data.Form.Err "edit-url" .ID "url")}}>

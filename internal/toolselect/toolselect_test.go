@@ -62,7 +62,7 @@ func TestParseNamesOneServer(t *testing.T) {
 		}
 	}
 	for text, reason := range map[string]string{
-		"":                                       "enter a pattern",
+		"":                                       "enter a pattern such as server__list_*",
 		"*":                                      exactServer,
 		"*__*":                                   exactServer,
 		"git*__list":                             exactServer,

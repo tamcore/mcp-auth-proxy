@@ -39,7 +39,7 @@ func IsPattern(tool string) bool { return strings.Contains(tool, Any) }
 func Parse(text string, servers []string) (Selector, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return Selector{}, errors.New("enter a pattern such as github__list_*")
+		return Selector{}, errors.New("enter a pattern such as server__list_*")
 	}
 	type candidate struct{ server, tool, conditions string }
 	var found []candidate

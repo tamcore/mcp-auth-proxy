@@ -31,8 +31,7 @@ func sampleOf(f url.Values) sampleCall {
 		isAsked: f.Has(checkField)}
 }
 
-// sample returns the part of the form to try a call, nil without conditions. Only
-// a form that did not have it yet gets an example.
+// sample returns the part of the form to try a call, nil without conditions.
 func (l *whitelist) sample(form *ruleForm, cards []view.RuleConditions) *view.RuleSample {
 	out := &view.RuleSample{Arguments: form.sample.arguments}
 	for _, c := range cards {
@@ -61,6 +60,23 @@ func (l *whitelist) sample(form *ruleForm, cards []view.RuleConditions) *view.Ru
 	return out
 }
 
+// refreshExample follows an edited entry only while the sample still contains
+// its generated example. Browsers submit textarea line breaks as CRLF.
+// The replacement has already been checked to match at least one tool.
+func (s *sampleCall) refreshExample(old, next store.ToolPattern, tools []listedTool) {
+	name, ok := strings.CutPrefix(s.tool, old.Server+toolselect.Sep)
+	if !ok || old.Conditions == "" || !toolselect.Match(old.Pattern, name) {
+		return
+	}
+	if strings.ReplaceAll(s.arguments, "\r\n", "\n") != exampleFor(old.Conditions) {
+		return
+	}
+	if !slices.ContainsFunc(tools, func(t listedTool) bool { return t.Name == name }) {
+		s.tool = next.Server + toolselect.Sep + tools[0].Name
+	}
+	s.arguments = exampleFor(next.Conditions)
+}
+
 // exampleFor returns arguments for which the conditions hold.
 func exampleFor(text string) string {
 	conditions, _ := toolselect.ParseConditions(text)
@@ -73,6 +89,13 @@ func exampleFor(text string) string {
 	}
 	out, _ := json.MarshalIndent(args, "", "  ")
 	return string(out)
+}
+
+// allowsSample reports whether the rule allows the call as it is.
+func (l *whitelist) allowsSample(rule *store.ToolRule, s sampleCall) bool {
+	call := view.RuleSample{Tool: s.tool, Arguments: s.arguments}
+	l.judge(rule, &call)
+	return call.IsAllowed
 }
 
 // judge decides like the gate, but with the form instead of the saved rules.

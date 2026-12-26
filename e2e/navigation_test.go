@@ -61,4 +61,27 @@ func TestUISafeArea(t *testing.T) {
 	if ok != true {
 		t.Error("the tab bar must reach the bottom and controls must stay inside the safe area")
 	}
+
+	// Populate the audit log and open the rule editor so every tab scrolls.
+	seedActivity(t, openStore(t, e))
+	tabs, err := page.Locator(".destinations a").All()
+	must(t, err)
+	for _, tab := range tabs {
+		path, err := tab.GetAttribute("href")
+		must(t, err)
+		if path == whitelistPath {
+			path += "?add=1"
+		}
+		gotoPath(t, page, path)
+		visible, err := page.Evaluate(`() => {
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  const last = document.querySelector("main > :last-child").getBoundingClientRect();
+  const bar = document.querySelector(".destinations").getBoundingClientRect();
+  return last.bottom + 16 <= bar.top;
+}`)
+		must(t, err)
+		if visible != true {
+			t.Errorf("%s: expected at least 16px between the last content and the tab bar", path)
+		}
+	}
 }

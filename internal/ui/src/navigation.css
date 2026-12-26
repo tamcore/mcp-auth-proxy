@@ -10,6 +10,8 @@
   body {
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   }
+  /* A padding utility on main would override the space reserved for the mobile tabs. */
+  main { padding-bottom: 2.5rem; }
   dialog, [popover] {
     inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
     max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 2rem);

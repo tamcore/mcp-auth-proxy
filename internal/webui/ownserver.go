@@ -15,9 +15,11 @@ import (
 )
 
 const (
-	serverForm   = "server"
-	commandField = "command"
-	bearerField  = "bearer"
+	serverForm          = "server"
+	commandField        = "command"
+	bearerField         = "bearer"
+	preserveField       = "preserve_credentials"
+	authorizationHeader = "Authorization"
 )
 
 // fieldError is an input error that the user can correct at a field.
@@ -46,7 +48,7 @@ func parseOwnServer(f url.Values, admin bool) (*store.UserUpstream, *fieldError)
 		up.Command = strings.Fields(command)
 	}
 	if bearer != "" {
-		up.Headers = map[string]string{"Authorization": "Bearer " + bearer}
+		up.Headers = map[string]string{authorizationHeader: "Bearer " + bearer}
 	}
 	return up, nil
 }
@@ -103,16 +105,22 @@ func (ui *WebUI) handleEditUpstreamURL(w http.ResponseWriter, r *http.Request) {
 		ui.editServerError(w, err)
 		return
 	}
-	// The name belongs to the saved server. Only use credentials supplied
-	// with this edit, including for the probe.
+	// The name belongs to the saved server. Resolve credentials before the
+	// probe so it uses exactly the headers we would save.
 	r.PostForm.Set(nameField, name)
 	next, invalid := parseOwnServer(r.PostForm, false)
-	if invalid == nil {
-		if next.URL == oldURL {
-			invalid = &fieldError{urlField, "Enter a different URL."}
-		} else {
-			invalid = ui.checkServerURL(r, user, next)
+	if invalid == nil && next.URL == oldURL {
+		invalid = &fieldError{urlField, "Enter a different URL."}
+	}
+	if invalid == nil && r.PostForm.Has(preserveField) {
+		invalid, err = ui.preserveBearer(r, user.ID, id, next)
+		if err != nil {
+			ui.editServerError(w, err)
+			return
 		}
+	}
+	if invalid == nil {
+		invalid = ui.checkServerURL(r, user, next)
 	}
 	if invalid != nil {
 		ui.refuseServer(w, r, user, "edit-url", id, *invalid)
@@ -126,6 +134,26 @@ func (ui *WebUI) handleEditUpstreamURL(w http.ResponseWriter, r *http.Request) {
 	ui.upstreamsChanged(user.ID)
 	ui.logger.Info("own upstream URL changed", "user", user.Username, "upstream", name, "url", scrub.URL(next.URL))
 	http.Redirect(w, r, "/#servers", http.StatusSeeOther)
+}
+
+func isBearer(header string) bool {
+	token, ok := strings.CutPrefix(header, "Bearer ")
+	return ok && strings.TrimSpace(token) != ""
+}
+
+func (ui *WebUI) preserveBearer(r *http.Request, userID, id string, next *store.UserUpstream) (*fieldError, error) {
+	if !slices.Equal(r.PostForm[preserveField], []string{"1"}) || next.Headers != nil {
+		return &fieldError{bearerField, "Choose Preserve credentials or enter a new bearer token."}, nil
+	}
+	header, err := ui.store.UserUpstreamAuthorization(r.Context(), userID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !isBearer(header) {
+		return &fieldError{bearerField, "This server has no saved bearer token."}, nil
+	}
+	next.Headers = map[string]string{authorizationHeader: header}
+	return nil, nil
 }
 
 func (ui *WebUI) editServerError(w http.ResponseWriter, err error) {

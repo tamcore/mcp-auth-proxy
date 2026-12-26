@@ -1,0 +1,121 @@
+package webui
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
+)
+
+const preserveChoice = "preserve_credentials"
+
+func savedBearerServer(t *testing.T, st *store.Store) *store.UserUpstream {
+	t.Helper()
+	old := &store.UserUpstream{
+		ID: "us_bearer", UserID: linkUserID, Name: mineServer, URL: "https://old.example/mcp",
+		Headers: map[string]string{authHeader: "Bearer " + marker, "X-Other": "unrelated"},
+	}
+	if err := st.CreateUserUpstream(t.Context(), old); err != nil {
+		t.Fatal(err)
+	}
+	return old
+}
+
+func TestEditPreservesOnlyTheChosenBearer(t *testing.T) {
+	st, ts := newLinkUI(t, "https://idp/token")
+	old := savedBearerServer(t, st)
+	bob := login(t, ts, testBob, linkPw)
+	body := portalBody(t, ts, bob)
+	wantNoMarker(t, "edit form", body)
+	if !strings.Contains(body, "Preserve credentials") {
+		t.Error("missing opt-in for the saved token")
+	}
+
+	form := url.Values{"id": {old.ID}, urlField: {mcpUpstream(t, marker)}, preserveChoice: {"1"}}
+	if code, _ := postForm(t, ts, bob, editURLPath, form); code != http.StatusSeeOther {
+		t.Fatalf("the new server requires the saved bearer, got status %d", code)
+	}
+	got := bobsOnlyServer(t, st)
+	if got.URL != form.Get(urlField) || got.ID == old.ID || len(got.Headers) != 1 ||
+		got.Headers[authHeader] != old.Headers[authHeader] {
+		t.Fatal("expected a fresh ID, the new URL and only the saved bearer")
+	}
+	wantNoMarker(t, "portal after saving", portalBody(t, ts, bob))
+	if code, _ := postForm(t, ts, bob, editURLPath, form); code != http.StatusNotFound {
+		t.Fatalf("stale preserve request: status %d", code)
+	}
+}
+
+func TestFailedPreserveRequiresFreshConsent(t *testing.T) {
+	st, ts := newLinkUI(t, "https://idp/token")
+	old := savedBearerServer(t, st)
+	bob := login(t, ts, testBob, linkPw)
+	var seen atomic.Int32
+	dst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Other") != "" {
+			t.Error("forwarded an unrelated header")
+		}
+		if r.Header.Get(authHeader) == old.Headers[authHeader] {
+			seen.Add(1)
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(dst.Close)
+	form := url.Values{"id": {old.ID}, urlField: {dst.URL}, preserveChoice: {"1"}}
+	code, body := postForm(t, ts, bob, editURLPath, form)
+	wantNoMarker(t, "failed probe", body)
+	if code != http.StatusBadRequest || seen.Load() == 0 {
+		t.Fatalf("expected a refused authenticated probe, status %d", code)
+	}
+	seen.Store(0)
+	form.Del(preserveChoice)
+	code, _ = postForm(t, ts, bob, editURLPath+"?preserve_credentials=1", form)
+	if code != http.StatusBadRequest || seen.Load() != 0 {
+		t.Error("a retry without explicit form consent sent the saved bearer")
+	}
+	got := bobsOnlyServer(t, st)
+	if got.ID != old.ID || got.URL != old.URL || got.Headers[authHeader] != old.Headers[authHeader] {
+		t.Error("failure changed the saved server")
+	}
+}
+
+func TestPreserveRejectsInvalidChoicesBeforeProbing(t *testing.T) {
+	st, ts := newLinkUI(t, "https://idp/token")
+	bob := login(t, ts, testBob, linkPw)
+	plain := ownServer(t, st, testEcho)
+	if strings.Contains(portalBody(t, ts, bob), "Preserve credentials") {
+		t.Error("offered preservation without a token")
+	}
+	old := savedBearerServer(t, st)
+	var calls atomic.Int32
+	dst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(dst.Close)
+	for _, f := range []url.Values{
+		{"id": {plain}, preserveChoice: {"1"}},
+		{"id": {old.ID}, preserveChoice: {"1"}, bearerField: {marker}},
+		{"id": {old.ID}, preserveChoice: {"0", "1"}},
+		{"id": {old.ID}, preserveChoice: {"1 "}},
+	} {
+		f.Set(urlField, dst.URL)
+		code, body := postForm(t, ts, bob, editURLPath, f)
+		wantNoMarker(t, "invalid options", body)
+		if code != http.StatusBadRequest || len(invalidControls(body)) != 1 {
+			t.Errorf("expected a field error, status %d", code)
+		}
+	}
+	alice := login(t, ts, testAlice, linkPw)
+	form := url.Values{"id": {old.ID}, urlField: {dst.URL}, preserveChoice: {"1"}}
+	if code, _ := postForm(t, ts, alice, editURLPath, form); code != http.StatusNotFound {
+		t.Errorf("other owner: status %d", code)
+	}
+	if calls.Load() != 0 {
+		t.Error("an invalid selection reached the address")
+	}
+}

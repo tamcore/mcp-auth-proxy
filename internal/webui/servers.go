@@ -40,6 +40,7 @@ func effectiveServers(configured []config.UpstreamConfig, own []*store.UserUpstr
 			continue
 		}
 		s.CanEditURL = u.URL != "" && len(u.Command) == 0
+		s.HasBearer = s.CanEditURL && isBearer(u.Headers[authorizationHeader])
 		if s.CanEditURL && isPlainURL(u.URL) {
 			s.PlainURL = u.URL
 		}

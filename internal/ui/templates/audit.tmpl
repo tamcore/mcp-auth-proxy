@@ -8,26 +8,26 @@
   <p class="muted p-5">{{if .Paged}}No older calls.{{else}}No tool calls recorded in this time.{{end}}</p>
   {{else}}
   <div class="overflow-x-auto">
-    <table class="stack-table">
+    <table class="stack-table audit-table">
       <thead class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
         <tr class="border-b border-slate-200 dark:border-slate-700">
           <th scope="col" class="px-4 py-3 font-medium">Time</th>
           <th scope="col" class="px-4 py-3 font-medium">Key</th>
           <th scope="col" class="px-4 py-3 font-medium">Tool</th>
           <th scope="col" class="px-4 py-3 font-medium">Result</th>
-          <th scope="col" class="px-4 py-3 font-medium">Arguments</th>
-          <th scope="col" class="px-4 py-3 font-medium">Response</th>
+          <th scope="col" class="sr-only">Arguments</th>
+          <th scope="col" class="sr-only">Response</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-200 dark:divide-slate-700">
         {{range .Entries}}
-        <tr class="align-top" data-testid="audit-row">
-          <td class="px-4 py-3 lg:whitespace-nowrap" data-label="Time">{{stamp .CreatedAt}}</td>
-          <td class="px-4 py-3 wrap-anywhere" data-label="Key">{{.KeyLabel}}</td>
-          <td class="px-4 py-3" data-label="Tool"><span class="badge-accent wrap-anywhere rounded-lg">{{.ToolName}}</span></td>
-          <td class="px-4 py-3 whitespace-nowrap" data-label="Result" data-testid="audit-outcome">{{if eq .Outcome "success"}}<span class="badge-accent">success</span>{{else if eq .Outcome "tool_error"}}<span class="badge">tool error</span>{{else if eq .Outcome "failed"}}<span class="badge">no answer</span>{{else}}<span class="muted">not recorded</span>{{end}}</td>
-          <td class="px-4 py-3" data-label="Arguments"><code class="mono">{{.Arguments}}</code></td>
-          <td class="px-4 py-3" data-label="Response">{{with .Response}}<code class="mono">{{.}}</code>{{else}}<span class="muted">—</span>{{end}}</td>
+        <tr data-testid="audit-row">
+          <td class="px-4" data-label="Time">{{stamp .CreatedAt}}</td>
+          <td class="px-4 wrap-anywhere" data-label="Key">{{.KeyLabel}}</td>
+          <td class="px-4" data-label="Tool"><span class="badge-accent wrap-anywhere rounded-lg">{{.ToolName}}</span></td>
+          <td class="px-4 whitespace-nowrap" data-label="Result" data-testid="audit-outcome">{{if eq .Outcome "success"}}<span class="badge-accent">success</span>{{else if eq .Outcome "tool_error"}}<span class="badge">tool error</span>{{else if eq .Outcome "failed"}}<span class="badge">no answer</span>{{else}}<span class="muted">not recorded</span>{{end}}</td>
+          <td class="px-4 audit-detail" data-label="Arguments"><code class="mono">{{.Arguments}}</code></td>
+          <td class="px-4 audit-detail{{if not .Response}} lg:hidden{{end}}" data-label="Response">{{with .Response}}<code class="mono">{{.}}</code>{{else}}<span class="muted">—</span>{{end}}</td>
         </tr>
         {{end}}
       </tbody>

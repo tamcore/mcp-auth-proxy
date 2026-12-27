@@ -43,6 +43,47 @@ func exact(in playwright.Locator, text string) playwright.Locator {
 	return in.GetByText(text, playwright.LocatorGetByTextOptions{Exact: playwright.Bool(true)})
 }
 
+// A long payload used to squeeze even short names down to one letter per line.
+func TestUIAuditKeepsNamesReadableWithLongPayloads(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{})
+	uiAcceptInvite(t, page, logs, "alice")
+	st := openStore(t, e)
+	alice, err := st.UserByName(t.Context(), "alice")
+	must(t, err)
+	const key, tool = "Desktop", "github__get_file_contents"
+	seedKeys(t, st, 0, 1, func(int) string { return key })
+	args := `{"text":"` + strings.Repeat("x", 2048) + `"}`
+	response := strings.Repeat("y", 2048)
+	must(t, st.AppendAudit(t.Context(), &store.AuditEntry{ID: "a_long", UserID: alice.ID,
+		KeyID: "k_seed_0", KeyLabel: key, ToolName: tool, Arguments: args, Response: &response,
+		Outcome: store.AuditSuccess, CreatedAt: time.Now().UTC()}))
+	gotoPath(t, page, auditPath)
+	row := page.GetByTestId("audit-row")
+	for _, width := range []int{375, 1024, 1440} {
+		must(t, page.SetViewportSize(width, 800))
+		wantAllInSight(t, page, fmt.Sprintf("audit at %dpx", width))
+		labels, err := row.Evaluate(cellLabels, nil)
+		must(t, err)
+		for _, label := range []string{`"Arguments"`, `"Response"`} {
+			if !strings.Contains(fmt.Sprint(labels), label) {
+				t.Errorf("%dpx: missing %s in %v", width, label, labels)
+			}
+		}
+		for name, limit := range map[string]int{key: 1, tool: 2} {
+			lines, err := exact(row, name).Evaluate(`el => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getClientRects().length;
+}`, nil)
+			must(t, err)
+			if count, ok := lines.(int); !ok || count < 1 || count > limit {
+				t.Errorf("%dpx: %q spans %v lines, want at most %d", width, name, lines, limit)
+			}
+		}
+	}
+}
+
 func TestUIAdminAndAuditShowEverythingOnNarrowScreens(t *testing.T) {
 	e, logs := startMultiUserEnv(t)
 	page := newPage(t, e, playwright.BrowserNewContextOptions{})
@@ -66,7 +107,7 @@ func TestUIAdminAndAuditShowEverythingOnNarrowScreens(t *testing.T) {
 		for _, value := range values {
 			must(t, expect.Locator(exact(call, value)).ToBeVisible())
 		}
-		wantLabels(call, `"Arguments"`)
+		wantLabels(call, `"Time"`)
 
 		gotoPath(t, page, "/admin")
 		wantAllInSight(t, page, fmt.Sprintf("admin at %dpx", width))

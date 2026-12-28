@@ -5,6 +5,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -105,4 +106,85 @@ func pageBody(t *testing.T, address string, cookie *http.Cookie) string {
 		t.Fatalf("status %d, %v", resp.StatusCode, err)
 	}
 	return string(body)
+}
+
+func TestAuditFiltersIdentifyKeysWithoutExposingIDs(t *testing.T) {
+	st, ts, g := newTestUIGate(t)
+	now := time.Now().UTC()
+	owner := seedTwins(t, st, g, now)
+	cookie := login(t, ts, testAlice, linkPw)
+	keys, err := st.KeysOfUser(t.Context(), owner.ID)
+	if err != nil || len(keys) != 2 {
+		t.Fatalf("keys: %v, %v", keys, err)
+	}
+	for i, k := range keys {
+		if err := st.AppendAudit(t.Context(), &store.AuditEntry{ID: fmt.Sprintf("a_%d", i), UserID: owner.ID,
+			KeyID: k.ID, KeyLabel: k.Label, ToolName: "echo__say", Arguments: fmt.Sprintf("call-%d", i),
+			CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const path = "/portal/audit"
+	body := pageBody(t, ts.URL+path, cookie)
+	for i, k := range keys {
+		re := regexp.MustCompile(`<option value="([^"]+)">claude #` + k.Ref() + `</option>`)
+		m := re.FindStringSubmatch(body)
+		if len(m) == 0 || strings.Contains(body, k.ID) {
+			t.Fatal("expected a choice with the portal reference and no raw key ID")
+		}
+		status, filtered := postForm(t, ts, cookie, path, url.Values{"key": {m[1]}, "result": {"not_recorded"}})
+		if status != http.StatusOK || strings.Count(filtered, `data-testid="audit-row"`) != 1 ||
+			!strings.Contains(filtered, fmt.Sprintf("call-%d", i)) {
+			t.Errorf("key %d did not select its own recorded call", i)
+		}
+	}
+}
+
+func TestAuditFilterValidation(t *testing.T) {
+	st, ts := newTestUI(t)
+	seedUser(t, st, testAlice, linkPw)
+	cookie := login(t, ts, testAlice, linkPw)
+	for name, value := range map[string]string{
+		"result": "bogus", "tool": strings.Repeat("*", 1025), "q": strings.Repeat("x", 4097),
+	} {
+		status, _ := postForm(t, ts, cookie, "/portal/audit", url.Values{name: {value}})
+		if status != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", name, status)
+		}
+	}
+}
+
+func TestAuditFiltersAfterKeyDeletionAndLogExpiry(t *testing.T) {
+	st, ts := newTestUI(t)
+	user := seedUser(t, st, testAlice, linkPw)
+	cookie := login(t, ts, testAlice, linkPw)
+	now := time.Now().UTC()
+	for i, name := range []string{"recent", "retired"} {
+		if err := st.AppendAudit(t.Context(), &store.AuditEntry{
+			ID: "a_" + name, UserID: user.ID, KeyID: "private_" + name, KeyLabel: name,
+			ToolName: name + "__run", Arguments: "{}", CreatedAt: now.Add(-time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := pageBody(t, ts.URL+auditPath, cookie)
+	key := regexp.MustCompile(`<option value="([^"]+)">retired \(deleted\) #`).FindStringSubmatch(body)
+	if len(key) == 0 || strings.Contains(body, "private_retired") {
+		t.Fatal("expected an opaque choice for the deleted key")
+	}
+	form := url.Values{"key": {key[1]}}
+	status, filtered := postForm(t, ts, cookie, auditPath, form)
+	if status != http.StatusOK || strings.Count(filtered, `data-testid="audit-row"`) != 1 ||
+		!strings.Contains(filtered, ">retired__run</span>") {
+		t.Fatal("deleted key did not select its own recorded call")
+	}
+	if _, err := st.DeleteAuditOlderThan(t.Context(), now.Add(-30*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for _, stale := range []url.Values{form, {auditServerField: {"retired"}}} {
+		status, filtered = postForm(t, ts, cookie, auditPath, stale)
+		if status != http.StatusOK || !strings.Contains(filtered, "No calls match these filters.") {
+			t.Errorf("%v: stale filter fell back to the full log", stale)
+		}
+	}
 }

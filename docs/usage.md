@@ -58,6 +58,14 @@ Links right below the open requests go to the form for a new key and to the serv
 
 Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload, also while you fill in a form or have a dialog open. The oldest request is first, so a new one does not move the others. When something on the page moved, for example because a request went away, a click on a moved button in the second after that sends nothing, and the page says so. If the proxy does not answer, the page says that the list may be out of date. After a logout in another tab, the page goes to the login. Approving in the portal is equivalent to the Approve button in the push. **Always allow** is only here, see [Tool whitelist](#tool-whitelist).
 
+### Filter the audit log
+
+On **Audit log**, select a key, server, tool or result and choose **Apply filters**. You can combine filters. The choices for keys and tools come from all your retained calls, including calls made with deleted keys. The log stores the full tool name, so **Server** uses the part before the first `__`.
+
+Pick a recorded tool or type a case-sensitive pattern. Use `*` for any number of characters. For example, `github__list_*` finds list calls on GitHub and `list_*` finds them across servers.
+
+**Arguments or response** looks for a literal substring in either field. It ignores case for ASCII letters. Only saved responses are searchable. Search text stays out of the URL. **Older calls** and **Newest calls** keep your filters. **Clear filters** returns to the latest calls.
+
 ## Tool whitelist
 
 A whitelist rule lets clients call tools without a one-time code, also without a session, until you remove it. Use it for jobs that run while nobody can approve, for example a daily summary of issues. On the **Whitelist** page you see, add, edit and remove all your rules. A rule has:

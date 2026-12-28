@@ -3,9 +3,54 @@
   <h1>Audit log</h1>
   <p class="muted">Calls of the last {{.Retention}} · up to {{.PageSize}} per page · responses {{.Responses}}</p>
 </div>
+{{$f := .Filters}}
+<form class="card grid gap-3" role="search" aria-label="Filter audit log" method="post" action="/portal/audit" autocomplete="off">
+  <div class="grid grid-cols-2 gap-3 md:grid-cols-[1fr_1fr_1.65fr_1fr]">
+    <div class="min-w-0">
+      <label class="field-label" for="audit-key">Key</label>
+      <select class="field" id="audit-key" name="key">
+        <option value="">All keys</option>
+        {{range .Keys}}<option value="{{.Value}}"{{if eq .Value $f.Key}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </div>
+    <div class="min-w-0">
+      <label class="field-label" for="audit-server">Server</label>
+      <select class="field" id="audit-server" name="server">
+        <option value="">All servers</option>
+        {{range .Servers}}<option value="{{.}}"{{if eq . $f.Server}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+    </div>
+    <div class="min-w-0">
+      <label class="field-label" for="audit-tool">Tool</label>
+      <input class="field" id="audit-tool" name="tool" list="audit-tools" value="{{$f.Tool}}" maxlength="1024" placeholder="All tools" spellcheck="false" autocapitalize="off" aria-describedby="tool-hint">
+      <datalist id="audit-tools">
+        {{range .Tools}}<option value="{{.}}"></option>{{end}}
+      </datalist>
+    </div>
+    <div class="min-w-0">
+      <label class="field-label" for="audit-result">Result</label>
+      <select class="field" id="audit-result" name="result">
+        <option value="">All results</option>
+        <option value="success"{{if eq $f.Result "success"}} selected{{end}}>Success</option>
+        <option value="tool_error"{{if eq $f.Result "tool_error"}} selected{{end}}>Tool error</option>
+        <option value="failed"{{if eq $f.Result "failed"}} selected{{end}}>No answer</option>
+        <option value="not_recorded"{{if eq $f.Result "not_recorded"}} selected{{end}}>Not recorded</option>
+      </select>
+    </div>
+  </div>
+  <div class="flex flex-wrap items-end gap-3">
+    <div class="min-w-0 basis-full sm:flex-1">
+      <label class="field-label" for="audit-search">Arguments or response</label>
+      <input class="field" type="search" id="audit-search" name="q" value="{{$f.Search}}" maxlength="4096" placeholder="Search recorded text" spellcheck="false">
+    </div>
+    <button class="btn flex-1 sm:flex-none">Apply filters</button>
+    <a class="btn-ghost flex-1 sm:flex-none" href="/portal/audit">Clear filters</a>
+  </div>
+  <p class="muted text-xs" id="tool-hint">Choose a recorded tool or use * as a wildcard, e.g. <code>list_*</code>.</p>
+</form>
 <section class="card p-0 sm:p-0">
   {{if not .Entries}}
-  <p class="muted p-5">{{if .Paged}}No older calls.{{else}}No tool calls recorded in this time.{{end}}</p>
+  <p class="muted p-5">{{if .Paged}}No older calls.{{else if $f.Active}}No calls match these filters.{{else}}No tool calls recorded in this time.{{end}}</p>
   {{else}}
   <div class="overflow-x-auto">
     <table class="stack-table audit-table">
@@ -37,8 +82,20 @@
 </section>
 {{if or .Paged .Older}}
 <nav class="flex flex-wrap gap-2" aria-label="Audit log pages">
+  {{if $f.Active}}
+  <form method="post" action="/portal/audit" class="flex flex-wrap gap-2">
+    <input type="hidden" name="key" value="{{$f.Key}}">
+    <input type="hidden" name="server" value="{{$f.Server}}">
+    <input type="hidden" name="tool" value="{{$f.Tool}}">
+    <input type="hidden" name="result" value="{{$f.Result}}">
+    <input type="hidden" name="q" value="{{$f.Search}}">
+    {{if .Paged}}<button class="btn-ghost">Newest calls</button>{{end}}
+    {{with .Older}}<button class="btn-ghost" formaction="{{.}}">Older calls</button>{{end}}
+  </form>
+  {{else}}
   {{if .Paged}}<a class="btn-ghost" href="/portal/audit">Newest calls</a>{{end}}
   {{with .Older}}<a class="btn-ghost" href="{{.}}">Older calls</a>{{end}}
+  {{end}}
 </nav>
 {{end}}
 {{end}}{{end}}

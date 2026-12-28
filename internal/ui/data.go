@@ -205,12 +205,24 @@ type PushDevice struct {
 	Created time.Time
 }
 
+// AuditFilters holds the submitted fields, independent of the page cursor.
+type AuditFilters struct {
+	Key, Server, Tool, Result, Search string
+}
+
+func (f AuditFilters) Active() bool { return f != (AuditFilters{}) }
+
+type AuditKeyChoice struct{ Value, Label string }
+
 // AuditData feeds audit.tmpl.
 type AuditData struct {
-	Retention string
-	Responses string
-	Entries   []*store.AuditEntry
-	PageSize  int
+	Filters        AuditFilters
+	Keys           []AuditKeyChoice
+	Servers, Tools []string
+	Retention      string
+	Responses      string
+	Entries        []*store.AuditEntry
+	PageSize       int
 	// Paged marks a page after the first; Older is the address of the next one.
 	Paged bool
 	Older string

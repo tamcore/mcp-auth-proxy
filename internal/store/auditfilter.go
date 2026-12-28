@@ -78,21 +78,42 @@ SELECT DISTINCT tool_name FROM audit_log WHERE user_id = ? AND created_at >= ? O
 	return out, rows.Err()
 }
 
+// ToolChoices keeps a literal star or an unqualified name from turning a
+// picker selection into a pattern that could match other recorded tools.
+func (o AuditOptions) ToolChoices() []string {
+	choices := make([]string, len(o.Tools))
+	for i, name := range o.Tools {
+		if toolselect.IsPattern(name) || strings.HasPrefix(name, "=") || !strings.Contains(name, NamespaceSep) {
+			name = "=" + name
+		}
+		choices[i] = name
+	}
+	return choices
+}
+
 // MatchingTools resolves a server and pattern against distinct logged names once per query.
 // The log stores only the full name, so the first separator marks the server prefix.
 func (o AuditOptions) MatchingTools(server, pattern string) []string {
 	if server == "" && pattern == "" {
 		return nil
 	}
-	// A full name from the picker must not also match a different server's tool suffix.
-	short := !strings.Contains(pattern, NamespaceSep)
+	literal, exact := strings.CutPrefix(pattern, "=")
+	qualified := strings.Contains(pattern, NamespaceSep)
 	matches := make([]string, 0)
 	for _, name := range o.Tools {
 		prefix, tool, ok := strings.Cut(name, NamespaceSep)
 		if server != "" && (!ok || prefix != server) {
 			continue
 		}
-		if pattern == "" || toolselect.Match(pattern, name) || short && ok && toolselect.Match(pattern, tool) {
+		// A short pattern like list_* should never match just the server name.
+		if qualified || !ok {
+			tool = name
+		}
+		match := name == literal
+		if !exact {
+			match = pattern == "" || toolselect.Match(pattern, tool)
+		}
+		if match {
 			matches = append(matches, name)
 		}
 	}

@@ -39,6 +39,7 @@ func seedAuditFilters(t *testing.T, e *env) {
 	add("d", 0, "git__get_file", store.AuditSuccess, reply, nil)
 	add("e", 0, "other__list_issues", store.AuditSuccess, reply, nil)
 	add("f", 0, "git__list_issues", store.AuditSuccess, "unrelated", nil)
+	add("g", 0, "git__list_*", store.AuditFailed, "literal star", nil)
 }
 
 func TestUIAuditFiltersAcrossPages(t *testing.T) {
@@ -50,13 +51,15 @@ func TestUIAuditFiltersAcrossPages(t *testing.T) {
 	for _, width := range []int{375, 1280} {
 		must(t, page.SetViewportSize(width, 800))
 		gotoPath(t, page, auditPath)
-		must(t, expect.Locator(page.Locator(`datalist option[value="git__list_issues"]`)).ToHaveCount(1))
+		tool := page.Locator("#audit-tool")
+		must(t, expect.Locator(tool).ToHaveAttribute("list", "audit-tools"))
+		must(t, expect.Locator(page.Locator(`#audit-tools option[value="git__list_issues"]`)).ToHaveCount(1))
+		must(t, expect.Locator(page.Locator(`#audit-tools option[value="=git__list_*"]`)).ToHaveCount(1))
 		for name, label := range map[string]string{"Key": desktopLabel, "Server": "git", "Result": "Success"} {
 			_, err := page.GetByLabel(name, playwright.PageGetByLabelOptions{Exact: playwright.Bool(true)}).
 				SelectOption(playwright.SelectOptionValues{Labels: &[]string{label}})
 			must(t, err)
 		}
-		tool := page.Locator("#audit-tool")
 		search := page.GetByLabel("Arguments or response")
 		must(t, tool.Fill("list_*"))
 		must(t, search.Fill("needle & thread"))

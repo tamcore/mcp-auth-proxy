@@ -55,12 +55,16 @@ func TestAuditOptionsAndFilters(t *testing.T) {
 
 func TestAuditToolPatterns(t *testing.T) {
 	const readTool, plainTool = "a__read", "plain"
-	opts := AuditOptions{Tools: []string{plainTool, readTool, "a__repo__read", "a__read_more", "b__read", "b__a__read"}}
+	opts := AuditOptions{Tools: []string{
+		plainTool, "read_api__write", readTool, "a__repo__read", "a__read_more", "b__read", "b__a__read",
+	}}
 	for pattern, want := range map[string][]string{
 		"read":       {readTool, "b__read"},
 		readTool:     {readTool},
 		"a__*__read": {"a__repo__read"},
-		"*read*":     opts.Tools[1:],
+		"*read*":     opts.Tools[2:],
+		"read_*":     {"a__read_more"},
+		"read_*__*":  {"read_api__write"},
 		plainTool:    {plainTool},
 		"read%":      {},
 		"read?":      {},
@@ -70,5 +74,21 @@ func TestAuditToolPatterns(t *testing.T) {
 		if got == nil || !slices.Equal(got, want) {
 			t.Errorf("%q: got %#v, want %v", pattern, got, want)
 		}
+	}
+}
+
+func TestAuditToolChoiceIsExact(t *testing.T) {
+	opts := AuditOptions{Tools: []string{"git__list_*", "git__list_issues", "=git__list_issues", "list_issues"}}
+	for i, choice := range opts.ToolChoices() {
+		want := opts.Tools[i]
+		if got := opts.MatchingTools("", choice); !slices.Equal(got, []string{want}) {
+			t.Errorf("selection %q matched %v, want only %q", choice, got, want)
+		}
+	}
+	if got := opts.MatchingTools("", "git__list_*"); !slices.Equal(got, opts.Tools[:2]) {
+		t.Errorf("typed wildcard matched %v", got)
+	}
+	if got := opts.MatchingTools("other", "=git__list_*"); got == nil || len(got) > 0 {
+		t.Errorf("selection from another server matched %#v", got)
 	}
 }

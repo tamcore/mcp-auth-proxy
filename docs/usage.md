@@ -62,7 +62,9 @@ Open requests are always listed at the top of the portal with their code and App
 
 On **Audit log**, select a key, server, tool or result and choose **Apply filters**. You can combine filters. The choices for keys and tools come from all your retained calls, including calls made with deleted keys. The log stores the full tool name, so **Server** uses the part before the first `__`.
 
-Pick a recorded tool or type a case-sensitive pattern. Use `*` for any number of characters. For example, `github__list_*` finds list calls on GitHub and `list_*` finds them across servers.
+Pick a recorded tool or type a case-sensitive pattern. Use `*` for any number of characters. A pattern with `__` matches the full name, so `github__list_*` finds list calls on GitHub. A pattern without `__` matches only the tool part, so `list_*` finds list calls across servers.
+
+If a recorded tool name contains a literal `*`, the picker adds `=` before the full name for an exact match. For example, `=github__list_*` selects only the tool named `github__list_*`.
 
 **Arguments or response** looks for a literal substring in either field. It ignores case for ASCII letters. Only saved responses are searchable. Search text stays out of the URL. **Older calls** and **Newest calls** keep your filters. **Clear filters** returns to the latest calls.
 

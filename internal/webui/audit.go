@@ -90,7 +90,8 @@ func (ui *WebUI) handleAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	keys, id := ui.auditKeys(opts.Keys, f.Key)
 	data := view.AuditData{Retention: retentionLabel(ui.cfg.Audit.Retention), Responses: responsesLabel(ui.cfg.Audit),
-		PageSize: auditPageSize, Paged: q.Before != nil, Filters: f, Keys: keys, Servers: opts.Servers, Tools: opts.Tools}
+		PageSize: auditPageSize, Paged: q.Before != nil, Filters: f,
+		Keys: keys, Servers: opts.Servers, Tools: opts.ToolChoices()}
 	q.KeyID, q.Tools = id, opts.MatchingTools(f.Server, f.Tool)
 	// The last call for a selected key or server may have expired since the form was shown.
 	if f.Key != "" && id == "" {

@@ -62,7 +62,7 @@ func TestWhitelistScheduleLinkAndStaleForms(t *testing.T) {
 	if code, _ := postForm(t, e.ts, e.alice, scheduleURL+"/delete", remove); code != 409 {
 		t.Fatal(code)
 	}
-	f.Set("id", rule.ID)
+	f.Set("id", e.editValue(rule.ID))
 	f.Set(scheduleKey, "")
 	if code, _ := e.save(f); code != 409 {
 		t.Fatal("stale edit", code)

@@ -46,7 +46,8 @@ func wantNoSelection(t *testing.T, st *Store, when string) {
 	}
 	for _, owner := range []string{annID, benID} {
 		rules, err := st.ListToolRules(t.Context(), owner)
-		if err != nil || len(rules) != 1 || rules[0].AllKeys || len(rules[0].KeyIDs) != 0 {
+		if err != nil || len(rules) != 1 || rules[0].AllKeys || len(rules[0].KeyIDs) != 0 ||
+			rules[0].Revision != 2 {
 			t.Errorf("%s: rules of %s: %+v, %v", when, owner, rules, err)
 		}
 	}

@@ -101,7 +101,7 @@ func TestSharedScheduleRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rule := range rules {
-		if err := st.DeleteToolRule(ctx, annID, rule.ID); err != nil {
+		if err := st.DeleteToolRule(ctx, annID, rule.ID, rule.Revision); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -150,12 +150,12 @@ INSERT INTO tool_rules (id,user_id,name,all_keys,created_at) VALUES (?,?,?,1,?)`
 		t.Fatal(err)
 	}
 	wantMatch(t, st, annKey, target(search), digestRule)
-	saved, err := st.ListToolRules(ctx, annID)
-	if err != nil || len(saved) != 1 || saved[0].Schedule != nil {
-		t.Fatal(saved, err)
+	saved := reviewedRule(t, st)
+	if saved.Revision != 1 || saved.Schedule != nil {
+		t.Fatal(saved)
 	}
-	saved[0].Schedule = testWindow(t, st)
-	saveRule(t, st, *saved[0], false)
+	saved.Schedule = testWindow(t, st)
+	saveRule(t, st, *saved, false)
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -164,9 +164,9 @@ INSERT INTO tool_rules (id,user_id,name,all_keys,created_at) VALUES (?,?,?,1,?)`
 		t.Fatal(err)
 	}
 	defer func() { _ = reopened.Close() }()
-	rules, err := reopened.ListToolRules(ctx, annID)
-	if err != nil || len(rules) != 1 || rules[0].Schedule == nil || !rules[0].Schedule.ReadOnly {
-		t.Fatal(rules, err)
+	rule := reviewedRule(t, reopened)
+	if rule.Revision != 2 || rule.Schedule == nil || !rule.Schedule.ReadOnly {
+		t.Fatal(rule)
 	}
 	wantMatch(t, reopened, annKey, target(search), "")
 }

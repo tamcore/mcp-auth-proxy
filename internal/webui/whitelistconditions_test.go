@@ -133,6 +133,7 @@ func TestConditionsForFutureToolsAreEditedAsTheyAre(t *testing.T) {
 	if got := e.saved(edit); selectors(got) != before || toolNames(got) != "github__search_issues" {
 		t.Errorf("after an edit: %s, %s", selectors(got), toolNames(got))
 	}
+	edit = fields(e.page("?edit=" + rule.ID))
 	e.ts.Close()
 	if got := e.saved(edit); selectors(got) != before {
 		t.Errorf("after an edit while the server is away: %s", selectors(got))
@@ -328,7 +329,7 @@ func TestOtherRulesWithoutConditionsAreNamed(t *testing.T) {
 	}
 	want("The rule everything allows it with any arguments for ")
 	want(`data-rule-other="` + aliceKey + `"`)
-	wide.Set("id", id)
+	wide.Set("id", e.editValue(id))
 	wide.Set(scopeField, scopeAll)
 	if code, _ := e.save(wide); code != http.StatusSeeOther {
 		t.Fatal(code)

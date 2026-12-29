@@ -166,6 +166,7 @@ func TestPatternForFutureToolsIsAnExtraChoice(t *testing.T) {
 	if got := e.saved(edit); !slices.Equal(got.Patterns, rule.Patterns) || len(got.Tools) != 2 {
 		t.Errorf("after an edit without the server: %+v", got)
 	}
+	edit = fields(e.page("?edit=" + rule.ID))
 	edit.Del(futureField)
 	if got := e.saved(edit); len(got.Patterns) != 0 || len(got.Tools) != 2 {
 		t.Errorf("without the choice: %+v", got)

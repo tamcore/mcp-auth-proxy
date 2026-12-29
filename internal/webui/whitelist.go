@@ -18,6 +18,7 @@ import (
 
 const (
 	whitelistPath  = "/portal/whitelist"
+	changedRule    = "The rule or its schedule changed. Reload the whitelist and review it again."
 	scopeField     = "scope"
 	scopeAll       = "all"
 	scopeSelected  = "selected"
@@ -63,6 +64,29 @@ func (l *whitelist) rule(id string) *store.ToolRule {
 		return nil
 	}
 	return l.rules[i]
+}
+
+// A single signed value carries the rule and its reviewed revision through
+// edits, previews and removal confirmations. The empty value creates a rule.
+func (l *whitelist) ruleValue(r *store.ToolRule) string {
+	if r.ID == "" {
+		return ""
+	}
+	return r.ID + " " + l.sign(fmt.Sprintf("rule-version\x00%q %q %d", r.UserID, r.ID, r.Revision))[:32]
+}
+
+func (l *whitelist) checkedRule(w http.ResponseWriter, value string) (*store.ToolRule, bool) {
+	id, _, _ := strings.Cut(value, " ")
+	rule := l.rule(id)
+	if rule == nil {
+		http.Error(w, "this rule does not exist any more", http.StatusNotFound)
+		return nil, false
+	}
+	if value != l.ruleValue(rule) {
+		http.Error(w, changedRule, http.StatusConflict)
+		return nil, false
+	}
+	return rule, true
 }
 
 func newRuleID() string { return "r_" + strings.ToLower(rand.Text()[:16]) }
@@ -150,6 +174,7 @@ func (ui *WebUI) renderWhitelist(w http.ResponseWriter, user *store.User, list *
 	if form != nil {
 		open := form.rule
 		data.Editor = &view.RuleEditor{ID: open.ID, Name: open.Name, AllKeys: open.AllKeys,
+			Value:         list.ruleValue(open),
 			ScheduleValue: list.scheduleValue(open.Schedule), PreviousSchedule: list.scheduleValue(open.PreviousSchedule),
 			Keys: list.keyChoices(open), Servers: list.toolChoices(open, list.catalog()),
 			Patterns: list.patternRows(form), PatternText: form.text, Warning: form.warning,
@@ -165,7 +190,7 @@ func (ui *WebUI) renderWhitelist(w http.ResponseWriter, user *store.User, list *
 }
 
 func (l *whitelist) listed(r *store.ToolRule) view.Rule {
-	out := view.Rule{ID: r.ID, Name: ruleName(r), AllKeys: r.AllKeys}
+	out := view.Rule{ID: r.ID, Value: l.ruleValue(r), Name: ruleName(r), AllKeys: r.AllKeys}
 	if r.Schedule != nil {
 		out.ScheduleID, out.ScheduleName = r.Schedule.ID, r.Schedule.Name
 	}
@@ -262,11 +287,11 @@ func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id := r.PostForm.Get("id")
-	saved := list.rule(id)
-	if id != "" && saved == nil {
-		http.Error(w, "this rule does not exist any more", http.StatusNotFound)
-		return
+	var saved *store.ToolRule
+	if value := r.PostForm.Get("id"); value != "" {
+		if saved, ok = list.checkedRule(w, value); !ok {
+			return
+		}
 	}
 	selected, valid := list.scheduleChoice(r.PostForm, saved)
 	if !valid {
@@ -295,7 +320,7 @@ func (ui *WebUI) saveRule(w http.ResponseWriter, r *http.Request, user *store.Us
 	}
 	err := ui.store.SaveToolRule(r.Context(), rule, isNew)
 	if errors.Is(err, store.ErrChanged) {
-		http.Error(w, changedSchedule, http.StatusConflict)
+		http.Error(w, changedRule, http.StatusConflict)
 		return
 	}
 	if errors.Is(err, store.ErrNotFound) {
@@ -333,9 +358,20 @@ func (ui *WebUI) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_ = r.ParseForm()
-	id := r.PostForm.Get("id")
-	err := ui.store.DeleteToolRule(r.Context(), user.ID, id)
+	list, ok := ui.whitelistFor(w, r, user)
+	if !ok {
+		return
+	}
+	rule, ok := list.checkedRule(w, r.PostFormValue("id"))
+	if !ok {
+		return
+	}
+	id := rule.ID
+	err := ui.store.DeleteToolRule(r.Context(), user.ID, id, rule.Revision)
+	if errors.Is(err, store.ErrChanged) {
+		http.Error(w, changedRule, http.StatusConflict)
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return

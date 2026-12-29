@@ -76,6 +76,8 @@ A whitelist rule lets clients call tools without a one-time code, even without a
 - **Tools**: exact tools of exact servers, with any arguments unless you add conditions. New tools of a server are never added by themselves, except with a pattern for future tools, see below.
 - **Schedule** is optional. Leave **Any time** selected for a rule that can apply at all times. Existing rules keep this setting after an upgrade.
 
+If a rule changes while its editor or removal confirmation is open, the portal refuses the old submission. Reload **Whitelist** and review the current clients, tools and schedule before trying again. Moving a selected server with **Edit URL** or permanently removing a selected key also invalidates the old form.
+
 ### Schedule whitelist access
 
 Open **Whitelist → Add schedule**. Give the window a name, choose a local start date and time, and set its duration in minutes (1 to 1440). Pick **Once**, **Daily**, **Weekly** or **Yearly**. Check the time zone before saving. The form suggests the browser’s time zone when available and otherwise uses UTC.

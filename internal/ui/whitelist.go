@@ -10,7 +10,7 @@ type WhitelistData struct {
 
 // Rule is a whitelist rule in the list.
 type Rule struct {
-	ID, Name                 string
+	ID, Name, Value          string
 	ScheduleID, ScheduleName string
 	AllKeys                  bool
 	Keys                     []RuleKey
@@ -121,7 +121,7 @@ type RuleEditor struct {
 	Editing                         *RuleEdit
 	ScheduleValue, PreviousSchedule string
 	Previewed                       bool
-	ID, Name                        string
+	ID, Name, Value                 string
 	AllKeys                         bool
 	Keys                            []RuleKey
 	Servers                         []RuleServer

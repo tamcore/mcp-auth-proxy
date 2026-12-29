@@ -50,6 +50,8 @@ type Config struct {
 	StateDir      string
 	SessionTTL    time.Duration
 	OTP           OTPConfig
+	// ApprovalDurations lists one-off session lengths for pending requests.
+	ApprovalDurations []time.Duration
 	// LegacyNtfy is set when the config still has the removed global ntfy block.
 	LegacyNtfy bool
 	Audit      AuditConfig
@@ -156,6 +158,9 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	cfg := scalarSettings(v, durations, booleans)
+	if cfg.ApprovalDurations, err = readApprovalDurations(v); err != nil {
+		return nil, err
+	}
 	allow, err := egress.Parse(v.GetStringSlice(keyEgressAllow))
 	if err != nil {
 		return nil, fmt.Errorf("config: egress_allow: %w", err)

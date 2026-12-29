@@ -169,7 +169,7 @@ func TestToolNeedsItsOwnCheckbox(t *testing.T) {
 				t.Errorf("%s: saved %s", tool, toolNames(got))
 			}
 			r := e.rules(testAlice)[0]
-			if err := e.st.DeleteToolRule(t.Context(), "u_"+testAlice, r.ID, r.Revision); err != nil {
+			if err := e.st.DeleteToolRule(t.Context(), "u_"+testAlice, r.ID, r.Revision, r.Schedule); err != nil {
 				t.Fatal(err)
 			}
 		}

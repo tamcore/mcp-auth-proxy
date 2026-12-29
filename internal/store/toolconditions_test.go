@@ -69,7 +69,7 @@ func TestBroaderEntryHidesConditionsOnlyWhileItExists(t *testing.T) {
 		Patterns: []ToolPattern{when(issueRead, ourRepo)}}, true)
 	saveRule(t, st, ToolRule{ID: secondRule, UserID: annID, AllKeys: true, Tools: []ToolTarget{target(issueRead)}}, true)
 	wantCall(t, st, issueRead, mixedArgs, secondRule)
-	if err := st.DeleteToolRule(t.Context(), annID, secondRule, 1); err != nil {
+	if err := st.DeleteToolRule(t.Context(), annID, secondRule, 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantCall(t, st, issueRead, mixedArgs, "")

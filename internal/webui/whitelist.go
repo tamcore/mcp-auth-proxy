@@ -66,13 +66,14 @@ func (l *whitelist) rule(id string) *store.ToolRule {
 	return l.rules[i]
 }
 
-// A single signed value carries the rule and its reviewed revision through
-// edits, previews and removal confirmations. The empty value creates a rule.
+// Sign the reviewed rule and schedule together. During previews the new
+// selection may differ from the original link. The empty value creates a rule.
 func (l *whitelist) ruleValue(r *store.ToolRule) string {
 	if r.ID == "" {
 		return ""
 	}
-	return r.ID + " " + l.sign(fmt.Sprintf("rule-version\x00%q %q %d", r.UserID, r.ID, r.Revision))[:32]
+	return r.ID + " " + l.sign(fmt.Sprintf("rule-version\x00%q %q %d %q",
+		r.UserID, r.ID, r.Revision, l.scheduleValue(r.PreviousSchedule)))[:32]
 }
 
 func (l *whitelist) checkedRule(w http.ResponseWriter, value string) (*store.ToolRule, bool) {
@@ -367,7 +368,7 @@ func (ui *WebUI) handleDeleteRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := rule.ID
-	err := ui.store.DeleteToolRule(r.Context(), user.ID, id, rule.Revision)
+	err := ui.store.DeleteToolRule(r.Context(), user.ID, id, rule.Revision, rule.Schedule)
 	if errors.Is(err, store.ErrChanged) {
 		http.Error(w, changedRule, http.StatusConflict)
 		return

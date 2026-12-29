@@ -205,10 +205,16 @@ func changeOne(ctx context.Context, e execer, query string, args ...any) error {
 	return nil
 }
 
-// DeleteToolRule removes only the revision the owner confirmed.
-func (s *Store) DeleteToolRule(ctx context.Context, userID, id string, revision int64) error {
-	err := changeOne(ctx, s.db, `DELETE FROM tool_rules WHERE id = ? AND user_id = ? AND revision = ?`,
-		id, userID, revision)
+// DeleteToolRule checks both the rule and its linked schedule at the revisions the owner confirmed.
+func (s *Store) DeleteToolRule(ctx context.Context, userID, id string, revision int64, schedule *Schedule) error {
+	var scheduleRevision int64
+	if schedule != nil {
+		scheduleRevision = schedule.Revision
+	}
+	err := changeOne(ctx, s.db, `DELETE FROM tool_rules WHERE id = ? AND user_id = ? AND revision = ?
+ AND schedule_id IS ? AND (schedule_id IS NULL OR EXISTS (
+    SELECT 1 FROM tool_schedules WHERE id = tool_rules.schedule_id AND user_id = tool_rules.user_id AND revision = ?
+ ))`, id, userID, revision, schedule.link(), scheduleRevision)
 	return ruleWriteError(ctx, s.db, userID, id, err)
 }
 

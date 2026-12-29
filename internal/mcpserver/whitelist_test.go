@@ -223,7 +223,7 @@ func TestWhitelistChangesApplyToAnOpenConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.want(chat, "list_issues", true)
-	if err := e.store.DeleteToolRule(t.Context(), annID, digestID, 2); err != nil {
+	if err := e.store.DeleteToolRule(t.Context(), annID, digestID, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	e.want(chat, "list_issues", false)

@@ -95,13 +95,17 @@ func TestSharedScheduleRevision(t *testing.T) {
 	if err != nil || len(rules) != 2 || rules[0].Schedule.ID != s.ID || !rules[1].Schedule.ReadOnly {
 		t.Fatal(rules, err)
 	}
-	updated := rules[0].Schedule
+	updated := *rules[0].Schedule
 	updated.Minutes = 10
-	if err := st.SaveSchedule(ctx, updated); err != nil {
+	if err := st.SaveSchedule(ctx, &updated); err != nil {
 		t.Fatal(err)
 	}
 	for _, rule := range rules {
-		if err := st.DeleteToolRule(ctx, annID, rule.ID, rule.Revision); err != nil {
+		if err := st.DeleteToolRule(ctx, annID, rule.ID, rule.Revision, rule.Schedule); !errors.Is(err, ErrChanged) {
+			t.Fatalf("delete with stale schedule: %v", err)
+		}
+		rule.Schedule = annSchedule(t, st)
+		if err := st.DeleteToolRule(ctx, annID, rule.ID, rule.Revision, rule.Schedule); err != nil {
 			t.Fatal(err)
 		}
 	}

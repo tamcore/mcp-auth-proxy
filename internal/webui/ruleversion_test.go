@@ -58,6 +58,28 @@ func TestRuleRejectsStaleAttachmentAndDelete(t *testing.T) {
 	}
 }
 
+func TestRuleRemovalRejectsChangedSchedule(t *testing.T) {
+	e := newRuleUI(t)
+	f := e.form(scopeAll)
+	f.Set(scheduleKey, e.addLunch())
+	if code, _ := e.save(f); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	rule := e.rules(testAlice)[0]
+	remove := url.Values{"id": {e.removeValue(rule.ID)}}
+	rule.Schedule.ReadOnly = false
+	if err := e.st.SaveSchedule(t.Context(), rule.Schedule); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := postForm(t, e.ts, e.alice, whitelistPath+"/delete", remove); code != http.StatusConflict {
+		t.Fatalf("delete after schedule change: %d", code)
+	}
+	remove.Set("id", e.removeValue(rule.ID))
+	if code, _ := postForm(t, e.ts, e.alice, whitelistPath+"/delete", remove); code != http.StatusSeeOther {
+		t.Fatalf("delete after review: %d", code)
+	}
+}
+
 func TestRuleVersionIsBoundToOneRule(t *testing.T) {
 	e := newRuleUI(t)
 	f := e.form(scopeAll)

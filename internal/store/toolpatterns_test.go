@@ -78,7 +78,7 @@ BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 	saveRule(t, st, r, false)
 	wantMatch(t, st, annKey, target("list_new"), "")
 	wantMatch(t, st, annKey, target(listIssues), patternRule)
-	if err := st.DeleteToolRule(t.Context(), annID, patternRule, r.Revision+1); err != nil {
+	if err := st.DeleteToolRule(t.Context(), annID, patternRule, r.Revision+1, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantMatch(t, st, annKey, target(listIssues), "")

@@ -24,7 +24,7 @@ func TestRuleReplacementChecksRevisionAtWrite(t *testing.T) {
 	if err := st.SaveToolRule(t.Context(), old, false); !errors.Is(err, ErrChanged) {
 		t.Errorf("stale edit: %v", err)
 	}
-	if err := st.DeleteToolRule(t.Context(), annID, old.ID, old.Revision); !errors.Is(err, ErrChanged) {
+	if err := st.DeleteToolRule(t.Context(), annID, old.ID, old.Revision, old.Schedule); !errors.Is(err, ErrChanged) {
 		t.Errorf("stale delete: %v", err)
 	}
 	wantMatch(t, st, annKey, target(search), "")

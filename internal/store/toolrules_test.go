@@ -191,7 +191,7 @@ func TestToolRuleChangesApplyAtOnceAndSurviveARestart(t *testing.T) {
 	wantMatch(t, st, annOther, target("list"), digestRule)
 	wantMatch(t, st, annKey, target(search), "r_overlap") // still covered by the other one
 
-	if err := st.DeleteToolRule(t.Context(), annID, "r_overlap", rules[1].Revision); err != nil {
+	if err := st.DeleteToolRule(t.Context(), annID, "r_overlap", rules[1].Revision, rules[1].Schedule); err != nil {
 		t.Fatal(err)
 	}
 	wantMatch(t, st, annKey, target(search), "")
@@ -213,7 +213,7 @@ func TestToolRulesOfAnotherUserCannotBeChanged(t *testing.T) {
 			t.Errorf("%s: %v, want ErrNotFound", name, err)
 		}
 	}
-	if err := st.DeleteToolRule(t.Context(), benID, digestRule, 1); !errors.Is(err, ErrNotFound) {
+	if err := st.DeleteToolRule(t.Context(), benID, digestRule, 1, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("delete a foreign rule: %v", err)
 	}
 	if rules, err := st.ListToolRules(t.Context(), benID); err != nil || len(rules) != 0 {

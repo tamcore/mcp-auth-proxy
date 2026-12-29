@@ -125,7 +125,7 @@ func TestConsentIsForTheRulesThatApply(t *testing.T) {
 			e.configure(ups)
 		}, false},
 		"removed rule": {func(e *ruleServer) {
-			if err := e.store.DeleteToolRule(e.t.Context(), e.alice.ID, "r_1", 1); err != nil {
+			if err := e.store.DeleteToolRule(e.t.Context(), e.alice.ID, "r_1", 1, nil); err != nil {
 				e.t.Fatal(err)
 			}
 		}, false},

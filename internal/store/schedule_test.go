@@ -78,7 +78,7 @@ func TestScheduleNamedZones(t *testing.T) {
 	}
 	for _, zone := range []string{
 		"Local", "localtime", "./localtime", "LOCALTIME", "posixrules", "Factory",
-		"posix/Europe/Berlin", "right/UTC", "SystemV/EST5EDT",
+		"posix/Europe/Berlin", "right/UTC", "SystemV/EST5EDT", "Site/Office", "UTC\nUniversal",
 		"/etc/localtime", "./UTC", "Europe/./Berlin", "Europe//Berlin", "Europe/../UTC", "Europe/Berlin/",
 		`Europe\Berlin`, "Europe/Berlin\x00",
 	} {

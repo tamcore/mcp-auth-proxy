@@ -1,8 +1,8 @@
 package store
 
 import (
+	_ "embed"
 	"errors"
-	"io/fs"
 	"strings"
 	"time"
 	_ "time/tzdata" // the minimal container may have no zoneinfo
@@ -26,18 +26,25 @@ func (s Schedule) Validate() error {
 	return err
 }
 
-// LoadLocation also reads files from the host's zoneinfo tree. Exclude its
-// local aliases, alternate trees and path spellings before looking up the name.
+// Use the names and aliases shipped with Go's tzdata. LoadLocation alone
+// also accepts files and custom aliases specific to the host. Refresh this
+// list with go generate ./internal/store when updating the Go toolchain.
+//
+//go:generate sh -c "unzip -Z1 '$GOROOT/lib/time/zoneinfo.zip' > schedule_zones.txt"
+//go:embed schedule_zones.txt
+var scheduleZones string
+
 func scheduleZoneName(name string) bool {
-	if len(name) > 100 || !fs.ValidPath(name) || strings.ContainsAny(name, ".\\:\x00") {
+	// Factory is the tzdb placeholder for an unconfigured zone.
+	if name == "" || name == "Factory" || len(name) > 100 {
 		return false
 	}
-	root, _, _ := strings.Cut(name, "/")
-	switch strings.ToLower(root) {
-	case "local", "localtime", "posixrules", "posix", "right", "systemv", "factory":
-		return false
+	for line := range strings.Lines(scheduleZones) {
+		if strings.TrimSuffix(line, "\n") == name {
+			return true
+		}
 	}
-	return true
+	return false
 }
 
 // calendar represents wall times in UTC for date arithmetic only.

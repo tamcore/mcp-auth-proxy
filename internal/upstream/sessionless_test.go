@@ -116,11 +116,10 @@ func TestOldToolListIsReadAgain(t *testing.T) {
 	u.toolsAge = time.Nanosecond
 	check := func(want uint64, tools string) {
 		t.Helper()
-		sess, old, err := u.current()
-		if err != nil {
-			t.Fatal(err)
-		}
-		u.checkTools(sess, old)
+		u.mu.Lock()
+		done := u.startCheckLocked(t.Context())
+		u.mu.Unlock()
+		<-done
 		got, now, err := u.ToolSet(t.Context())
 		if err != nil || now != want || strings.Join(names(got), " ") != tools {
 			t.Errorf("tools %v of generation %d, want %s of %d, %v", names(got), now, tools, want, err)

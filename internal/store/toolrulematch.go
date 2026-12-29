@@ -24,11 +24,29 @@ type ruleQuerier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// matchToolRule reads what the rules of the key have for the server and takes
-// the first entry that covers the call, those without conditions first. An entry
-// that cannot be read covers nothing; its error counts if no other one matches.
 func matchToolRule(ctx context.Context, q ruleQuerier, keyID string, t ToolTarget,
 	call *toolselect.Call, now func() time.Time) (string, error) {
+	match, err := matchToolGrant(ctx, q, keyID, t, call, now)
+	return match.ID, err
+}
+
+// ToolGrant carries the requirements of the one rule that matched the call.
+type ToolGrant struct {
+	ID       string
+	Schedule *Schedule
+}
+
+// MatchToolGrant prefers a complete grant that does not need a read-only
+// hint. Only a grant that relies on the hint should wait for discovery.
+func (s *Store) MatchToolGrant(ctx context.Context, keyID string, t ToolTarget,
+	call *toolselect.Call) (ToolGrant, error) {
+	return matchToolGrant(ctx, s.db, keyID, t, call, time.Now)
+}
+
+// An entry that cannot be read covers nothing. Its error counts if no
+// other one matches.
+func matchToolGrant(ctx context.Context, q ruleQuerier, keyID string, t ToolTarget,
+	call *toolselect.Call, now func() time.Time) (ToolGrant, error) {
 	rows, err := q.QueryContext(ctx, `
 SELECT r.id, e.pattern, e.kind, e.conditions, `+scheduleJSON+` FROM keys k
 JOIN users u ON u.id = k.user_id AND u.disabled = 0
@@ -45,9 +63,9 @@ JOIN (
 WHERE k.id = ?4 AND k.revoked_at IS NULL
     AND EXISTS (SELECT 1 FROM json_each(k.upstreams) WHERE value = ?2)
     AND (r.all_keys = 1 OR EXISTS (SELECT 1 FROM tool_rule_keys c WHERE c.rule_id = r.id AND c.key_id = k.id))
-ORDER BY e.kind, r.rowid`, t.Provider, t.Server, t.Tool, keyID)
+ORDER BY coalesce(s.read_only, 0), e.kind, r.rowid`, t.Provider, t.Server, t.Tool, keyID)
 	if err != nil {
-		return "", fmt.Errorf("store: match tool rule: %w", err)
+		return ToolGrant{}, fmt.Errorf("store: match tool rule: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var unreadable error
@@ -55,20 +73,22 @@ ORDER BY e.kind, r.rowid`, t.Provider, t.Server, t.Tool, keyID)
 		var id, window string
 		var e ruleEntry
 		if err := rows.Scan(&id, &e.pattern, &e.kind, &e.conditions, &window); err != nil {
-			return "", fmt.Errorf("store: scan tool rule: %w", err)
+			return ToolGrant{}, fmt.Errorf("store: scan tool rule: %w", err)
 		}
 		covered, err := e.covers(t.Tool, call)
-		if covered && windowAllows(window, call, now) {
-			return id, nil
+		if covered {
+			if schedule, ok := allowedWindow(window, call, now); ok {
+				return ToolGrant{ID: id, Schedule: schedule}, nil
+			}
 		}
 		if err != nil {
 			unreadable = cmp.Or(unreadable, fmt.Errorf("store: read the conditions of rule %s: %w", id, err))
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return "", fmt.Errorf("store: match tool rule: %w", err)
+		return ToolGrant{}, fmt.Errorf("store: match tool rule: %w", err)
 	}
-	return "", cmp.Or(unreadable, ErrNotFound)
+	return ToolGrant{}, cmp.Or(unreadable, ErrNotFound)
 }
 
 const (
@@ -102,13 +122,13 @@ func (e ruleEntry) covers(tool string, call *toolselect.Call) (bool, error) {
 }
 
 // A nil call is the Always allow lookup. A timed grant can never satisfy it.
-func windowAllows(raw string, call *toolselect.Call, now func() time.Time) bool {
+func allowedWindow(raw string, call *toolselect.Call, now func() time.Time) (*Schedule, bool) {
 	if raw == "null" {
-		return true
+		return nil, true
 	}
 	if call == nil {
-		return false
+		return nil, false
 	}
 	var s Schedule
-	return json.Unmarshal([]byte(raw), &s) == nil && (!s.ReadOnly || call.ReadOnly) && s.Active(now())
+	return &s, json.Unmarshal([]byte(raw), &s) == nil && (!s.ReadOnly || call.ReadOnly) && s.Active(now())
 }

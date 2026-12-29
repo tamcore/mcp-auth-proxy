@@ -140,20 +140,24 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 			return blocked, nil
 		}
 		send := ctx
-		if rule != "" && call.ReadOnly {
-			send = upstream.RequireReadOnly(ctx)
+		if rule.Schedule != nil {
+			send = upstream.DuringSchedule(ctx, *rule.Schedule)
 		}
 		start := time.Now()
 		res, err := p.callUpstream(send, key, upstreamName, toolName, pinned, call.Arguments)
 		took := time.Since(start)
+		if errors.Is(err, upstream.ErrScheduleClosed) {
+			target.Provider = pinned // check again for another grant or ordinary approval
+			continue
+		}
 		if call.ReadOnly && errors.Is(err, upstream.ErrReadOnlyChanged) {
 			// Nothing was sent. Check the same provider once without the
 			// stale hint so independent grants and normal approval still work.
 			target.Provider, call.ReadOnly = pinned, false
 			continue
 		}
-		if rule != "" {
-			p.logger.Info("gate skipped: tool whitelist", "key", key.ID, "tool", target.FullName(), "rule", rule)
+		if rule.ID != "" {
+			p.logger.Info("gate skipped: tool whitelist", "key", key.ID, "tool", target.FullName(), "rule", rule.ID)
 		}
 		return p.finishCall(ctx, key, who, target, call.Arguments, res, err, took), nil
 	}

@@ -1,0 +1,183 @@
+package mcpserver
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
+	"github.com/tamcore/mcp-auth-proxy/internal/store"
+	"github.com/tamcore/mcp-auth-proxy/internal/upstream"
+)
+
+// The stateless server can still run the tool even when listing tools fails.
+type reportServer struct {
+	directTransport
+	calls, discovery atomic.Int32
+	offline          atomic.Bool
+	delay            time.Duration
+}
+
+func (s *reportServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if isToolsCall(r) {
+		s.calls.Add(1)
+	} else {
+		s.discovery.Add(1)
+		time.Sleep(s.delay)
+		if s.offline.Load() {
+			rec := httptest.NewRecorder()
+			rec.WriteHeader(http.StatusServiceUnavailable)
+			return rec.Result(), nil
+		}
+	}
+	return s.directTransport.RoundTrip(r)
+}
+
+func (s *reportServer) report(hint *mcp.ToolAnnotations) {
+	srv := mcp.NewServer(&mcp.Implementation{Name: ghServer, Version: "1"}, nil)
+	mcp.AddTool(srv, &mcp.Tool{Name: ghSearch, Annotations: hint}, func(context.Context, *mcp.CallToolRequest,
+		struct {
+			Q string `json:"q"`
+		}) (*mcp.CallToolResult, any, error) {
+		return textResult("ran " + ghSearch), nil, nil
+	})
+	s.handler.Store(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{Stateless: true}))
+}
+
+func scheduledReport(t *testing.T) (*ruleEnv, *reportServer, *mcp.ClientSession, store.ToolTarget) {
+	t.Helper()
+	const url = "http://reports/"
+	s := &reportServer{}
+	s.report(&mcp.ToolAnnotations{ReadOnlyHint: true})
+	transport := &http.Transport{}
+	transport.RegisterProtocol("http", s)
+	e := newRuleEnvAt(t, url)
+	e.pool = upstream.NewPool(identified(config.UpstreamConfig{Name: ghServer, URL: url}), e.store,
+		&http.Client{Transport: transport}, e.logger)
+	t.Cleanup(func() {
+		for _, u := range e.pool.All() {
+			_ = u.Close()
+		}
+	})
+	target := scheduledSearch(t, e)
+	client := e.client(chatKey)
+	s.discovery.Store(0)
+	return e, s, client, target
+}
+
+func TestScheduledSearchRequiresRecentSuccessfulDiscovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, s, client, _ := scheduledReport(t)
+		e.want(client, ghSearch, true)
+		time.Sleep(time.Minute)
+		e.want(client, ghSearch, true)
+		e.want(client, ghSearch, true)
+		if n := s.discovery.Load(); n != 1 {
+			t.Errorf("expected a single refresh for an unchanged list, got %d", n)
+		}
+		time.Sleep(time.Minute)
+		s.offline.Store(true)
+		e.want(client, ghSearch, false)
+		e.want(client, ghSearch, false) // an attempted refresh is not a successful one
+		s.offline.Store(false)
+		s.report(nil)
+		e.want(client, ghSearch, false)
+		if s.calls.Load() != 3 {
+			t.Fatalf("forwarded %d calls", s.calls.Load())
+		}
+		e.noSession(chatKey)
+	})
+}
+
+func TestScheduledSearchLosesHintWithoutReconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, s, client, _ := scheduledReport(t)
+		time.Sleep(time.Minute)
+		s.report(&mcp.ToolAnnotations{ReadOnlyHint: false})
+		e.want(client, ghSearch, false)
+		e.want(client, ghSearch, false)
+		if s.calls.Load() != 0 || s.discovery.Load() != 1 {
+			t.Fatalf("calls=%d, discovery=%d", s.calls.Load(), s.discovery.Load())
+		}
+	})
+}
+
+func TestScheduledSearchWindowClosesDuringRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, s, client, _ := scheduledReport(t)
+		schedules, err := e.store.ListSchedules(t.Context(), annID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		schedules[0].Minutes = 2
+		if err := e.store.SaveSchedule(t.Context(), schedules[0]); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2*time.Minute - time.Second)
+		s.delay = 2 * time.Second
+		e.want(client, ghSearch, false)
+		if s.calls.Load() != 0 || s.discovery.Load() != 1 {
+			t.Fatalf("calls=%d, discovery=%d", s.calls.Load(), s.discovery.Load())
+		}
+	})
+}
+
+func TestIndependentRuleDoesNotNeedFreshHints(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, s, client, target := scheduledReport(t)
+		time.Sleep(time.Minute)
+		s.offline.Store(true)
+		other := &store.ToolRule{ID: "r_unrestricted", UserID: annID, AllKeys: true, CreatedAt: time.Now(),
+			Tools: []store.ToolTarget{target}}
+		if err := e.store.SaveToolRule(t.Context(), other, true); err != nil {
+			t.Fatal(err)
+		}
+		e.want(client, ghSearch, true)
+		if s.calls.Load() != 1 || s.discovery.Load() != 0 {
+			t.Fatalf("calls=%d, discovery=%d", s.calls.Load(), s.discovery.Load())
+		}
+	})
+}
+
+func TestScheduledSearchWaitsForBackgroundDiscovery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, s, client, _ := scheduledReport(t)
+		u, err := e.pool.Get(ghServer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Minute)
+		s.report(nil)
+		s.delay = 2 * time.Second
+		u.CheckTools()
+		synctest.Wait()
+		e.want(client, ghSearch, false)
+		if s.calls.Load() != 0 || s.discovery.Load() != 1 {
+			t.Fatalf("calls=%d, discovery=%d", s.calls.Load(), s.discovery.Load())
+		}
+	})
+}
+
+func TestScheduledSearchLimitsDiscoveryWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, s, client, _ := scheduledReport(t)
+		time.Sleep(time.Minute)
+		s.delay = time.Minute
+		start := time.Now()
+		e.want(client, ghSearch, false)
+		if s.calls.Load() != 0 || time.Since(start) > 15*time.Second {
+			t.Fatalf("calls=%d, waited=%v", s.calls.Load(), time.Since(start))
+		}
+		time.Sleep(time.Minute)
+		if s.calls.Load() != 0 {
+			t.Fatal("late discovery sent the call")
+		}
+	})
+}

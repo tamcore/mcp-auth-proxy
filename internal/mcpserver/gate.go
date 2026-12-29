@@ -29,38 +29,40 @@ func WithTrustedClient(ctx context.Context, addr netip.Addr) context.Context {
 // gateBlocked returns the permitted provider and matching rule, or a blocked
 // result. An empty provider means a trusted network or an all-server session.
 func (p *Proxy) gateBlocked(ctx context.Context, key *store.Key, who metrics.Who,
-	target store.ToolTarget, call toolselect.Call) (provider, rule string, blocked *mcp.CallToolResult) {
+	target store.ToolTarget, call toolselect.Call) (provider string, rule store.ToolGrant,
+	blocked *mcp.CallToolResult) {
 	if addr, ok := ctx.Value(trustedClientKey{}).(netip.Addr); ok {
 		p.logger.Info("gate skipped: trusted network", "key", key.ID, "tool", target.FullName(), "client", addr.String())
-		return "", "", nil
+		return "", store.ToolGrant{}, nil
 	}
 	if target.Provider == "" {
 		target.Provider = p.providerOf(ctx, key, target.Server)
 	}
 	if all, ok := p.gate.Check(ctx, key.ID, target); all {
-		return "", "", nil
+		return "", store.ToolGrant{}, nil
 	} else if ok {
-		return target.Provider, "", nil
+		return target.Provider, store.ToolGrant{}, nil
 	}
-	if id := p.matchingRule(ctx, key, target, call); id != "" {
-		return target.Provider, id, nil
+	if match := p.matchingRule(ctx, key, target, call); match.ID != "" {
+		return target.Provider, match, nil
 	}
 	if target.Provider == "" { // nothing says what an approval would be for
 		p.metrics.ToolCall(who, target.Server, target.Tool, metrics.ToolBlocked, 0)
-		return "", "", errorResult(fmt.Sprintf("Blocked: the server %q of tool %q is not available for this key now, "+
-			"so nobody can approve the call. It may need a linked account. Retry the call later.",
+		return "", store.ToolGrant{}, errorResult(fmt.Sprintf(
+			"Blocked: the server %q of tool %q is not available for this key now, "+
+				"so nobody can approve the call. It may need a linked account. Retry the call later.",
 			target.Server, target.FullName()))
 	}
 	msg, err := p.gate.Block(ctx, key, target)
 	if errors.Is(err, gate.ErrAuthorized) {
-		return target.Provider, "", nil
+		return target.Provider, store.ToolGrant{}, nil
 	}
 	p.metrics.ToolCall(who, target.Server, target.Tool, metrics.ToolBlocked, 0)
 	if err != nil {
 		p.logger.Error("gate block failed", "key", key.ID, "tool", target.FullName(), "error", err)
-		return "", "", errorResult("Blocked: authorization could not be started. Retry the call.")
+		return "", store.ToolGrant{}, errorResult("Blocked: authorization could not be started. Retry the call.")
 	}
-	return "", "", errorResult(msg)
+	return "", store.ToolGrant{}, errorResult(msg)
 }
 
 // ProviderOf identifies the server that the key's calls reach by this name, and
@@ -91,19 +93,20 @@ func (p *Proxy) providerOf(ctx context.Context, key *store.Key, name string) str
 	return provider
 }
 
-// matchingRule returns the ID of a whitelist rule of the key's owner covering this
+// matchingRule returns a whitelist rule of the key's owner covering this
 // call. It changes no session and no pending request. An error allows nothing.
-func (p *Proxy) matchingRule(ctx context.Context, key *store.Key, t store.ToolTarget, call toolselect.Call) string {
+func (p *Proxy) matchingRule(ctx context.Context, key *store.Key, t store.ToolTarget,
+	call toolselect.Call) store.ToolGrant {
 	if t.Provider == "" || key.UserID == nil {
-		return ""
+		return store.ToolGrant{}
 	}
-	rule, err := p.store.MatchToolRule(ctx, key.ID, t, &call)
+	rule, err := p.store.MatchToolGrant(ctx, key.ID, t, &call)
 	if errors.Is(err, store.ErrNotFound) {
-		return ""
+		return store.ToolGrant{}
 	}
 	if err != nil {
 		p.logger.Error("whitelist not used", "key", key.ID, "tool", t.FullName(), "error", err)
-		return ""
+		return store.ToolGrant{}
 	}
 	return rule
 }

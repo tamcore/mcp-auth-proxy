@@ -80,9 +80,9 @@ A whitelist rule lets clients call tools without a one-time code, even without a
 
 Open **Whitelist → Add schedule**. Give the window a name, choose a local start date and time, and set its duration in minutes (1 to 1440). Pick **Once**, **Daily**, **Weekly** or **Yearly**. Check the time zone before saving. The form suggests the browser’s time zone when available and otherwise uses UTC.
 
-In **Add rule** or **Edit**, choose the schedule, select the keys and tools, then save. One schedule can serve multiple rules. A rule has one schedule. For a second window, create a second rule. The rules and schedules link to each other on the whitelist page. Editing a schedule affects every linked rule on the next call. Remove or reassign those rules before deleting the schedule. Choosing **Any time** removes the time restriction.
+In **Add rule** or **Edit**, choose the schedule, select the keys and tools, then save. One schedule can serve multiple rules. A rule has one schedule. For a second window, create a second rule. The rules and schedules link to each other on the whitelist page. Editing a schedule affects every linked rule on the next call. Remove or reassign those rules before deleting the schedule. Choosing **Any time** removes the time restriction. If the schedule or its linked rules change while you have a form open, reload the page and review the changes before saving or deleting. This includes moving a linked server with **Edit URL**.
 
-**Require read-only tools** is on by default for new schedules. The tool registered with the proxy must declare `readOnlyHint: true`, including for wildcard matches and tools added later. A missing or false hint makes this rule ineligible. A hint is the server’s claim about the tool. A misleading hint cannot prevent a write, so choose trusted servers and specific tools or argument conditions.
+**Require read-only tools** is on by default for new schedules. The tool registered with the proxy must declare `readOnlyHint: true`, including for wildcard matches and tools added later. A missing or false hint makes this rule ineligible. If the proxy reconnects before sending the call, it checks the new session’s tool list before relying on a read-only hint. A hint is the server’s claim about the tool. A misleading hint cannot prevent a write, so choose trusted servers and specific tools or argument conditions.
 
 | Job | Example schedule | Rule |
 |---|---|---|
@@ -107,7 +107,7 @@ Repeats follow the local clock in the chosen zone. Weekly windows use the start 
 The server cannot have a wildcard. **Select matches** shows the tools and marks those that the server does not call read-only (that is the claim of the server). It saves nothing: check the selection, clear what you do not want, then save.
 
 - By default, the rule has only the tools that you see selected. A tool that the server adds later is not part of it, also if it matches.
-- **Include future matching tools** is a separate choice for each pattern. Then every tool of this server that matches can be called without a code as soon as the server offers it, also one that changes or deletes data. The list marks such a rule with "and future tools". In the form, each tool that such a pattern allows is marked "allowed by …", also if its own box is clear. To take the access away, clear the choice at the pattern; the tools with a ticked box stay. This choice is independent of **All my clients**, which is about future keys.
+- **Include future matching tools** is a separate choice for each pattern. Future matches must still meet the rule’s argument conditions, schedule and read-only requirements. Without a read-only restriction, a pattern can also cover tools that change or delete data. The list marks such a rule with "and future tools". In the form, each tool that such a pattern allows is marked "allowed by …", also if its own box is clear. To take the access away, clear the choice at the pattern; the tools with a ticked box stay. This choice is independent of **All my clients**, which is about future keys.
 - When you save, the proxy asks the server again. If the matches changed, or the server does not answer, it saves nothing and shows what changed. To give more clients to a rule, everything that the rule has must be available and seen like this too. Renaming the rule, or removing clients or tools, also works while a server is away.
 
 **Conditions** limit a pattern or a tool to calls with matching arguments. Put them in parentheses after it:
@@ -212,7 +212,7 @@ A client sees each upstream tool under its namespaced name with this part of the
 | behavior hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) | unchanged |
 | `_meta`, icons | not passed on: icons would make the client load addresses that the upstream chooses |
 
-The hints are claims of the upstream. The proxy never uses them for access: a tool that calls itself read-only needs the one-time code like any other. The Tools dialog in the portal shows titles, hints and the input schema.
+The hints are claims of the upstream. A hint alone never grants access. A [schedule that requires read-only tools](#schedule-whitelist-access) uses `readOnlyHint: true` as an additional requirement. Other hints do not affect approval. The Tools dialog in the portal shows titles, hints and the input schema.
 
 Structured results pass through, but integers beyond ±2^53 in them lose precision, because the MCP library decodes them as floating point. The text content of the same result is not affected.
 

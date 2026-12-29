@@ -78,7 +78,7 @@ A whitelist rule lets clients call tools without a one-time code, even without a
 
 ### Schedule whitelist access
 
-Open **Whitelist → Add schedule**. Give the window a name, choose a local start date and time, and set its duration in minutes (1 to 1440). Pick **Once**, **Daily**, **Weekly** or **Yearly**. Check the time zone before saving. The form suggests the browser’s time zone when available and otherwise uses UTC.
+Open **Whitelist → Add schedule**. Give the window a name, choose a local start date and time, and set its duration in minutes (1 to 1440). Pick **Once**, **Daily**, **Weekly** or **Yearly**. Choose an IANA time zone such as `Europe/Berlin` or `UTC`. The form suggests the browser’s time zone when available and otherwise uses UTC. The proxy rejects file paths and host-specific names such as `Local` and `localtime`. If an existing schedule uses one, its rules cannot skip approval until you correct the zone.
 
 In **Add rule** or **Edit**, choose the schedule, select the keys and tools, then save. One schedule can serve multiple rules. A rule has one schedule. For a second window, create a second rule. The rules and schedules link to each other on the whitelist page. Editing a schedule affects every linked rule on the next call. Remove or reassign those rules before deleting the schedule. Choosing **Any time** removes the time restriction. If the schedule or its linked rules change while you have a form open, reload the page and review the changes before saving or deleting. This includes moving a linked server with **Edit URL**.
 

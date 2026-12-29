@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"io/fs"
 	"strings"
 	"time"
 	_ "time/tzdata" // the minimal container may have no zoneinfo
@@ -25,6 +26,20 @@ func (s Schedule) Validate() error {
 	return err
 }
 
+// LoadLocation also reads files from the host's zoneinfo tree. Exclude its
+// local aliases, alternate trees and path spellings before looking up the name.
+func scheduleZoneName(name string) bool {
+	if len(name) > 100 || !fs.ValidPath(name) || strings.ContainsAny(name, ".\\:\x00") {
+		return false
+	}
+	root, _, _ := strings.Cut(name, "/")
+	switch strings.ToLower(root) {
+	case "local", "localtime", "posixrules", "posix", "right", "systemv", "factory":
+		return false
+	}
+	return true
+}
+
 // calendar represents wall times in UTC for date arithmetic only.
 func (s Schedule) calendar() (time.Time, *time.Location, error) {
 	var zero time.Time
@@ -39,7 +54,7 @@ func (s Schedule) calendar() (time.Time, *time.Location, error) {
 	default:
 		return zero, nil, errors.New("choose how often the schedule repeats")
 	}
-	if s.Zone == "" || s.Zone == "Local" || len(s.Zone) > 100 {
+	if !scheduleZoneName(s.Zone) {
 		return zero, nil, errors.New("enter a time zone such as Europe/Berlin or UTC")
 	}
 	loc, err := time.LoadLocation(s.Zone)

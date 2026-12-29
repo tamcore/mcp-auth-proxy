@@ -39,6 +39,7 @@ passes() {
   [ "$got" = "$want" ] || fail "$*: $setting is $got, not $want"
   echo "ok: $setting: $want"
 }
+passes approval_durations '["1m","3h"]' --set 'config.approvalDurations={1m,3h}'
 passes otp.digits 8 --set config.otp.digits=8
 passes otp.expiry '"1m30s"' --set config.otp.expiry=1m30s
 passes otp.attempts 5 --set config.otp.attempts=5
@@ -65,7 +66,7 @@ refuses() {
   grep -q "don't meet the specifications of the schema" <<<"$err" || fail "'$1' has another error: $err"
   echo "ok: refused '$1'"
 }
-for arg in confg.baseURL=x config.sessionTtl=1h config.otp.digit=8 config.otp.digits=9 config.otp.digits=five \
+for arg in confg.baseURL=x config.sessionTtl=1h 'config.approvalDurations[0]=1d' config.otp.digit=8 config.otp.digits=9 config.otp.digits=five \
   config.otp.expiry=180 config.otp.expiry=3x config.oauthTokenTTL=1d config.audit.logResponses=true \
   config.egressRestrict=maybe 'config.upstreams[0].cmd=x' 'config.upstreams[0].oauth.clientID=x' \
   'config.oauthClients[0].redirect_uri=x' service.type=Loadbalancer service.port=http persistence.sizes=1Gi \

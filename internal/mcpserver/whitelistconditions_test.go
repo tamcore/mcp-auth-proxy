@@ -170,7 +170,7 @@ func TestGateDecidesTheSharedCases(t *testing.T) {
 	for _, tc := range cases.Calls {
 		e.allowWhen(store.ToolPattern{Pattern: "pull_*", Conditions: tc.Conditions})
 		call := toolselect.Call{Arguments: json.RawMessage(tc.Arguments), Schema: cases.Schema}
-		if got := e.matchingRule(t.Context(), key, tool, call) != ""; got != tc.Match {
+		if got := e.matchingRule(t.Context(), key, tool, call).ID != ""; got != tc.Match {
 			t.Errorf("%s, %s: %v", tc.Conditions, tc.Arguments, got)
 		}
 	}

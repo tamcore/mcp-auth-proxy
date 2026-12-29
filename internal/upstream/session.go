@@ -52,6 +52,7 @@ func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools 
 	if err == nil && !closed {
 		u.client, u.session, u.tools, u.child = client, sess, tools, proc
 		u.toolsAt = time.Now()
+		u.checkedAt, u.checking = u.toolsAt, nil
 		u.gen++
 	}
 	u.mu.Unlock()
@@ -117,6 +118,7 @@ func (u *Upstream) slotsLocked() (dialing, done chan struct{}) {
 func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, []mcp.Tool, *child, error) {
 	ctx, status := statusOf(ctx)
 	client := mcp.NewClient(version.Implementation(), nil)
+	client.AddSendingMiddleware(freshToolPages)
 	transport, proc, err := u.transport()
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -236,38 +238,6 @@ func (u *Upstream) Status(ctx context.Context) (connected bool, tools int, err e
 	return sess != nil, len(list), err
 }
 
-// ErrReadOnlyChanged means the current session cannot confirm the tool's
-// read-only hint. No tool call was sent.
-var ErrReadOnlyChanged = errors.New("upstream: read-only hint no longer confirmed")
-
-type readOnlyKey struct{}
-
-// RequireReadOnly asks Call to verify the hint again after any reconnect.
-func RequireReadOnly(ctx context.Context) context.Context {
-	return context.WithValue(ctx, readOnlyKey{}, true)
-}
-
-// Check the catalogue for this exact session, including any background refresh.
-// Conflicting entries for the same name cannot establish a read-only hint.
-func (u *Upstream) readOnly(sess *mcp.ClientSession, name string) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.session != sess {
-		return false
-	}
-	found := false
-	for i := range u.tools {
-		t := &u.tools[i]
-		if t.Name == name {
-			if t.Annotations == nil || !t.Annotations.ReadOnlyHint {
-				return false
-			}
-			found = true
-		}
-	}
-	return found
-}
-
 // Call forwards a tool call with the client's own raw arguments. A reused
 // session is pinged first, if its protocol has sessions, so a session the upstream forgot (e.g. after a
 // restart) is replaced before the call. The proxy never retries the call on a
@@ -281,19 +251,20 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		}
 		params.Arguments = args // raw: decoding would round numbers to float64
 	}
-	sess, lstatus, err := u.liveSession(ctx)
+	sess, err := u.sessionForCall(ctx, name)
 	if err != nil {
-		return nil, lstatus.wrap(ctx, err)
+		return nil, err
 	}
 	if u.cfg.URL == "" {
 		defer whenDone(ctx, func() { u.watchChild(sess) })()
 	}
 	cctx, status := withCallStatus(ctx)
-	if ctx.Value(readOnlyKey{}) == true && !u.readOnly(sess, name) {
-		return nil, ErrReadOnlyChanged
-	}
+	status.beforeSend = u.dispatchCheck(ctx, sess, name)
 	res, err := sess.CallTool(cctx, params)
 	if err != nil {
+		if errors.Is(err, ErrScheduleClosed) || errors.Is(err, ErrReadOnlyChanged) {
+			return nil, err // declined locally, not a lost session or an auth failure
+		}
 		err = status.wrap(ctx, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, status.describe(err)))
 		if ctx.Err() == nil && status.lost(err) {
 			err = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)

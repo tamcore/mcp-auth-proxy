@@ -192,7 +192,7 @@ func TestUIAlwaysAllowAddsOneRule(t *testing.T) {
 	card := page.Locator("[data-pending-id]")
 	must(t, expect.Locator(card.GetByTestId("always-allow")).ToContainText(
 		"for this key and "+forgeServer+"__"+searchTool+" only"))
-	approve := page.Locator("[data-pending-region] form[action*='/approve/']")
+	approve := page.Locator("[data-pending-region] form[action$='/approve']")
 	link, err := approve.GetAttribute("action")
 	must(t, err)
 	must(t, button(card, alwaysAllow).Click())

@@ -182,12 +182,12 @@ func TestUIConsentAfterAnAccountChange(t *testing.T) {
 	}
 }
 
-// TestUIApprovalLinkExplainsTheGrant opens the signed link of a user who has no
-// notification channel, taken from the portal.
+// TestUIApprovalLinkExplainsTheGrant opens the signed link from a notification.
 func TestUIApprovalLinkExplainsTheGrant(t *testing.T) {
 	e, logs := startMultiUserEnv(t)
 	page := newPage(t, e, playwright.BrowserNewContextOptions{Viewport: &playwright.Size{Width: 375, Height: 812}})
 	uiAcceptInvite(t, page, logs, "alice")
+	uiSetPushTarget(t, e, page)
 	token := uiNewToken(t, page, "tablet")
 	sess := e.mcpClient(t, token)
 	if res := callTool(t, sess, echoTool, map[string]any{textArg: "hi"}); !res.IsError {
@@ -195,13 +195,14 @@ func TestUIApprovalLinkExplainsTheGrant(t *testing.T) {
 	}
 	gotoPath(t, page, "/")
 	must(t, expect.Locator(page.GetByTestId("pending")).ToContainText(
-		"Both authorize the key for the server on the button"))
+		"The code uses the key default for the requesting server only"))
 	must(t, expect.Locator(page.GetByTestId("pending-code")).ToHaveText(regexp.MustCompile(`^\d{5}$`)))
 	must(t, expect.Locator(page.GetByTestId("key").GetByText("no session")).ToBeVisible())
 	ref, err := page.GetByTestId("pending-key-ref").TextContent()
 	must(t, err)
 	ref, _, _ = strings.Cut(ref, " ") // without the kind of the key
-	gotoPath(t, page, attr(t, page, "[data-pending-id] form[action*='/approve/']", "action"))
+	e.ntfy.waitFor(t, 1)
+	gotoPath(t, page, actionURL(t, e.ntfy, "Approve"))
 	request := page.GetByTestId("request")
 	for _, want := range []string{"tablet", ref, echoTool} {
 		must(t, expect.Locator(request).ToContainText(want))

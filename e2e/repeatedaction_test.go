@@ -38,6 +38,7 @@ func decideTwice(t *testing.T, page playwright.Page, submit playwright.Locator, 
 
 func TestUIDoubleClickDecidesOnce(t *testing.T) {
 	e, page, tokens := uiPortalWithKeys(t, "one", "two", "three", "four")
+	uiSetPushTarget(t, e, page)
 	for i, tc := range []struct {
 		path, result string
 		signedLink   bool
@@ -47,14 +48,21 @@ func TestUIDoubleClickDecidesOnce(t *testing.T) {
 	} {
 		blockCall(t, e, tokens[i])
 		gotoPath(t, page, "/")
-		form := page.Locator("[data-pending-region] form[action*='/" + tc.path + "/']")
-		submit := form.Locator("button")
+		route := "**/" + tc.path + "/*"
+		submit := page.Locator("[data-pending-region] form[action*='/deny/'] button")
 		if tc.signedLink {
-			_, err := page.Goto(attr(t, page, "[data-pending-region] form[action*='/"+tc.path+"/']", "action"))
-			must(t, err)
+			e.ntfy.waitFor(t, i+1)
+			label := "Deny"
+			if tc.path == approveAction {
+				label = "Approve"
+			}
+			gotoPath(t, page, actionURL(t, e.ntfy, label))
 			submit = page.GetByTestId("result").Locator("form button")
+		} else if tc.path == approveAction {
+			route = "**/portal/pending/*/approve"
+			submit = page.Locator("[data-pending-region] form[action$='/approve'] button")
 		}
-		decideTwice(t, page, submit, "**/"+tc.path+"/*")
+		decideTwice(t, page, submit, route)
 		must(t, expect.Locator(page.GetByTestId("result").Locator("h1")).ToHaveText(tc.result))
 	}
 }
@@ -65,10 +73,10 @@ func TestUIRefreshKeepsASentDecision(t *testing.T) {
 	e, page, tokens := uiPortalWithKeys(t, "one", "two")
 	blockCall(t, e, tokens[0])
 	gotoPath(t, page, "/")
-	link := attr(t, page, "[data-pending-region] form[action*='/approve/']", "action")
+	link := attr(t, page, "[data-pending-region] form[action$='/approve']", "action")
 	approve := page.Locator("form[action='" + link + "']")
 	sent := make(chan struct{}, 4)
-	must(t, page.Route("**/approve/*", func(r playwright.Route) {
+	must(t, page.Route("**/portal/pending/*/approve", func(r playwright.Route) {
 		sent <- struct{}{}
 		_ = r.Fulfill(playwright.RouteFulfillOptions{Status: playwright.Int(200)})
 	}))

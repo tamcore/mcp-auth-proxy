@@ -8,12 +8,14 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
 // Granted is a session that somebody just started. Server is empty if it covers
 // all servers of the key.
 type Granted struct {
+	KeyID   string
 	Server  string
 	Expires time.Time
 }
@@ -94,7 +96,7 @@ func (g *Gate) grantSession(ctx context.Context, s session, how store.Grant) (Gr
 		ExpiresAt: s.expires, Origin: s.origin}, how); err != nil {
 		return Granted{}, err
 	}
-	return Granted{Server: s.scope.Server, Expires: s.expires}, nil
+	return Granted{KeyID: s.keyID, Server: s.scope.Server, Expires: s.expires}, nil
 }
 
 // stillCurrent closes the challenge and returns ErrServerChanged if its server is
@@ -138,24 +140,53 @@ func (g *Gate) Approve(ctx context.Context, id, sig string) (Granted, error) {
 	if err != nil {
 		return Granted{}, err
 	}
-	return g.approve(ctx, ch, ch.Scope())
+	return g.approve(ctx, ch, Approval{})
 }
 
-// ApproveAll approves the challenge with a session for all servers of the key.
-// Only the owner in the portal may ask for this; a signed link never does.
-func (g *Gate) ApproveAll(ctx context.Context, id string) (Granted, error) {
-	ch, err := g.decidable(ctx, id, g.sig(id))
+// Approval is an owner's decision on a pending challenge. The zero value
+// uses the key's current TTL and covers only the server that triggered it.
+type Approval struct {
+	Duration   time.Duration
+	AllServers bool
+}
+
+// ApprovePending accepts a choice from an authenticated owner. No server,
+// provider or key can be supplied by the caller.
+func (g *Gate) ApprovePending(ctx context.Context, id, ownerID string, choice Approval) (Granted, error) {
+	ch, key, err := g.store.ChallengeForOwner(ctx, id, ownerID)
 	if err != nil {
 		return Granted{}, err
 	}
-	return g.approve(ctx, ch, store.AllServers())
+	if key.Revoked() {
+		return Granted{}, store.ErrNotFound
+	}
+	if _, err = g.pending(ch); err != nil {
+		if errors.Is(err, ErrExpired) {
+			_ = g.store.ResolveChallenge(ctx, id, store.ChallengeExhausted)
+		}
+		return Granted{}, err
+	}
+	if d := choice.Duration; d != 0 && (!config.ValidKeyTTL(d) || !slices.Contains(g.approvalDurations, d)) {
+		return Granted{}, ErrApprovalDuration
+	}
+	return g.approve(ctx, ch, choice)
 }
 
-func (g *Gate) approve(ctx context.Context, ch *store.Challenge, scope store.Scope) (Granted, error) {
+func (g *Gate) approve(ctx context.Context, ch *store.Challenge, choice Approval) (Granted, error) {
 	if err := g.stillCurrent(ctx, ch); err != nil {
 		return Granted{}, err
 	}
-	granted, err := g.grantSession(ctx, session{keyID: ch.KeyID, scope: scope, origin: store.OriginApprove,
-		now: g.now()}, store.Grant{ChallengeID: ch.ID})
+	s := session{keyID: ch.KeyID, scope: ch.Scope(), origin: store.OriginApprove, now: g.now()}
+	if !s.now.Before(ch.ExpiresAt) {
+		_ = g.store.ResolveChallenge(ctx, ch.ID, store.ChallengeExhausted)
+		return Granted{}, ErrExpired
+	}
+	if choice.AllServers {
+		s.scope = store.AllServers()
+	}
+	if choice.Duration != 0 {
+		s.expires = s.now.Add(choice.Duration)
+	}
+	granted, err := g.grantSession(ctx, s, store.Grant{ChallengeID: ch.ID})
 	return granted, g.undecided(ctx, ch.ID, err)
 }

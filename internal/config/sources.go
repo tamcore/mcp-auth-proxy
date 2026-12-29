@@ -38,6 +38,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("ops_listen_addr", DefaultOpsListenAddr)
 	v.SetDefault("state_dir", DefaultStateDir)
 	v.SetDefault("session_ttl", DefaultSessionTTL)
+	v.SetDefault(keyApprovalDurations, []string{"1h", "4h", "8h", "24h"})
 	v.SetDefault(keyEgressRestrict, false)
 	v.SetDefault("otp.digits", DefaultOTPDigits)
 	v.SetDefault("otp.expiry", DefaultOTPExpiry)

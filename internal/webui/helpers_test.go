@@ -66,11 +66,12 @@ func newTestWebUIWith(t testing.TB, st *store.Store, dir string,
 		t.Fatal(err)
 	}
 	cfg := &config.Config{
-		BaseURL:    "http://proxy.local",
-		ListenAddr: "127.0.0.1:0",
-		StateDir:   dir,
-		SessionTTL: 8 * time.Hour,
-		Users:      []string{testAlice, testBob},
+		BaseURL:           "http://proxy.local",
+		ListenAddr:        "127.0.0.1:0",
+		StateDir:          dir,
+		SessionTTL:        8 * time.Hour,
+		ApprovalDurations: []time.Duration{90 * time.Second, 24 * time.Hour},
+		Users:             []string{testAlice, testBob},
 		Upstreams: []config.UpstreamConfig{
 			{Name: testEcho, Command: []string{"true"}},
 			{Name: "private", Command: []string{"true"}, Users: []string{testAlice}},
@@ -86,7 +87,8 @@ func newTestWebUIWith(t testing.TB, st *store.Store, dir string,
 	}
 	cfg.Upstreams = config.WithProviders(cfg.Upstreams, []byte("k"))
 	g := gate.New(gate.Options{Store: st, Digits: 5, Expiry: 3 * time.Minute, MaxAttempts: 3,
-		RenotifyFloor: 30 * time.Second, DefaultTTL: 8 * time.Hour, BaseURL: cfg.BaseURL, SignSecret: secret})
+		ApprovalDurations: cfg.ApprovalDurations,
+		RenotifyFloor:     30 * time.Second, DefaultTTL: 8 * time.Hour, BaseURL: cfg.BaseURL, SignSecret: secret})
 	ui := New(st, cfg, secret, view.New(nil), g, nil)
 	mux := http.NewServeMux()
 	ui.Register(mux)

@@ -20,9 +20,8 @@ import (
 type Approvals interface {
 	PendingCode(id string) (string, bool)
 	Delivery(id string) (gate.Delivery, bool)
-	ApproveURL(id string) string
 	DenyURL(id string) string
-	ApproveAll(ctx context.Context, id string) (gate.Granted, error)
+	ApprovePending(ctx context.Context, id, ownerID string, choice gate.Approval) (gate.Granted, error)
 	Authorize(ctx context.Context, key *store.Key, scope store.Scope, until time.Time,
 		instead bool) (gate.Granted, error)
 }
@@ -223,6 +222,9 @@ func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, servers []u
 		ids = append(ids, p.ID)
 	}
 	rev := ui.pendingRev(ids)
+	for _, duration := range ui.cfg.ApprovalDurations {
+		d.ApprovalDurations = append(d.ApprovalDurations, view.FormatDuration(duration))
+	}
 	for _, p := range pending {
 		code, _ := ui.approvals.PendingCode(p.ID)
 		_, canAllow := targetOf(servers, p.Provider, p.ToolName)
@@ -231,7 +233,7 @@ func (ui *WebUI) notifyAndPending(r *http.Request, user *store.User, servers []u
 			SessionTTL: keys[p.KeyID].SessionTTL, CanAllow: canAllow, Server: p.Server,
 			AllServers: len(keys[p.KeyID].Upstreams) > 1,
 			Tool:       p.ToolName, Expires: p.ExpiresAt, Code: code, Delivery: ui.deliveryOf(p.ID),
-			ApproveURL: ui.approvals.ApproveURL(p.ID), DenyURL: ui.approvals.DenyURL(p.ID),
+			DenyURL: ui.approvals.DenyURL(p.ID),
 		})
 	}
 	// Taken before the cards: a result that arrives in between is fetched again.

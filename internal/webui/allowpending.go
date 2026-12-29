@@ -90,9 +90,16 @@ func (ui *WebUI) requestOf(ctx context.Context, user *store.User, id string) (*s
 // markWhitelisted marks the keys that can call at least one tool without a code
 // because of a rule.
 func markWhitelisted(keys []view.Key, rules []*store.ToolRule, servers []upstream.Reachable) {
+	now := time.Now()
+	active := make([]*store.ToolRule, 0, len(rules))
+	for _, r := range rules {
+		if r.Schedule == nil || r.Schedule.Active(now) {
+			active = append(active, r)
+		}
+	}
 	for i := range keys {
 		k := &keys[i]
-		k.Whitelisted = !k.Revoked && slices.ContainsFunc(rules, func(r *store.ToolRule) bool {
+		k.Whitelisted = !k.Revoked && slices.ContainsFunc(active, func(r *store.ToolRule) bool {
 			covers := func(provider, server string) bool {
 				return k.Has(server) && upstream.Reaches(servers, provider, server)
 			}

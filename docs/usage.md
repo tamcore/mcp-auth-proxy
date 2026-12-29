@@ -70,10 +70,30 @@ If a recorded tool name contains a literal `*`, the picker adds `=` before the f
 
 ## Tool whitelist
 
-A whitelist rule lets clients call tools without a one-time code, also without a session, until you remove it. Use it for jobs that run while nobody can approve, for example a daily summary of issues. On the **Whitelist** page you see, add, edit and remove all your rules. A rule has:
+A whitelist rule lets clients call tools without a one-time code, even without a session. A schedule can limit this permission to certain times. Use it for jobs that run while nobody can approve, for example a daily summary of issues. On the **Whitelist** page you see, add, edit and remove all your rules. A rule has:
 
-- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools, the patterns for future tools and the conditions with which the new client can call at once. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
+- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools, the patterns for future tools and the conditions and any schedules that apply to the new client. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
 - **Tools**: exact tools of exact servers, with any arguments unless you add conditions. New tools of a server are never added by themselves, except with a pattern for future tools, see below.
+- **Schedule** is optional. Leave **Any time** selected for a rule that can apply at all times. Existing rules keep this setting after an upgrade.
+
+### Schedule whitelist access
+
+Open **Whitelist → Add schedule**. Give the window a name, choose a local start date and time, and set its duration in minutes (1 to 1440). Pick **Once**, **Daily**, **Weekly** or **Yearly**. Check the time zone before saving. The form suggests the browser’s time zone when available and otherwise uses UTC.
+
+In **Add rule** or **Edit**, choose the schedule, select the keys and tools, then save. One schedule can serve multiple rules. A rule has one schedule. For a second window, create a second rule. The rules and schedules link to each other on the whitelist page. Editing a schedule affects every linked rule on the next call. Remove or reassign those rules before deleting the schedule. Choosing **Any time** removes the time restriction.
+
+**Require read-only tools** is on by default for new schedules. The tool registered with the proxy must declare `readOnlyHint: true`, including for wildcard matches and tools added later. A missing or false hint makes this rule ineligible. A hint is the server’s claim about the tool. A misleading hint cannot prevent a write, so choose trusted servers and specific tools or argument conditions.
+
+| Job | Example schedule | Rule |
+|---|---|---|
+| Garmin year in review | Once on 31 December at 22:00 for 30 minutes | Choose the report client and the Garmin activity and statistics tools it needs. Choose **Yearly** to repeat on that date. |
+| GitHub digest | Daily at 12:00 for 15 minutes | Choose the digest client and the tools for listing issues and pull requests. Limit repository arguments where supported. |
+
+Your job runner starts the report or digest. The proxy checks each call from the start of the window up to, but excluding, its end. At 12:15 the example digest rule stops applying. Outside a window the usual approval flow applies. An independent rule, an existing session or a pre-authorized network may still allow the call.
+
+Repeats follow the local clock in the chosen zone. Weekly windows use the start weekday. Yearly windows use the same month and day and skip years without that date. A missing local time during a clock change skips that occurrence. A repeated time starts the window only on its first occurrence. Duration always counts elapsed minutes.
+
+### Select tools
 
 **Select by pattern** ticks many tools at once. Enter the name of one of your servers, two underscores and a pattern for the tool; `*` stands for any characters, also none, and everything else is literal:
 
@@ -123,7 +143,7 @@ How a rule applies:
 
 An OAuth client that signs in again gets a new key, and a rule for selected clients does not cover it. Select the new key, or use a static key for unattended jobs.
 
-**Always allow** on an open request in the portal saves a rule for exactly the key and the tool on that card, and ends the request without a session: its code and links stop working. Tell the client to try again; the proxy never repeats a blocked call. If a rule already covers the call, no second one is added. The button is missing if the server or the linked account changed after the request. Codes and the links in notifications cannot make a rule.
+**Always allow** on an open request in the portal saves a rule for exactly the key and the tool on that card, and ends the request without a session: its code and links stop working. Tell the client to try again; the proxy never repeats a blocked call. If an unscheduled rule already covers that key and tool with any arguments, no second one is added. A scheduled rule alone never counts as **Always allow**. The button is missing if the server or the linked account changed after the request. Codes and the links in notifications cannot make a rule.
 
 The service log has a line `gate skipped: tool whitelist` with the rule ID, the key ID and the tool for every allowed call, and a line for every saved or removed rule. The audit log shows the calls like all others.
 

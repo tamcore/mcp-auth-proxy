@@ -35,22 +35,26 @@ const (
 // whitelist is what the page and its form work on: the user's rules, keys and
 // the servers that their calls reach now.
 type whitelist struct {
-	rules   []*store.ToolRule
-	keys    []*store.Key
-	servers []upstream.Reachable
-	value   func(store.ToolTarget) string // toolValue
-	sign    func(string) string
+	rules        []*store.ToolRule
+	schedules    []*store.Schedule
+	scheduleForm *view.ScheduleEditor
+	keys         []*store.Key
+	servers      []upstream.Reachable
+	value        func(store.ToolTarget) string // toolValue
+	sign         func(string) string
 	// catalog asks the servers for their tools, once.
 	catalog func() []listing
 }
 
 func (ui *WebUI) loadWhitelist(ctx context.Context, user *store.User) (*whitelist, error) {
+	schedules, scheduleErr := ui.store.ListSchedules(ctx, user.ID)
 	rules, rulesErr := ui.store.ListToolRules(ctx, user.ID)
 	keys, keysErr := ui.store.KeysOfUser(ctx, user.ID)
 	servers, serversErr := ui.userServers(ctx, user)
-	return &whitelist{rules: rules, keys: keys, servers: servers, value: ui.toolValue, sign: ui.sessions.sign,
+	return &whitelist{schedules: schedules, rules: rules, keys: keys, servers: servers,
+			value: ui.toolValue, sign: ui.sessions.sign,
 			catalog: sync.OnceValue(func() []listing { return ui.toolCatalog(ctx, user, servers) })},
-		errors.Join(rulesErr, keysErr, serversErr)
+		errors.Join(scheduleErr, rulesErr, keysErr, serversErr)
 }
 
 func (l *whitelist) rule(id string) *store.ToolRule {
@@ -86,6 +90,12 @@ func (ui *WebUI) handleWhitelist(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
+	} else if q.Has(scheduleField) {
+		list.scheduleForm = list.scheduleEditor(q.Get(scheduleField))
+		if list.scheduleForm == nil {
+			http.NotFound(w, r)
+			return
+		}
 	} else if q.Has("add") {
 		open = &store.ToolRule{}
 	}
@@ -101,6 +111,10 @@ func (ui *WebUI) whitelistFor(w http.ResponseWriter, r *http.Request, user *stor
 	if err != nil {
 		ui.logger.Error("load whitelist", "user", user.Username, "error", err)
 		http.Error(w, "could not load your whitelist", http.StatusInternalServerError)
+		return nil, false
+	}
+	if !list.schedulesCurrent() {
+		http.Error(w, changedSchedule, http.StatusConflict)
 		return nil, false
 	}
 	return list, true
@@ -125,14 +139,18 @@ type ruleForm struct {
 
 // renderWhitelist shows the page, with the form if it is not nil.
 func (ui *WebUI) renderWhitelist(w http.ResponseWriter, user *store.User, list *whitelist, form *ruleForm) {
-	data := view.WhitelistData{}
+	data := view.WhitelistData{Schedules: list.scheduleRows(), ScheduleEditor: list.scheduleForm}
 	for _, rule := range list.rules {
 		data.Rules = append(data.Rules, list.listed(rule))
 	}
 	status := http.StatusOK
+	if data.ScheduleEditor != nil && data.ScheduleEditor.Error != "" {
+		status = http.StatusBadRequest
+	}
 	if form != nil {
 		open := form.rule
 		data.Editor = &view.RuleEditor{ID: open.ID, Name: open.Name, AllKeys: open.AllKeys,
+			ScheduleValue: list.scheduleValue(open.Schedule), PreviousSchedule: list.scheduleValue(open.PreviousSchedule),
 			Keys: list.keyChoices(open), Servers: list.toolChoices(open, list.catalog()),
 			Patterns: list.patternRows(form), PatternText: form.text, Warning: form.warning,
 			Conditions: list.conditionCards(form), Editing: form.editing, Previewed: form.previewed}
@@ -148,6 +166,9 @@ func (ui *WebUI) renderWhitelist(w http.ResponseWriter, user *store.User, list *
 
 func (l *whitelist) listed(r *store.ToolRule) view.Rule {
 	out := view.Rule{ID: r.ID, Name: ruleName(r), AllKeys: r.AllKeys}
+	if r.Schedule != nil {
+		out.ScheduleID, out.ScheduleName = r.Schedule.ID, r.Schedule.Name
+	}
 	for _, k := range l.keyChoices(r) {
 		if k.Selected {
 			out.Keys = append(out.Keys, k)
@@ -247,20 +268,36 @@ func (ui *WebUI) handleSaveRule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this rule does not exist any more", http.StatusNotFound)
 		return
 	}
+	selected, valid := list.scheduleChoice(r.PostForm, saved)
+	if !valid {
+		http.Error(w, changedSchedule, http.StatusConflict)
+		return
+	}
 	form, save := list.submittedRule(r.PostForm, saved)
+	form.rule.Schedule = selected
+	if saved != nil {
+		form.rule.PreviousSchedule = saved.Schedule
+	}
 	if !save {
 		ui.renderWhitelist(w, user, list, form)
 		return
 	}
-	rule := form.rule
+	ui.saveRule(w, r, user, form.rule, saved == nil)
+}
+
+func (ui *WebUI) saveRule(w http.ResponseWriter, r *http.Request, user *store.User, rule *store.ToolRule, isNew bool) {
 	rule.UserID, rule.CreatedAt = user.ID, time.Now().UTC()
-	if saved == nil {
+	if isNew {
 		rule.ID = newRuleID()
 	}
 	if rule.AllKeys {
 		rule.KeyIDs = nil
 	}
-	err := ui.store.SaveToolRule(r.Context(), rule, saved == nil)
+	err := ui.store.SaveToolRule(r.Context(), rule, isNew)
+	if errors.Is(err, store.ErrChanged) {
+		http.Error(w, changedSchedule, http.StatusConflict)
+		return
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		http.Error(w, "the rule or one of its clients does not exist any more", http.StatusNotFound)
 		return

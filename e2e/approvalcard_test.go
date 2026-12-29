@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/mxschmitt/playwright-go"
@@ -28,7 +29,7 @@ const cardProblems = `() => {
   for (const card of document.querySelectorAll("[data-pending-id]")) {
     const parts = ["pending-key", "pending-key-ref", "pending-tool", "pending-expiry", "pending-code"]
       .map((id) => [id, card.querySelector("[data-testid=" + id + "]")]);
-    for (const b of card.querySelectorAll("button")) parts.push([b.textContent, b]);
+    for (const b of card.querySelectorAll("button, select")) parts.push([b.textContent, b]);
     const boxes = parts.map(([name, el]) => [name, el.getBoundingClientRect(), el]);
     boxes.forEach(([name, a, el], i) => {
       if (a.width === 0 || a.height === 0) problems.push(name + " is not visible");
@@ -91,12 +92,17 @@ func TestUIApprovalCardIsReadable(t *testing.T) {
 // assertDecisionFocusOrder tabs through the decisions in reading order.
 func assertDecisionFocusOrder(t *testing.T, page playwright.Page, cards playwright.Locator) {
 	t.Helper()
-	buttons := cards.GetByRole("button")
-	must(t, buttons.First().Focus())
-	for i, want := range slices.Repeat([]string{"Approve weather only · 1m30s", "Deny",
-		"Approve all servers · 1m30s", alwaysAllow}, 2) {
-		must(t, expect.Locator(buttons.Nth(i)).ToHaveText(want))
-		must(t, expect.Locator(buttons.Nth(i)).ToBeFocused())
+	controls := cards.Locator("select,button")
+	must(t, controls.First().Focus())
+	order := []string{"", "Approve weather only", "Deny", "Approve all servers", alwaysAllow}
+	for i, want := range slices.Repeat(order, 2) {
+		if want == "" {
+			must(t, expect.Locator(controls.Nth(i)).ToHaveValue("default"))
+			must(t, expect.Locator(controls.Nth(i)).ToContainText("Default (1m30s)"))
+		} else {
+			must(t, expect.Locator(controls.Nth(i)).ToHaveText(want))
+		}
+		must(t, expect.Locator(controls.Nth(i)).ToBeFocused())
 		must(t, page.Keyboard().Press("Tab"))
 	}
 }
@@ -114,4 +120,51 @@ func weatherUpstream(t *testing.T) string {
 		&mcp.StreamableHTTPOptions{Stateless: true}))
 	t.Cleanup(ts.Close)
 	return ts.URL
+}
+
+func TestUIPendingDurationsSurviveRefresh(t *testing.T) {
+	e, page, tokens := portalWithStoppedClock(t, 375, 1, "first", "second")
+	cards := page.Locator("[data-pending-id]")
+	choice := cards.First().GetByRole("combobox")
+	must(t, expect.Locator(choice).ToHaveCount(1))
+	_, err := choice.SelectOption(playwright.SelectOptionValues{Labels: &[]string{"1h"}})
+	must(t, err)
+	must(t, choice.Focus())
+	blockCall(t, e, tokens[1])
+	onePoll(t, page)
+	must(t, expect.Locator(cards).ToHaveCount(2))
+	must(t, expect.Locator(choice).ToBeFocused())
+	must(t, expect.Locator(choice).ToHaveValue("1h"))
+	must(t, expect.Locator(cards.Last().GetByRole("combobox")).ToHaveValue("default"))
+	must(t, approveOf(page, "first").Press("Enter"))
+	wantApprovalExpiry(t, page, time.Hour)
+	gotoPath(t, page, "/")
+	all := page.GetByTestId("approve-all")
+	_, err = choice.SelectOption(playwright.SelectOptionValues{Labels: &[]string{"24h"}})
+	must(t, err)
+	must(t, all.GetByRole("button").Press("Enter"))
+	wantApprovalExpiry(t, page, 24*time.Hour)
+}
+
+func wantApprovalExpiry(t *testing.T, page playwright.Page, d time.Duration) {
+	t.Helper()
+	until, err := time.Parse(time.RFC3339, attr(t, page, "[data-testid=session] time", "datetime"))
+	must(t, err)
+	if left := time.Until(until); left < d-time.Minute || left > d {
+		t.Errorf("granted %v, want %v", left, d)
+	}
+}
+
+func TestUISharedApprovalDurationWithoutScript(t *testing.T) {
+	e, logs := startMultiUserEnv(t)
+	page := newPage(t, e, playwright.BrowserNewContextOptions{JavaScriptEnabled: playwright.Bool(false)})
+	uiAcceptInvite(t, page, logs, "alice")
+	blockCall(t, e, uiNewToken(t, page, "tablet"))
+	gotoPath(t, page, "/")
+	card := page.Locator("[data-pending-id]")
+	_, err := card.GetByRole("combobox").SelectOption(playwright.SelectOptionValues{Labels: &[]string{"4h"}})
+	must(t, err)
+	must(t, card.GetByTestId("approve-all").GetByRole("button").Click())
+	must(t, expect.Locator(page.GetByTestId("session")).ToContainText("All servers of the key"))
+	wantApprovalExpiry(t, page, 4*time.Hour)
 }

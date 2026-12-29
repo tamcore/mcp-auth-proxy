@@ -257,3 +257,19 @@ func resolveChallenge(ctx context.Context, e execer, id, status string) error {
 	}
 	return nil
 }
+
+// ChallengeForOwner loads a request on one of the user's keys.
+func (s *Store) ChallengeForOwner(ctx context.Context, id, ownerID string) (*Challenge, *Key, error) {
+	ch, err := s.ChallengeByID(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	key, err := s.KeyByID(ctx, ch.KeyID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if key.UserID == nil || *key.UserID != ownerID {
+		return nil, nil, ErrNotFound
+	}
+	return ch, key, nil
+}

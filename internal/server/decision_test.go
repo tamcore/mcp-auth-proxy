@@ -202,3 +202,21 @@ func TestRepeatedDecisionNamesTheEarlierOne(t *testing.T) {
 		}
 	}
 }
+
+func TestSignedLinkIgnoresPortalOptions(t *testing.T) {
+	s := newTestSrv(t)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	ch := openRequests(t, s)[shortKey]
+	link := strings.Replace(s.gate.ApproveURL(ch.ID), "http://proxy.local", ts.URL, 1)
+	resp, err := http.PostForm(link+"&duration=24h", url.Values{"duration": {"4h"}, "session": {"all"}})
+	if err != nil {
+		t.Fatal("could not post signed decision")
+	}
+	_ = resp.Body.Close()
+	sess, err := s.webuiStore().SessionFor(t.Context(), ch.KeyID, ch.Scope(), time.Now())
+	if err != nil || resp.StatusCode != http.StatusOK || sess.Scope != ch.Scope() ||
+		sess.ExpiresAt.Sub(sess.CreatedAt) != 90*time.Second {
+		t.Fatalf("signed approval changed: status %d, session %+v, %v", resp.StatusCode, sess, err)
+	}
+}

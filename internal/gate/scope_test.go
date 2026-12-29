@@ -18,7 +18,12 @@ func otherTool() store.ToolTarget {
 func newScopeEnv(t *testing.T) *testEnv {
 	t.Helper()
 	e := newTestEnv(t)
-	e.key = &store.Key{ID: "k_scope", Kind: store.KeyKindStatic, Label: "scoped", SecretHash: "h_scope",
+	uid := ownerID
+	if err := e.st.CreateUser(t.Context(), &store.User{ID: uid, Username: "alice", CreatedAt: e.now}); err != nil {
+		t.Fatal(err)
+	}
+	e.gate.approvalDurations = []time.Duration{time.Hour, 24 * time.Hour}
+	e.key = &store.Key{ID: "k_scope", UserID: &uid, Kind: store.KeyKindStatic, Label: "scoped", SecretHash: "h_scope",
 		Upstreams: []string{echo, wiki}, CreatedAt: e.now}
 	if err := e.st.CreateKey(t.Context(), e.key); err != nil {
 		t.Fatal(err)
@@ -83,7 +88,8 @@ func (e *testEnv) wantCodeRefused(t *testing.T, what, old string) {
 func TestApproveAllCoversEveryServer(t *testing.T) {
 	e := newScopeEnv(t)
 	e.block(t)
-	if granted, err := e.gate.ApproveAll(t.Context(), e.ntf.last().ID); err != nil || granted.Server != "" {
+	granted, err := e.gate.ApprovePending(t.Context(), e.ntf.last().ID, ownerID, Approval{AllServers: true})
+	if err != nil || granted.Server != "" {
 		t.Fatalf("for all servers: %+v, %v", granted, err)
 	}
 	e.wantScope(t, "all servers", true, true)
@@ -100,7 +106,7 @@ func TestApprovalOfAReplacedServerAuthorizesNothing(t *testing.T) {
 			return err
 		},
 		"all servers": func(e *testEnv, ch *store.Challenge) error {
-			_, err := e.gate.ApproveAll(t.Context(), ch.ID)
+			_, err := e.gate.ApprovePending(t.Context(), ch.ID, ownerID, Approval{AllServers: true, Duration: time.Hour})
 			return err
 		},
 	} {

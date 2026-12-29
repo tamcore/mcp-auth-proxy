@@ -15,7 +15,7 @@ func approveOf(page playwright.Page, label string) playwright.Locator {
 	card := page.Locator("[data-pending-id]").Filter(playwright.LocatorFilterOptions{
 		Has: page.GetByTestId("pending-key").GetByText(label, playwright.LocatorGetByTextOptions{
 			Exact: playwright.Bool(true)})})
-	return card.Locator("form[action*='/approve/'] button")
+	return card.Locator("form[action$='/approve'] button")
 }
 
 type point struct{ x, y float64 }

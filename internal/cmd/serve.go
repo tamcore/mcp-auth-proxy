@@ -126,6 +126,8 @@ func newGate(cfg *config.Config, st *store.Store, secret []byte) *gate.Gate {
 		DefaultTTL:    cfg.SessionTTL,
 		BaseURL:       cfg.BaseURL,
 		SignSecret:    secret,
+
+		ApprovalDurations: cfg.ApprovalDurations,
 	})
 }
 

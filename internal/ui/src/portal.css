@@ -27,6 +27,14 @@
   }
   .requests strong { color: var(--ink); }
   .decisions { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .requests .approval {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: .5rem;
+  }
+  .decisions form { align-self: end; }
   .key-help { color: var(--accent); margin-bottom: .5rem; }
   .key-info { position: relative; padding-left: 3rem; }
   .key-icon {
@@ -92,6 +100,8 @@
     .portal-header nav a { flex: 1; padding-inline: .5rem; }
     .form-actions .btn, .requests button { width: 100%; }
     .requests form { flex: 1 1 100%; }
+    .decisions .approval { display: contents; }
+    .decisions .approval label { grid-column: 1 / -1; }
     .requests .decisions {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;

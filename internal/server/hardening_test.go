@@ -35,8 +35,10 @@ func TestCrossSitePostsAreRejectedExceptClientEndpoints(t *testing.T) {
 		_ = resp.Body.Close()
 		return resp.StatusCode
 	}
-	if code := post("/portal/key"); code != http.StatusForbidden {
-		t.Fatalf("cross-site portal POST: %d, want 403", code)
+	for _, path := range []string{"/portal/key", "/portal/pending/c1/approve", "/portal/pending/c1/approve-all"} {
+		if code := post(path); code != http.StatusForbidden {
+			t.Fatalf("cross-site POST to %s: %d, want 403", path, code)
+		}
 	}
 	for _, path := range []string{"/oauth/token", "/mcp"} {
 		if code := post(path); code == http.StatusForbidden {

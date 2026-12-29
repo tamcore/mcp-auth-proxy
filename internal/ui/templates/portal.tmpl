@@ -20,8 +20,9 @@
 {{if .Pending}}
 <section class="card requests" aria-labelledby="pending" data-testid="pending">
   <h2 id="pending" class="card-title">Pending authorization requests</h2>
-  <p class="muted mb-4">Approve here or give the client the code. Both authorize the key for the server on the button. <strong>The client can use every tool on that server, including tools that write or delete,</strong> until the session ends. After approval, ask the client to try again.</p>
+  <p class="muted mb-4"><strong>Approval allows every tool on the chosen server, including tools that write or delete.</strong> {{if .ApprovalDurations}}Your duration choice applies to this approval only. {{end}}The code uses the key default for the requesting server only. Ask the client to retry.</p>
   <ul class="divide-y divide-slate-200 dark:divide-slate-700">
+    {{$durations := .ApprovalDurations}}
     {{range .Pending}}
     <li class="grid gap-3 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center" data-pending-id="{{.ID}}">
       <div class="min-w-0 space-y-1">
@@ -33,13 +34,24 @@
       </div>
       <div class="decisions items-center">
         {{if .Code}}<code class="mono text-lg tracking-widest" data-testid="pending-code">{{.Code}}</code>{{else}}<span class="muted max-w-xs text-xs" data-testid="code-unavailable">The proxy restarted: the code and the state of its notification are not available here. Approve or deny with the buttons.</span>{{end}}
-        <form method="post" action="{{.ApproveURL}}" data-once><button class="btn wrap-anywhere">Approve {{.Server}} only · {{.SessionTTL}}</button></form>
+        <form method="post" id="approve-{{.ID}}" action="/portal/pending/{{.ID}}/approve" class="approval" data-once>
+          {{if $durations}}
+          <label class="min-w-0">
+            <span class="field-label">Duration<span class="sr-only"> for {{.Key}} #{{.KeyRef}}</span></span>
+            <select class="field" name="duration" required>
+              <option value="default">Default ({{.SessionTTL}})</option>
+              {{range $durations}}<option value="{{.}}">{{.}}</option>{{end}}
+            </select>
+          </label>
+          {{end}}
+          <button class="btn wrap-anywhere">Approve {{.Server}} only{{if not $durations}} · {{.SessionTTL}}{{end}}</button>
+        </form>
         <form method="post" action="{{.DenyURL}}" data-once><button class="btn-danger">Deny</button></form>
       </div>
       {{if .AllServers}}
       <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 lg:col-span-2 dark:border-slate-700" data-testid="approve-all">
-        <p class="muted min-w-0 flex-1 basis-72"><strong>Approve all servers</strong> authorizes every tool of every server of this key for {{.SessionTTL}}, not only {{.Server}}.</p>
-        <form method="post" action="/portal/pending/{{.ID}}/approve-all" data-once><button class="btn-ghost">Approve all servers · {{.SessionTTL}}</button></form>
+        <p class="muted min-w-0 flex-1 basis-72"><strong>Approve all servers</strong> authorizes every tool of every server of this key{{if $durations}} for the duration selected above{{else}} for {{.SessionTTL}}{{end}}.</p>
+        <button form="approve-{{.ID}}" formaction="/portal/pending/{{.ID}}/approve-all" class="btn-ghost">Approve all servers</button>
       </div>
       {{end}}
       {{if .CanAllow}}

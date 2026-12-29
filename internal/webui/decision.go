@@ -3,36 +3,59 @@ package webui
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/gate"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
-// handleApproveAll approves an open request with a session for all servers of
-// its key. Signed links and codes authorize one server; this needs the owner's
-// login.
-func (ui *WebUI) handleApproveAll(w http.ResponseWriter, r *http.Request) {
-	user, ok := ui.sessions.Require(w, r, ui.store)
-	if !ok {
-		return
+// Only the route chooses the scope. A signed notification has its own handler.
+func (ui *WebUI) handleApproval(all bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := ui.sessions.Require(w, r, ui.store)
+		if !ok {
+			return
+		}
+		id := r.PathValue("id")
+		d, err := approvalDuration(r)
+		var granted gate.Granted
+		if err == nil {
+			granted, err = ui.approvals.ApprovePending(r.Context(), id, user.ID, gate.Approval{Duration: d, AllServers: all})
+		}
+		status, res := DecisionResult(true, granted, err)
+		switch {
+		case err == nil:
+			ui.logger.Info("request approved from portal", "request", id, "key", granted.KeyID, "user", user.Username,
+				"server", granted.Server, "all_servers", all, "expires_at", granted.Expires, "one_off", d != 0)
+		case status == http.StatusInternalServerError:
+			ui.logger.Error("approve request", "request", id, "error", err)
+		}
+		res.Back = "/"
+		ui.pages.Render(w, status, "result", view.Page{Title: res.Heading, Data: res})
 	}
-	id := r.PathValue("id")
-	var granted gate.Granted
-	_, key, err := ui.requestOf(r.Context(), user, id)
-	if err == nil {
-		granted, err = ui.approvals.ApproveAll(r.Context(), id)
+}
+
+const durationField = "duration"
+
+// Old forms omit duration. A malformed choice must never fall back to the default.
+func approvalDuration(r *http.Request) (time.Duration, error) {
+	if err := r.ParseForm(); err != nil || r.URL.Query().Has(durationField) ||
+		(r.ContentLength != 0 && len(r.PostForm) == 0) {
+		return 0, gate.ErrApprovalDuration
 	}
-	status, res := DecisionResult(true, granted, err)
-	switch {
-	case err == nil:
-		ui.logger.Info("request approved for all servers", "request", id, "key", key.ID, "user", user.Username,
-			"expires_at", granted.Expires)
-	case status == http.StatusInternalServerError:
-		ui.logger.Error("approve for all servers", "request", id, "error", err)
+	values := r.PostForm[durationField]
+	if len(values) == 0 || len(values) == 1 && values[0] == "default" {
+		return 0, nil
 	}
-	res.Back = "/"
-	ui.pages.Render(w, status, "result", view.Page{Title: res.Heading, Data: res})
+	if len(values) != 1 {
+		return 0, gate.ErrApprovalDuration
+	}
+	d, err := time.ParseDuration(values[0])
+	if err != nil || d <= 0 || view.FormatDuration(d) != values[0] {
+		return 0, gate.ErrApprovalDuration
+	}
+	return d, nil
 }
 
 // DecisionResult describes the result of a decision about a request.
@@ -45,6 +68,9 @@ func DecisionResult(approve bool, granted gate.Granted, err error) (int, view.Re
 	case err == nil:
 		return http.StatusOK, view.ResultData{Tone: view.ToneDeny, Heading: "Denied",
 			Message: "The tool call stays blocked, and no session starts."}
+	case errors.Is(err, gate.ErrApprovalDuration):
+		return http.StatusBadRequest, view.ResultData{Tone: view.ToneError, Heading: "Invalid session duration",
+			Message: "Nothing was approved. Return to the portal and choose an available duration."}
 	case errors.Is(err, gate.ErrBadSignature):
 		return http.StatusForbidden, view.ResultData{Tone: view.ToneError, Heading: "Forbidden",
 			Message: "This link has an invalid signature."}

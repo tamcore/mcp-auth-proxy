@@ -52,11 +52,11 @@ The set below is every module that reaches a released binary. It was derived wit
 | `github.com/x448/float16` | `v0.8.4` | `MIT` |
 | `github.com/yosida95/uritemplate/v3` | `v3.0.2` | `BSD-3-Clause` |
 | `go.yaml.in/yaml/v3` | `v3.0.5` | `MIT AND Apache-2.0` |
-| `golang.org/x/crypto` | `v0.57.0` | `BSD-3-Clause` |
+| `golang.org/x/crypto` | `v0.62.0` | `BSD-3-Clause` |
 | `golang.org/x/oauth2` | `v0.37.0` | `BSD-3-Clause` |
-| `golang.org/x/sync` | `v0.24.0` | `BSD-3-Clause` |
-| `golang.org/x/sys` | `v0.49.0` | `BSD-3-Clause` |
-| `golang.org/x/text` | `v0.42.0` | `BSD-3-Clause` |
+| `golang.org/x/sync` | `v0.25.0` | `BSD-3-Clause` |
+| `golang.org/x/sys` | `v0.51.0` | `BSD-3-Clause` |
+| `golang.org/x/text` | `v0.45.0` | `BSD-3-Clause` |
 | `golang.org/x/time` | `v0.15.0` | `BSD-3-Clause` |
 | `google.golang.org/protobuf` | `v1.36.12` | `BSD-3-Clause` |
 | `modernc.org/libc` | `v1.80.1` | `BSD-3-Clause` |
@@ -2707,7 +2707,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### `golang.org/x/crypto` v0.57.0
+### `golang.org/x/crypto` v0.62.0
 
 SPDX identifier: `BSD-3-Clause`
 
@@ -2806,7 +2806,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### `golang.org/x/sync` v0.24.0
+### `golang.org/x/sync` v0.25.0
 
 SPDX identifier: `BSD-3-Clause`
 
@@ -2869,7 +2869,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 ```
 
-### `golang.org/x/sys` v0.49.0
+### `golang.org/x/sys` v0.51.0
 
 SPDX identifier: `BSD-3-Clause`
 
@@ -2932,7 +2932,7 @@ rights granted to you under this License for this implementation of Go
 shall terminate as of the date such litigation is filed.
 ```
 
-### `golang.org/x/text` v0.42.0
+### `golang.org/x/text` v0.45.0
 
 SPDX identifier: `BSD-3-Clause`
 

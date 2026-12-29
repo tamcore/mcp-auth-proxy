@@ -77,7 +77,7 @@ func TestUIApprovalCardIsReadable(t *testing.T) {
 	must(t, err)
 	must(t, expect.Locator(page.GetByTestId("key").Filter(playwright.LocatorFilterOptions{HasText: ref})).ToHaveCount(1))
 
-	for _, width := range []int{320, 375, 390, 430, 768, 1280} {
+	for _, width := range []int{320, 375, 390, 430, 768, 1024, 1280, 1920} {
 		for _, textSize := range []string{"100%", "150%"} {
 			must(t, page.SetViewportSize(width, 800))
 			_, err := page.Evaluate("size => { document.documentElement.style.fontSize = size }", textSize)

@@ -21,10 +21,10 @@
 <section class="card requests" aria-labelledby="pending" data-testid="pending">
   <h2 id="pending" class="card-title">Pending authorization requests</h2>
   <p class="muted mb-4"><strong>Approval allows every tool on the chosen server, including tools that write or delete.</strong> {{if .ApprovalDurations}}Your duration choice applies to this approval only. {{end}}The code uses the key default for the requesting server only. Ask the client to retry.</p>
-  <ul class="divide-y divide-slate-200 dark:divide-slate-700">
+  <ul class="@container divide-y divide-slate-200 dark:divide-slate-700">
     {{$durations := .ApprovalDurations}}
     {{range .Pending}}
-    <li class="grid gap-3 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center" data-pending-id="{{.ID}}">
+    <li class="grid gap-3 py-4 first:pt-0 last:pb-0 @3xl:grid-cols-[minmax(14rem,1fr)_auto] @3xl:items-center" data-pending-id="{{.ID}}">
       <div class="min-w-0 space-y-1">
         <p class="wrap-anywhere"><strong data-testid="pending-key">{{.Key}}</strong></p>
         <p class="muted wrap-anywhere font-mono text-xs" data-testid="pending-key-ref">#{{.KeyRef}} · {{.KeyKind}}</p>
@@ -47,13 +47,13 @@
         <form method="post" action="{{.DenyURL}}" data-once><button class="btn-danger">Deny</button></form>
       </div>
       {{if .AllServers}}
-      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 lg:col-span-2 dark:border-slate-700" data-testid="approve-all">
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 @3xl:col-span-2 dark:border-slate-700" data-testid="approve-all">
         <p class="muted min-w-0 flex-1 basis-72"><strong>Approve all servers</strong> authorizes every tool of every server of this key{{if $durations}} for the duration selected above{{else}} for {{.SessionTTL}}{{end}}.</p>
         <button form="approve-{{.ID}}" formaction="/portal/pending/{{.ID}}/approve-all" class="btn-ghost">Approve all servers</button>
       </div>
       {{end}}
       {{if .CanAllow}}
-      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 lg:col-span-2 dark:border-slate-700" data-testid="always-allow">
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 @3xl:col-span-2 dark:border-slate-700" data-testid="always-allow">
         <p class="muted min-w-0 flex-1 basis-72 wrap-anywhere"><strong>Always allow</strong> saves a rule for this key and <span class="font-mono text-xs">{{.Tool}}</span> only, with any arguments, until you remove it on the Whitelist page. Models that share the key share the rule. No session starts.</p>
         <form method="post" action="/portal/pending/{{.ID}}/allow" data-once><button class="btn-ghost">Always allow</button></form>
       </div>

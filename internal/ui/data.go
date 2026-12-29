@@ -81,8 +81,10 @@ type Key struct {
 	TrustedNetworks string
 	// NetworksRev identifies both lists, so that an outdated form is refused.
 	NetworksRev string
-	// Whitelisted says that a rule lets the key call some tools without a code.
+	// Whitelisted indicates a matching rule that does not require a read-only hint.
 	Whitelisted bool
+	// ReadOnlyWindow indicates a matching window that does require the hint.
+	ReadOnlyWindow bool
 }
 
 // KeySession is an open session of a key. Name is empty if it is for all servers.

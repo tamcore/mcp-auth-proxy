@@ -69,7 +69,7 @@ func TestBroaderEntryHidesConditionsOnlyWhileItExists(t *testing.T) {
 		Patterns: []ToolPattern{when(issueRead, ourRepo)}}, true)
 	saveRule(t, st, ToolRule{ID: secondRule, UserID: annID, AllKeys: true, Tools: []ToolTarget{target(issueRead)}}, true)
 	wantCall(t, st, issueRead, mixedArgs, secondRule)
-	if err := st.DeleteToolRule(t.Context(), annID, secondRule); err != nil {
+	if err := st.DeleteToolRule(t.Context(), annID, secondRule, 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantCall(t, st, issueRead, mixedArgs, "")
@@ -99,6 +99,7 @@ func TestConditionsAreEditedAndSurviveARestart(t *testing.T) {
 		t.Fatalf("after a restart: %+v, %v", rules, err)
 	}
 	wantCall(t, st, issueRead, mcpArgs, digestRule)
+	r.Revision = rules[0].Revision
 	r.Patterns = []ToolPattern{when(issueRead, ourRepo)}
 	saveRule(t, st, r, false)
 	wantCall(t, st, issueRead, mcpArgs, "")
@@ -111,7 +112,7 @@ func TestDamagedConditionsAllowNothing(t *testing.T) {
 	seedRuleKeys(t, st)
 	for i, broken := range []string{"()", "x", `(owner="tamcore"`, `(owner~~"x")`, " "} {
 		saveRule(t, st, ToolRule{ID: digestRule, UserID: annID, AllKeys: true,
-			Patterns: []ToolPattern{when(issueRead, broken)}}, i == 0)
+			Revision: int64(i), Patterns: []ToolPattern{when(issueRead, broken)}}, i == 0)
 		wantCall(t, st, issueRead, ourArgs, "")
 	}
 	if _, err := st.db.ExecContext(t.Context(), `UPDATE tool_rule_conditions SET conditions = ''`); err == nil {

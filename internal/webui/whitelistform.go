@@ -28,7 +28,8 @@ func (l *whitelist) parseRule(f url.Values, saved *store.ToolRule) *ruleForm {
 		saved = &store.ToolRule{}
 	}
 	scope := f.Get(scopeField)
-	r := &store.ToolRule{ID: f.Get("id"), Name: strings.TrimSpace(f.Get(nameField)), AllKeys: scope == scopeAll}
+	r := &store.ToolRule{ID: saved.ID, UserID: saved.UserID, Revision: saved.Revision,
+		Name: strings.TrimSpace(f.Get(nameField)), AllKeys: scope == scopeAll}
 	form := &ruleForm{rule: r, shown: l.shownPatterns(f[patternField]), unseen: map[store.ToolPattern]string{},
 		sample: sampleOf(f)}
 	var badKeys, badTools, badPatterns *fieldError

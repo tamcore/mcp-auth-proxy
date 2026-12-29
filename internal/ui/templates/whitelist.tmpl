@@ -45,7 +45,7 @@
       </ul>
       <div class="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 md:col-start-auto md:row-start-auto">
         <a href="/portal/whitelist?edit={{.ID}}" class="btn-ghost no-underline" aria-label="Edit {{.Name}}">Edit</a>
-        {{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/delete" "id" .ID "Remove" (printf "Remove rule %s?" .Name) "It stops allowing calls at once. Another rule for the same tools, and a session that is open, still apply.")}}
+        {{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/delete" "id" .Value "Remove" (printf "Remove rule %s?" .Name) "It stops allowing calls at once. Another rule for the same tools, and a session that is open, still apply.")}}
       </div>
     </li>
     {{end}}
@@ -56,7 +56,7 @@
 {{with .Editor}}{{$e := .}}
 <form method="post" action="/portal/whitelist" class="card" id="rule-editor" data-rule-form data-once>
   <h2 class="card-title">{{if .ID}}Edit rule{{else}}Add rule{{end}}</h2>
-  <input type="hidden" name="id" value="{{.ID}}">
+  <input type="hidden" name="id" value="{{.Value}}">
   {{if .Editing}}{{template "edit-entry" .}}<div hidden>{{end}}
   {{if .Previewed}}<p class="muted mt-2" role="status">Changes previewed. Review the {{if .Conditions}}<a href="#conditions">tools with conditions</a>{{else}}<a href="#patterns">patterns</a>{{end}} before saving.</p>{{end}}
   <button hidden data-rule-default></button>

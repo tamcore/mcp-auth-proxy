@@ -15,11 +15,9 @@ import (
 func (e *ruleServer) savePattern(id string, u *store.User, pattern string, isNew bool) {
 	e.t.Helper()
 	t := e.target(u, sharedServer, "x")
-	if err := e.store.SaveToolRule(e.t.Context(), &store.ToolRule{ID: id, UserID: u.ID, AllKeys: true,
+	e.saveReviewed(&store.ToolRule{ID: id, UserID: u.ID, AllKeys: true,
 		CreatedAt: time.Now(), Patterns: []store.ToolPattern{{Provider: t.Provider, Server: sharedServer, Pattern: pattern}},
-	}, isNew); err != nil {
-		e.t.Fatal(err)
-	}
+	}, isNew)
 }
 
 func TestConsentNamesPatternsForFutureTools(t *testing.T) {

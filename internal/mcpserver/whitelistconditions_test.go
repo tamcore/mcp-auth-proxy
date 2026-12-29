@@ -55,14 +55,8 @@ func (e *ruleEnv) allowWhen(entries ...store.ToolPattern) {
 	for i := range entries {
 		entries[i].Provider, entries[i].Server = provider, ghServer
 	}
-	rules, err := e.store.ListToolRules(e.t.Context(), owner)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	if err := e.store.SaveToolRule(e.t.Context(), &store.ToolRule{ID: digestID, UserID: owner, AllKeys: true,
-		Patterns: entries, CreatedAt: time.Now()}, len(rules) == 0); err != nil {
-		e.t.Fatal(err)
-	}
+	e.saveDigest(&store.ToolRule{ID: digestID, UserID: owner, AllKeys: true,
+		Patterns: entries, CreatedAt: time.Now()})
 }
 
 func (e *ruleEnv) ran(c *mcp.ClientSession, tool, args string) bool {

@@ -106,9 +106,17 @@ func (e *ruleEnv) allow(keys []string, tools ...string) {
 		r.Tools = append(r.Tools, store.ToolTarget{Provider: e.providerOf(e.t.Context(), probe, ghServer),
 			Server: ghServer, Tool: tool})
 	}
-	rules, err := e.store.ListToolRules(e.t.Context(), owner)
+	e.saveDigest(r)
+}
+
+func (e *ruleEnv) saveDigest(r *store.ToolRule) {
+	e.t.Helper()
+	rules, err := e.store.ListToolRules(e.t.Context(), r.UserID)
 	if err != nil {
 		e.t.Fatal(err)
+	}
+	if len(rules) != 0 {
+		r.Revision = rules[0].Revision
 	}
 	if err := e.store.SaveToolRule(e.t.Context(), r, len(rules) == 0); err != nil {
 		e.t.Fatal(err)
@@ -215,7 +223,7 @@ func TestWhitelistChangesApplyToAnOpenConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.want(chat, "list_issues", true)
-	if err := e.store.DeleteToolRule(t.Context(), annID, digestID); err != nil {
+	if err := e.store.DeleteToolRule(t.Context(), annID, digestID, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	e.want(chat, "list_issues", false)

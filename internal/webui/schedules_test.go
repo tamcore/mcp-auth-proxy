@@ -62,12 +62,19 @@ func TestWhitelistScheduleLinkAndStaleForms(t *testing.T) {
 	if code, _ := postForm(t, e.ts, e.alice, scheduleURL+"/delete", remove); code != 409 {
 		t.Fatal(code)
 	}
-	f.Set("id", rule.ID)
+	f.Set("id", e.editValue(rule.ID))
 	f.Set(scheduleKey, "")
 	if code, _ := e.save(f); code != 409 {
 		t.Fatal("stale edit", code)
 	}
 	f.Set("previous_schedule", e.lunchValue())
+	f.Set(newPatternField, "lamp__turn_*")
+	code, preview := e.save(f)
+	if code != http.StatusOK || fields(preview).Get("id") != f.Get("id") {
+		t.Fatal("preview of detachment lost the reviewed rule version", code)
+	}
+	f = fields(preview)
+	f.Set(scheduleKey, "")
 	if code, _ := e.save(f); code != 303 {
 		t.Fatal(code)
 	}

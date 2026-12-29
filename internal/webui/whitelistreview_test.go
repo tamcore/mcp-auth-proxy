@@ -91,6 +91,7 @@ func TestUnavailableTargetsSurviveWithoutMoreClients(t *testing.T) {
 		"fewer clients":  {func(f url.Values) { f[clientField] = []string{aliceKey} }, 1},
 		"the other only": {func(f url.Values) { f[clientField] = []string{aliceTablet} }, 1},
 	} {
+		rule.Revision = e.rules(testAlice)[0].Revision
 		if err := e.st.SaveToolRule(t.Context(), rule, false); err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +168,8 @@ func TestToolNeedsItsOwnCheckbox(t *testing.T) {
 			if got := e.saved(form); !strings.HasSuffix(toolNames(got), store.NamespaceSep+tool) || len(got.Tools) != 1 {
 				t.Errorf("%s: saved %s", tool, toolNames(got))
 			}
-			if err := e.st.DeleteToolRule(t.Context(), "u_"+testAlice, e.rules(testAlice)[0].ID); err != nil {
+			r := e.rules(testAlice)[0]
+			if err := e.st.DeleteToolRule(t.Context(), "u_"+testAlice, r.ID, r.Revision, r.Schedule); err != nil {
 				t.Fatal(err)
 			}
 		}

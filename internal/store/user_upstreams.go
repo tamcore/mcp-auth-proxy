@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -180,8 +181,8 @@ func (s *Store) ReplaceUserUpstreamURL(ctx context.Context, oldID string, next *
 	if err := retirePending(ctx, tx, ownerKeys, next.UserID, oldScope, nowUTC()); err != nil {
 		return err
 	}
-	if err := invalidateMovedSchedules(ctx, tx, next.UserID, oldScope); err != nil {
-		return fmt.Errorf("store: update schedules for moved server: %w", err)
+	if err := invalidateMovedRules(ctx, tx, next.UserID, oldScope); err != nil {
+		return fmt.Errorf("store: update rules for moved server: %w", err)
 	}
 
 	// Only change the provider. Keep session deadlines, key selections,
@@ -200,4 +201,17 @@ func (s *Store) ReplaceUserUpstreamURL(ctx context.Context, oldID string, next *
 		}
 	}
 	return tx.Commit()
+}
+
+// A URL edit moves child entries in place. Touch their rules so open rule
+// editors and, via linked_rule_changed, schedule editors both become stale.
+func invalidateMovedRules(ctx context.Context, tx *sql.Tx, userID string, scope Scope) error {
+	_, err := tx.ExecContext(ctx, `
+UPDATE tool_rules SET revision = revision + 1
+WHERE user_id = ?1 AND id IN (
+    SELECT rule_id FROM tool_rule_tools WHERE provider = ?2 AND server = ?3
+    UNION ALL SELECT rule_id FROM tool_rule_patterns WHERE provider = ?2 AND server = ?3
+    UNION ALL SELECT rule_id FROM tool_rule_conditions WHERE provider = ?2 AND server = ?3
+)`, userID, scope.Provider, scope.Server)
+	return err
 }

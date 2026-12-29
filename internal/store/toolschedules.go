@@ -81,21 +81,6 @@ func (s *Store) DeleteSchedule(ctx context.Context, userID, id string, revision 
 	return err
 }
 
-// Moving a provider changes child entries without touching tool_rules, so
-// the normal rule triggers do not invalidate open schedule editors.
-func invalidateMovedSchedules(ctx context.Context, tx *sql.Tx, userID string, scope Scope) error {
-	_, err := tx.ExecContext(ctx, `
-UPDATE tool_schedules SET revision = revision + 1
-WHERE user_id = ?1 AND id IN (
-    SELECT schedule_id FROM tool_rules WHERE user_id = ?1 AND id IN (
-        SELECT rule_id FROM tool_rule_tools WHERE provider = ?2 AND server = ?3
-        UNION ALL SELECT rule_id FROM tool_rule_patterns WHERE provider = ?2 AND server = ?3
-        UNION ALL SELECT rule_id FROM tool_rule_conditions WHERE provider = ?2 AND server = ?3
-    )
-)`, userID, scope.Provider, scope.Server)
-	return err
-}
-
 func (s *Schedule) link() any {
 	if s == nil {
 		return nil

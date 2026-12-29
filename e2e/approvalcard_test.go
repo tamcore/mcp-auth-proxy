@@ -6,7 +6,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -167,4 +170,41 @@ func TestUISharedApprovalDurationWithoutScript(t *testing.T) {
 	must(t, card.GetByTestId("approve-all").GetByRole("button").Click())
 	must(t, expect.Locator(page.GetByTestId("session")).ToContainText("All servers of the key"))
 	wantApprovalExpiry(t, page, 4*time.Hour)
+}
+
+// A restart can leave the challenge pending but remove every preset.
+func TestUIRemovedApprovalDurationRequiresANewChoice(t *testing.T) {
+	e, page, _ := portalWithStoppedClock(t, 375, 1, "first")
+	card := page.Locator("[data-pending-id]")
+	choice := card.GetByRole("combobox")
+	_, err := choice.SelectOption(playwright.SelectOptionValues{Labels: &[]string{"1h"}})
+	must(t, err)
+	all := card.GetByTestId("approve-all").GetByRole("button")
+	must(t, all.Focus())
+	cfg, err := os.ReadFile(e.cfg)
+	must(t, err)
+	base, err := url.Parse(e.base)
+	must(t, err)
+	port, err := strconv.Atoi(base.Port())
+	must(t, err)
+	must(t, e.cmd.Process.Kill())
+	<-e.exited
+	launchOn(t, base.Hostname(), func() int { return port }, &lockedBuffer{}, func(string, int) string {
+		return string(cfg) + "\napproval_durations: []\n"
+	})
+	onePoll(t, page)
+	must(t, expect.Locator(card.GetByTestId("code-unavailable")).ToBeVisible())
+	must(t, expect.Locator(all).ToBeFocused())
+	posts := countPosts(page)
+	must(t, page.Keyboard().Press("Enter"))
+	must(t, expect.Locator(choice).ToBeFocused())
+	must(t, approveOf(page, "first").Press("Enter"))
+	must(t, expect.Locator(choice).ToBeFocused())
+	if posts.Load() != 0 {
+		t.Fatal("approved after the selected duration disappeared")
+	}
+	_, err = choice.SelectOption(playwright.SelectOptionValues{Values: &[]string{"default"}})
+	must(t, err)
+	must(t, all.Press("Enter"))
+	wantApprovalExpiry(t, page, 8*time.Hour)
 }

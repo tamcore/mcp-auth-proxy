@@ -57,6 +57,17 @@
     location.replace(url);
   };
 
+  // If a preset disappeared, require a new choice before either approval.
+  // Even a server with no presets keeps a hidden selector with the key default.
+  const restoreDuration = (select, value) => {
+    if (value === undefined) return;
+    select.value = value;
+    if (select.selectedIndex !== -1) return;
+    select.closest("label").hidden = false;
+    select.prepend(new Option("Choose again", ""));
+    select.selectedIndex = 0;
+  };
+
   // Swap in the server's current region; the rest of the page, with a new token
   // or a half-filled form, stays as it is. False means that the page is gone.
   const update = async () => {
@@ -82,8 +93,7 @@
       region.replaceChildren(...next.childNodes);
       for (const f of region.querySelectorAll("form")) if (sent.includes(f.action)) f.dataset.sent = "1";
       for (const select of region.querySelectorAll("select[name=duration]")) {
-        // A missing preset leaves the required field unselected, never a longer default.
-        if (choices.has(select.form.action)) select.value = choices.get(select.form.action);
+        restoreDuration(select, choices.get(select.form.action));
       }
       region.hidden = next.hidden;
       region.dataset.rev = next.dataset.rev;

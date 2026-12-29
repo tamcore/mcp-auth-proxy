@@ -35,15 +35,13 @@
       <div class="decisions items-center">
         {{if .Code}}<code class="mono text-lg tracking-widest" data-testid="pending-code">{{.Code}}</code>{{else}}<span class="muted max-w-xs text-xs" data-testid="code-unavailable">The proxy restarted: the code and the state of its notification are not available here. Approve or deny with the buttons.</span>{{end}}
         <form method="post" id="approve-{{.ID}}" action="/portal/pending/{{.ID}}/approve" class="approval" data-once>
-          {{if $durations}}
-          <label class="min-w-0">
+          <label class="min-w-0"{{if not $durations}} hidden{{end}}>
             <span class="field-label">Duration<span class="sr-only"> for {{.Key}} #{{.KeyRef}}</span></span>
             <select class="field" name="duration" required>
               <option value="default">Default ({{.SessionTTL}})</option>
               {{range $durations}}<option value="{{.}}">{{.}}</option>{{end}}
             </select>
           </label>
-          {{end}}
           <button class="btn wrap-anywhere">Approve {{.Server}} only{{if not $durations}} · {{.SessionTTL}}{{end}}</button>
         </form>
         <form method="post" action="{{.DenyURL}}" data-once><button class="btn-danger">Deny</button></form>

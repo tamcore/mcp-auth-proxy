@@ -89,7 +89,8 @@ func TestPendingApprovalWithoutPresets(t *testing.T) {
 	seedTwins(t, st, g, time.Now().UTC())
 	cookie := login(t, ts, testAlice, linkPw)
 	page := portalBody(t, ts, cookie)
-	if strings.Contains(page, `name="duration"`) || strings.Count(page, "Approve echo only · 1m30s") != 2 {
+	hidden := strings.Count(page, `<label class="min-w-0" hidden>`)
+	if hidden != 2 || strings.Count(page, "Approve echo only · 1m30s") != 2 {
 		t.Fatal("expected only the key default")
 	}
 	ch, err := st.PendingChallengeAny(t.Context(), legacyID)

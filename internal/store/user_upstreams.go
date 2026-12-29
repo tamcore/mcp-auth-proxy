@@ -180,6 +180,9 @@ func (s *Store) ReplaceUserUpstreamURL(ctx context.Context, oldID string, next *
 	if err := retirePending(ctx, tx, ownerKeys, next.UserID, oldScope, nowUTC()); err != nil {
 		return err
 	}
+	if err := invalidateMovedSchedules(ctx, tx, next.UserID, oldScope); err != nil {
+		return fmt.Errorf("store: update schedules for moved server: %w", err)
+	}
 
 	// Only change the provider. Keep session deadlines, key selections,
 	// patterns and conditions exactly as the owner chose them.

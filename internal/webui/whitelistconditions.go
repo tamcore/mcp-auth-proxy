@@ -203,8 +203,12 @@ func (l *whitelist) otherGrants(ruleID string, t store.ToolTarget) []view.RuleGr
 		if r.ID == ruleID || !allowsAny(r, t) {
 			continue
 		}
+		label := ruleName(r)
+		if r.Schedule != nil {
+			label += " (" + view.ScheduleSummary(r.Schedule) + ")"
+		}
 		if r.AllKeys {
-			out = append(out, view.RuleGrant{Rule: ruleName(r), Clients: "all your clients", KeyIDs: "*"})
+			out = append(out, view.RuleGrant{Rule: label, Clients: "all your clients", KeyIDs: "*"})
 			continue
 		}
 		var ids, labels []string
@@ -214,7 +218,7 @@ func (l *whitelist) otherGrants(ruleID string, t store.ToolTarget) []view.RuleGr
 			}
 		}
 		if len(ids) > 0 {
-			out = append(out, view.RuleGrant{Rule: ruleName(r), Clients: strings.Join(labels, ", "),
+			out = append(out, view.RuleGrant{Rule: label, Clients: strings.Join(labels, ", "),
 				KeyIDs: strings.Join(ids, " ")})
 		}
 	}

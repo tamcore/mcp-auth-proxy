@@ -263,8 +263,8 @@ func TestWhitelistRuleNeverPassesToAReplacementServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.ruleAllows(t.Context(), k, store.ToolTarget{Provider: e.providerOf(t.Context(), k, ghServer),
-		Server: ghServer, Tool: ghSearch}, toolselect.Call{}) {
+	if e.matchingRule(t.Context(), k, store.ToolTarget{Provider: e.providerOf(t.Context(), k, ghServer),
+		Server: ghServer, Tool: ghSearch}, toolselect.Call{}) != "" {
 		t.Error("the rule covers the new address")
 	}
 	if _, err := e.forward(t.Context(), k, ghServer, ghSearch, "config:old", nil); !errors.Is(err, errProviderChanged) {
@@ -303,7 +303,7 @@ func TestBlockedCallIsBoundToItsServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := store.ToolTarget{Provider: e.providerOf(t.Context(), free, ghServer), Server: ghServer, Tool: ghSearch}
-	if target.Provider == "" || e.ruleAllows(t.Context(), free, target, toolselect.Call{}) {
+	if target.Provider == "" || e.matchingRule(t.Context(), free, target, toolselect.Call{}) != "" {
 		t.Errorf("a key without an owner: %+v", target)
 	}
 }

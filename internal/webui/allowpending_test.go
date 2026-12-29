@@ -14,6 +14,35 @@ import (
 
 const lampFull = lamp + store.NamespaceSep + lampTool
 
+func TestPortalQualifiesReadOnlyWindows(t *testing.T) {
+	e := newRuleUI(t)
+	window := lunchForm()
+	window.Set("zone", "UTC")
+	window.Set("start", time.Now().UTC().Add(-time.Minute).Format("2006-01-02T15:04"))
+	if code, _ := postForm(t, e.ts, e.alice, scheduleURL, window); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	form := e.form(scopeSelected, aliceKey)
+	form.Set(scheduleKey, e.lunchValue())
+	if code, _ := e.save(form); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	const hint = "the server marks the tool read-only"
+	const exception = "except for tools on the"
+	body := portalBody(t, e.ts, e.alice)
+	if strings.Count(body, hint) != 1 || strings.Contains(body, exception) {
+		t.Error("a read-only window alone must not promise a code-free call")
+	}
+	// A separate ordinary grant still applies to the same key.
+	form.Set(scheduleKey, "")
+	if code, _ := e.save(form); code != http.StatusSeeOther {
+		t.Fatal(code)
+	}
+	if body = portalBody(t, e.ts, e.alice); strings.Count(body, exception) != 1 || strings.Contains(body, hint) {
+		t.Error("an independent rule must not inherit the read-only restriction")
+	}
+}
+
 // block opens a request of alice's first key for a tool of lamp.
 func (e *ruleUI) block(tool string) *store.Challenge {
 	e.t.Helper()

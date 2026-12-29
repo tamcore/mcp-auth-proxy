@@ -1,8 +1,19 @@
 // Filter, counts and the state of the save button in the rule form. The form
 // also works without this script, and the server checks every rule again.
 (() => {
+  const zone = document.querySelector("#schedule-zone");
+  if (zone) {
+    if (zone.hasAttribute("data-browser-zone")) zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    for (const name of Intl.supportedValuesOf?.("timeZone") ?? []) zone.list?.append(new Option(name, name));
+  }
   const form = document.querySelector("[data-rule-form]");
   if (!form) return;
+  const schedule = form.elements.schedule;
+  // Keep the full summary in the option without JavaScript. Show it below the
+  // picker when it can follow changes, so narrow screens can read all of it.
+  for (const option of schedule.options) {
+    if (option.dataset.name) option.label = option.dataset.name;
+  }
   const search = form.querySelector("[data-rule-search]");
   const only = form.querySelector("[data-rule-only]");
   const servers = [...form.querySelectorAll("[data-rule-server]")];
@@ -71,6 +82,7 @@
     const { sample, sample_tool: tool } = form.elements;
     const isStale =
       sample.value !== sample.defaultValue ||
+      !schedule.selectedOptions[0]?.defaultSelected ||
       !tool.selectedOptions[0]?.defaultSelected ||
       [...form.querySelectorAll("[name=tool], [name=future]")].some((box) => box.checked !== box.defaultChecked);
     decision.hidden = isStale;
@@ -101,6 +113,8 @@
     only.setAttribute("aria-pressed", String(onlySelected));
     form.querySelector("[data-rule-save]").disabled = !ready;
     form.querySelector("[data-rule-default]").disabled = !ready;
+    const selected = schedule.selectedOptions[0];
+    if (schedule.options.length > 1) form.querySelector("[data-schedule-note]").textContent = selected?.dataset.window || "";
     const who = all ? "All current and future clients" : some(clients, "client");
     form.querySelector("[data-rule-summary]").textContent = ready
       ? `${who} · ${[
@@ -108,7 +122,7 @@
           limited.isChosen && `${some(limited.tools, "tool")} with conditions${limited.isFuture ? " and future matches" : ""}`,
         ]
           .filter(Boolean)
-          .join(" + ")} · Until removed`
+          .join(" + ")} · ${schedule.value ? selected.textContent : "Until removed"}`
       : all || clients
         ? "Choose at least one tool."
         : "Choose at least one client.";

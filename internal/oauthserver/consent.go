@@ -54,6 +54,7 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 		Account:       account,
 		Servers:       g.servers,
 		Allowed:       g.effective.toolNames(),
+		Scheduled:     g.effective.windows,
 		Patterns:      patterns,
 		Conditional:   conditional,
 		SessionTTL:    ui.FormatDuration(s.cfg.SessionTTL),
@@ -95,6 +96,7 @@ func (g *grantee) ref() string {
 	for _, p := range g.effective.patterns {
 		parts = append(parts, "pattern", p.Provider, p.Server, p.Pattern, p.Conditions)
 	}
+	parts = append(parts, g.effective.windowRefs...)
 	return store.HashSecret(strings.Join(parts, "\x00"))
 }
 

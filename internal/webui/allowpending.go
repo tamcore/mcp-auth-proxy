@@ -87,18 +87,41 @@ func (ui *WebUI) requestOf(ctx context.Context, user *store.User, id string) (*s
 	return ch, key, nil
 }
 
-// markWhitelisted marks the keys that can call at least one tool without a code
-// because of a rule.
+// The portal has no live tool catalogue. Show read-only windows as conditional
+// without opening connections to every server to find its current hints.
 func markWhitelisted(keys []view.Key, rules []*store.ToolRule, servers []upstream.Reachable) {
+	now := time.Now()
+	active := make([]*store.ToolRule, 0, len(rules))
+	for _, r := range rules {
+		if r.Schedule == nil || r.Schedule.Active(now) {
+			active = append(active, r)
+		}
+	}
 	for i := range keys {
 		k := &keys[i]
-		k.Whitelisted = !k.Revoked && slices.ContainsFunc(rules, func(r *store.ToolRule) bool {
-			covers := func(provider, server string) bool {
-				return k.Has(server) && upstream.Reaches(servers, provider, server)
+		k.Whitelisted, k.ReadOnlyWindow = false, false
+		if k.Revoked {
+			continue
+		}
+		for _, r := range active {
+			if !ruleTargetsKey(k, r, servers) {
+				continue
 			}
-			return (r.AllKeys || slices.Contains(r.KeyIDs, k.ID)) &&
-				(slices.ContainsFunc(r.Tools, func(t store.ToolTarget) bool { return covers(t.Provider, t.Server) }) ||
-					slices.ContainsFunc(r.Patterns, func(p store.ToolPattern) bool { return covers(p.Provider, p.Server) }))
-		})
+			if r.Schedule != nil && r.Schedule.ReadOnly {
+				k.ReadOnlyWindow = true
+				continue
+			}
+			k.Whitelisted = true
+			break
+		}
 	}
+}
+
+func ruleTargetsKey(k *view.Key, r *store.ToolRule, servers []upstream.Reachable) bool {
+	covers := func(provider, server string) bool {
+		return k.Has(server) && upstream.Reaches(servers, provider, server)
+	}
+	return (r.AllKeys || slices.Contains(r.KeyIDs, k.ID)) &&
+		(slices.ContainsFunc(r.Tools, func(t store.ToolTarget) bool { return covers(t.Provider, t.Server) }) ||
+			slices.ContainsFunc(r.Patterns, func(p store.ToolPattern) bool { return covers(p.Provider, p.Server) }))
 }

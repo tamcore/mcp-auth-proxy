@@ -2,17 +2,20 @@ package ui
 
 // WhitelistData feeds whitelist.tmpl. Editor is nil while the form is closed.
 type WhitelistData struct {
-	Rules  []Rule
-	Editor *RuleEditor
+	Rules          []Rule
+	Schedules      []ScheduleRow
+	ScheduleEditor *ScheduleEditor
+	Editor         *RuleEditor
 }
 
 // Rule is a whitelist rule in the list.
 type Rule struct {
-	ID, Name string
-	AllKeys  bool
-	Keys     []RuleKey
-	Tools    []RuleTool
-	Patterns []RulePattern
+	ID, Name                 string
+	ScheduleID, ScheduleName string
+	AllKeys                  bool
+	Keys                     []RuleKey
+	Tools                    []RuleTool
+	Patterns                 []RulePattern
 	// Conditions are the entries that also depend on the arguments.
 	Conditions []RuleConditions
 	// Stale says that at least one tool or pattern belongs to a removed or
@@ -115,16 +118,17 @@ type RuleServer struct {
 // RuleEditor is the form for one rule; ID is empty for a new one. After a
 // refused submission it has the input and the error at its field.
 type RuleEditor struct {
-	Editing     *RuleEdit
-	Previewed   bool
-	ID, Name    string
-	AllKeys     bool
-	Keys        []RuleKey
-	Servers     []RuleServer
-	Patterns    []RulePattern
-	PatternText string
-	Conditions  []RuleConditions
-	Sample      *RuleSample
+	Editing                         *RuleEdit
+	ScheduleValue, PreviousSchedule string
+	Previewed                       bool
+	ID, Name                        string
+	AllKeys                         bool
+	Keys                            []RuleKey
+	Servers                         []RuleServer
+	Patterns                        []RulePattern
+	PatternText                     string
+	Conditions                      []RuleConditions
+	Sample                          *RuleSample
 	// Warning says what changed in the selection since the user saw it.
 	Warning        string
 	Field, Message string

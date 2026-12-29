@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
 )
@@ -14,7 +16,7 @@ import (
 // entries without conditions count. It reads the key's current state, so a
 // revoked key, a disabled owner or a server taken from the key never matches.
 func (s *Store) MatchToolRule(ctx context.Context, keyID string, t ToolTarget, call *toolselect.Call) (string, error) {
-	return matchToolRule(ctx, s.db, keyID, t, call)
+	return matchToolRule(ctx, s.db, keyID, t, call, time.Now)
 }
 
 // ruleQuerier is the database or a transaction on it.
@@ -26,11 +28,11 @@ type ruleQuerier interface {
 // the first entry that covers the call, those without conditions first. An entry
 // that cannot be read covers nothing; its error counts if no other one matches.
 func matchToolRule(ctx context.Context, q ruleQuerier, keyID string, t ToolTarget,
-	call *toolselect.Call) (string, error) {
+	call *toolselect.Call, now func() time.Time) (string, error) {
 	rows, err := q.QueryContext(ctx, `
-SELECT r.id, e.pattern, e.kind, e.conditions FROM keys k
+SELECT r.id, e.pattern, e.kind, e.conditions, `+scheduleJSON+` FROM keys k
 JOIN users u ON u.id = k.user_id AND u.disabled = 0
-JOIN tool_rules r ON r.user_id = k.user_id
+JOIN tool_rules r ON r.user_id = k.user_id `+scheduleJoin+`
 JOIN (
     SELECT rule_id, tool AS pattern, 0 AS kind, '' AS conditions FROM tool_rule_tools
         WHERE provider = ?1 AND server = ?2 AND tool = ?3
@@ -50,13 +52,13 @@ ORDER BY e.kind, r.rowid`, t.Provider, t.Server, t.Tool, keyID)
 	defer func() { _ = rows.Close() }()
 	var unreadable error
 	for rows.Next() {
-		var id string
+		var id, window string
 		var e ruleEntry
-		if err := rows.Scan(&id, &e.pattern, &e.kind, &e.conditions); err != nil {
+		if err := rows.Scan(&id, &e.pattern, &e.kind, &e.conditions, &window); err != nil {
 			return "", fmt.Errorf("store: scan tool rule: %w", err)
 		}
 		covered, err := e.covers(t.Tool, call)
-		if covered {
+		if covered && windowAllows(window, call, now) {
 			return id, nil
 		}
 		if err != nil {
@@ -97,4 +99,16 @@ func (e ruleEntry) covers(tool string, call *toolselect.Call) (bool, error) {
 	}
 	holds, _ := conditions.Hold(call.Arguments, toolselect.ReadSchema(call.Schema))
 	return holds, nil
+}
+
+// A nil call is the Always allow lookup. A timed grant can never satisfy it.
+func windowAllows(raw string, call *toolselect.Call, now func() time.Time) bool {
+	if raw == "null" {
+		return true
+	}
+	if call == nil {
+		return false
+	}
+	var s Schedule
+	return json.Unmarshal([]byte(raw), &s) == nil && (!s.ReadOnly || call.ReadOnly) && s.Active(now())
 }

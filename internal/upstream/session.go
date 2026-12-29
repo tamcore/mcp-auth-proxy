@@ -118,6 +118,7 @@ func (u *Upstream) slotsLocked() (dialing, done chan struct{}) {
 func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, []mcp.Tool, *child, error) {
 	ctx, status := statusOf(ctx)
 	client := mcp.NewClient(version.Implementation(), nil)
+	client.AddSendingMiddleware(freshToolPages)
 	transport, proc, err := u.transport()
 	if err != nil {
 		return nil, nil, nil, nil, err

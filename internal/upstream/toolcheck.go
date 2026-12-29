@@ -20,6 +20,19 @@ const (
 	toolsCheckTime = 15 * time.Second
 )
 
+// The proxy caches the whole catalogue. A second, per-page TTL in the SDK
+// could make a refresh confirm yesterday's hints without a request. Disable
+// that TTL before the SDK caches each result, including on initial connect.
+func freshToolPages(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		result, err := next(ctx, method, req)
+		if page, ok := result.(*mcp.ListToolsResult); ok && page != nil {
+			page.TTLMs = 0
+		}
+		return result, err
+	}
+}
+
 // CheckTools refreshes an old list in the background. Failed attempts also
 // space out these checks, but never extend the lifetime of a read-only hint.
 func (u *Upstream) CheckTools() {
@@ -71,9 +84,12 @@ func (u *Upstream) checkTools(ctx context.Context, sess *mcp.ClientSession, old 
 	if u.cfg.URL == "" {
 		defer whenDone(ctx, func() { u.watchChild(sess) })()
 	}
+	// A plain HTTP 404 also closes a stateless SDK connection, without
+	// returning ErrSessionMissing. Track it as we do for a failed ping.
+	ctx, status := withCallStatus(ctx)
 	tools, err := listTools(ctx, sess, cmp.Or(u.toolListBudget, maxToolListBytes))
-	if u.cfg.URL == "" && sessionGone(err) {
-		u.drop(sess) // a dead child cannot answer a later discovery either
+	if err != nil && (sessionGone(err) || status.lost(err)) {
+		u.drop(sess) // neither stdio nor stateless HTTP gets a pre-call ping
 		return
 	}
 	changed := err == nil && !sameTools(old, tools)

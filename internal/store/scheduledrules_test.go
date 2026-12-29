@@ -67,6 +67,15 @@ func TestSchedulesAreOwnedSharedAndProtected(t *testing.T) {
 	}
 }
 
+func annSchedule(t *testing.T, st *Store) *Schedule {
+	t.Helper()
+	schedules, err := st.ListSchedules(t.Context(), annID)
+	if err != nil || len(schedules) != 1 {
+		t.Fatal(schedules, err)
+	}
+	return schedules[0]
+}
+
 func TestSharedScheduleRevision(t *testing.T) {
 	st := openTest(t)
 	seedRuleKeys(t, st)
@@ -77,11 +86,7 @@ func TestSharedScheduleRevision(t *testing.T) {
 	if err := st.SaveSchedule(ctx, s); !errors.Is(err, ErrChanged) {
 		t.Fatalf("stale edit: %v", err)
 	}
-	schedules, err := st.ListSchedules(ctx, annID)
-	if err != nil || len(schedules) != 1 {
-		t.Fatal(schedules, err)
-	}
-	r.Schedule, r.ID = schedules[0], secondRule
+	r.Schedule, r.ID = annSchedule(t, st), secondRule
 	if err := st.DeleteSchedule(ctx, annID, s.ID, r.Schedule.Revision); !errors.Is(err, ErrChanged) {
 		t.Fatalf("in use: %v", err)
 	}
@@ -103,11 +108,7 @@ func TestSharedScheduleRevision(t *testing.T) {
 	if err := st.DeleteSchedule(ctx, annID, s.ID, updated.Revision); !errors.Is(err, ErrChanged) {
 		t.Fatalf("stale delete: %v", err)
 	}
-	schedules, err = st.ListSchedules(ctx, annID)
-	if err != nil || len(schedules) != 1 {
-		t.Fatal(schedules, err)
-	}
-	if err := st.DeleteSchedule(ctx, annID, s.ID, schedules[0].Revision); err != nil {
+	if err := st.DeleteSchedule(ctx, annID, s.ID, annSchedule(t, st).Revision); err != nil {
 		t.Fatal(err)
 	}
 }

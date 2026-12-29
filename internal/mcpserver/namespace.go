@@ -18,7 +18,8 @@ func (p *Proxy) addUpstreamTools(srv *mcp.Server, key *store.Key, name string, t
 	for _, tool := range tools {
 		call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return p.callProxied(ctx, key, name, tool.Name,
-				toolselect.Call{Arguments: req.Params.Arguments, Schema: tool.InputSchema})
+				toolselect.Call{Arguments: req.Params.Arguments, Schema: tool.InputSchema,
+					ReadOnly: tool.Annotations != nil && tool.Annotations.ReadOnlyHint})
 		}
 		if err := addTool(srv, namespaced(name, &tool), call); err != nil {
 			p.logger.Warn("upstream tool left out", "key", key.ID, "upstream", name, "tool", tool.Name, "error", err)

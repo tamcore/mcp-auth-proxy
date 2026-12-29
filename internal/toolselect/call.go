@@ -13,6 +13,7 @@ import (
 type Call struct {
 	Arguments json.RawMessage
 	Schema    any
+	ReadOnly  bool // explicitly advertised by the registered upstream tool
 }
 
 // Hold reports whether all conditions hold for the arguments of a call to a tool

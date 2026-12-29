@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sync/atomic"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -91,4 +92,21 @@ func (cs *callStatus) wrap(ctx context.Context, err error) error {
 // upstream no longer knows the session.
 func (cs *callStatus) lost(err error) bool {
 	return cs.code.Load() == http.StatusNotFound && !methodNotFound(err)
+}
+
+// The SDK closes the streamable transport on a plain non-2xx response
+// even without a session ID. Its transient statuses and JSON-RPC errors
+// reject just one request, so keep the browsing cache for those.
+func (cs *callStatus) listConnectionLost(err error) bool {
+	if sessionGone(err) || cs.lost(err) {
+		return true
+	}
+	code := cs.code.Load()
+	switch code {
+	case 0, http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway,
+		http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return false
+	}
+	_, rpc := errors.AsType[*jsonrpc.Error](err)
+	return code/100 != 2 && !rpc
 }

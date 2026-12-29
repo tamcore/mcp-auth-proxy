@@ -84,11 +84,9 @@ func (u *Upstream) checkTools(ctx context.Context, sess *mcp.ClientSession, old 
 	if u.cfg.URL == "" {
 		defer whenDone(ctx, func() { u.watchChild(sess) })()
 	}
-	// A plain HTTP 404 also closes a stateless SDK connection, without
-	// returning ErrSessionMissing. Track it as we do for a failed ping.
 	ctx, status := withCallStatus(ctx)
 	tools, err := listTools(ctx, sess, cmp.Or(u.toolListBudget, maxToolListBytes))
-	if err != nil && (sessionGone(err) || status.lost(err)) {
+	if err != nil && status.listConnectionLost(err) {
 		u.drop(sess) // neither stdio nor stateless HTTP gets a pre-call ping
 		return
 	}

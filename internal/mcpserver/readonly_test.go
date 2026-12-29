@@ -325,3 +325,29 @@ func TestReadOnlyHintExpiryAllowsCancellation(t *testing.T) {
 		}
 	})
 }
+
+func TestScheduledSearchRecoversOnFirstApprovedRetry(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusUnsupportedMediaType,
+		http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				e, s, client, _ := scheduledReport(t)
+				time.Sleep(time.Minute)
+				s.failure.Store(int32(code))
+				e.want(client, ghSearch, false)
+				s.failure.Store(0)
+				args := map[string]any{otpArg: e.ntf.last().PendingOTP}
+				if msg, bad := callText(t, client, AuthToolName, args); bad {
+					t.Fatal(msg)
+				}
+				e.want(client, ghSearch, true)
+				if s.calls.Load() != 1 {
+					t.Fatalf("calls after approval: %d", s.calls.Load())
+				}
+				if (code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable) && s.discovery.Load() != 1 {
+					t.Fatal("a temporary failure discarded the cached connection")
+				}
+			})
+		})
+	}
+}

@@ -64,19 +64,35 @@ WHERE id=? AND user_id=? AND revision=?`,
 	return nil
 }
 
-func (s *Store) DeleteSchedule(ctx context.Context, userID, id string) error {
-	err := changeOne(ctx, s.db, `DELETE FROM tool_schedules WHERE id=? AND user_id=?
- AND NOT EXISTS (SELECT 1 FROM tool_rules WHERE schedule_id=tool_schedules.id)`, id, userID)
+// DeleteSchedule removes only an unlinked schedule at the revision the owner confirmed.
+func (s *Store) DeleteSchedule(ctx context.Context, userID, id string, revision int64) error {
+	err := changeOne(ctx, s.db, `DELETE FROM tool_schedules WHERE id=? AND user_id=? AND revision=?
+ AND NOT EXISTS (SELECT 1 FROM tool_rules WHERE schedule_id=tool_schedules.id)`, id, userID, revision)
 	if errors.Is(err, ErrNotFound) {
-		var inUse bool
+		var exists bool
 		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tool_schedules WHERE id=? AND user_id=?)`,
-			id, userID).Scan(&inUse); err != nil {
+			id, userID).Scan(&exists); err != nil {
 			return err
 		}
-		if inUse {
+		if exists {
 			return ErrChanged
 		}
 	}
+	return err
+}
+
+// Moving a provider changes child entries without touching tool_rules, so
+// the normal rule triggers do not invalidate open schedule editors.
+func invalidateMovedSchedules(ctx context.Context, tx *sql.Tx, userID string, scope Scope) error {
+	_, err := tx.ExecContext(ctx, `
+UPDATE tool_schedules SET revision = revision + 1
+WHERE user_id = ?1 AND id IN (
+    SELECT schedule_id FROM tool_rules WHERE user_id = ?1 AND id IN (
+        SELECT rule_id FROM tool_rule_tools WHERE provider = ?2 AND server = ?3
+        UNION ALL SELECT rule_id FROM tool_rule_patterns WHERE provider = ?2 AND server = ?3
+        UNION ALL SELECT rule_id FROM tool_rule_conditions WHERE provider = ?2 AND server = ?3
+    )
+)`, userID, scope.Provider, scope.Server)
 	return err
 }
 

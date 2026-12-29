@@ -74,8 +74,12 @@ func (l *whitelist) scheduleChoice(f url.Values, saved *store.ToolRule) (*store.
 	if choice == "" {
 		return nil, true
 	}
+	return l.scheduleByVersion(choice)
+}
+
+func (l *whitelist) scheduleByVersion(version string) (*store.Schedule, bool) {
 	for _, s := range l.schedules {
-		if choice == l.scheduleValue(s) {
+		if version == l.scheduleValue(s) {
 			return s, true
 		}
 	}
@@ -128,12 +132,20 @@ func (ui *WebUI) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id := r.PostFormValue("id")
-	if err := ui.store.DeleteSchedule(r.Context(), user.ID, id); err != nil {
+	list, ok := ui.whitelistFor(w, r, user)
+	if !ok {
+		return
+	}
+	s, ok := list.scheduleByVersion(r.PostFormValue("version"))
+	if !ok {
+		http.Error(w, changedSchedule, http.StatusConflict)
+		return
+	}
+	if err := ui.store.DeleteSchedule(r.Context(), user.ID, s.ID, s.Revision); err != nil {
 		ui.scheduleError(w, err)
 		return
 	}
-	ui.logger.Info("whitelist schedule removed", "schedule", id, "user", user.Username)
+	ui.logger.Info("whitelist schedule removed", "schedule", s.ID, "user", user.Username)
 	http.Redirect(w, r, whitelistPath, http.StatusSeeOther)
 }
 

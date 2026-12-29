@@ -64,7 +64,7 @@
       </div>
       <div class="flex flex-wrap gap-2">
         <a class="btn-ghost no-underline" href="/portal/whitelist?schedule={{.ID}}#schedule-editor" aria-label="Edit schedule {{.Name}}">Edit</a>
-        {{if not .Links}}{{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/schedule/delete" "id" .ID "Remove" (printf "Remove schedule %s?" .Name) "No rules are linked to this schedule.")}}{{end}}
+        {{if not .Links}}{{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/schedule/delete" "version" .Value "Remove" (printf "Remove schedule %s?" .Name) "No rules are linked to this schedule.")}}{{end}}
       </div>
     </li>
     {{end}}

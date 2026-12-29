@@ -62,7 +62,7 @@ func TestSchedulesAreOwnedSharedAndProtected(t *testing.T) {
 	if got, err := st.ListSchedules(ctx, benID); err != nil || len(got) != 0 {
 		t.Fatal(got, err)
 	}
-	if err := st.DeleteSchedule(ctx, benID, s.ID); !errors.Is(err, ErrNotFound) {
+	if err := st.DeleteSchedule(ctx, benID, s.ID, s.Revision); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 }
@@ -74,9 +74,6 @@ func TestSharedScheduleRevision(t *testing.T) {
 	s := testWindow(t, st)
 	r := ToolRule{ID: digestRule, UserID: annID, Schedule: s, AllKeys: true, Tools: []ToolTarget{target(search)}}
 	saveRule(t, st, r, true)
-	if err := st.DeleteSchedule(ctx, annID, s.ID); !errors.Is(err, ErrChanged) {
-		t.Fatalf("in use: %v", err)
-	}
 	if err := st.SaveSchedule(ctx, s); !errors.Is(err, ErrChanged) {
 		t.Fatalf("stale edit: %v", err)
 	}
@@ -85,6 +82,9 @@ func TestSharedScheduleRevision(t *testing.T) {
 		t.Fatal(schedules, err)
 	}
 	r.Schedule, r.ID = schedules[0], secondRule
+	if err := st.DeleteSchedule(ctx, annID, s.ID, r.Schedule.Revision); !errors.Is(err, ErrChanged) {
+		t.Fatalf("in use: %v", err)
+	}
 	saveRule(t, st, r, true)
 	rules, err := st.ListToolRules(ctx, annID)
 	if err != nil || len(rules) != 2 || rules[0].Schedule.ID != s.ID || !rules[1].Schedule.ReadOnly {
@@ -100,7 +100,14 @@ func TestSharedScheduleRevision(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := st.DeleteSchedule(ctx, annID, s.ID); err != nil {
+	if err := st.DeleteSchedule(ctx, annID, s.ID, updated.Revision); !errors.Is(err, ErrChanged) {
+		t.Fatalf("stale delete: %v", err)
+	}
+	schedules, err = st.ListSchedules(ctx, annID)
+	if err != nil || len(schedules) != 1 {
+		t.Fatal(schedules, err)
+	}
+	if err := st.DeleteSchedule(ctx, annID, s.ID, schedules[0].Revision); err != nil {
 		t.Fatal(err)
 	}
 }

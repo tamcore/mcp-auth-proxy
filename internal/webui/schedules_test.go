@@ -58,7 +58,8 @@ func TestWhitelistScheduleLinkAndStaleForms(t *testing.T) {
 	if rule.Schedule == nil || !rule.Schedule.ReadOnly || rule.Schedule.Start != testNoon {
 		t.Fatal(rule)
 	}
-	if code, _ := postForm(t, e.ts, e.alice, scheduleURL+"/delete", url.Values{"id": {rule.Schedule.ID}}); code != 409 {
+	remove := url.Values{"version": {e.lunchValue()}}
+	if code, _ := postForm(t, e.ts, e.alice, scheduleURL+"/delete", remove); code != 409 {
 		t.Fatal(code)
 	}
 	f.Set("id", rule.ID)
@@ -73,8 +74,67 @@ func TestWhitelistScheduleLinkAndStaleForms(t *testing.T) {
 	if e.rules(testAlice)[0].Schedule != nil {
 		t.Fatal("failed to detach")
 	}
-	if code, _ := postForm(t, e.ts, e.alice, scheduleURL+"/delete", url.Values{"id": {rule.Schedule.ID}}); code != 303 {
+	remove.Set("version", e.lunchValue())
+	if code, _ := postForm(t, e.ts, e.alice, scheduleURL+"/delete", remove); code != 303 {
 		t.Fatal(code)
+	}
+}
+
+func TestScheduleDeleteRejectsOldConfirmation(t *testing.T) {
+	e := newRuleUI(t)
+	version := e.addLunch()
+	if !strings.Contains(e.page(""), `name="version" value="`+version+`"`) {
+		t.Fatal("remove confirmation missing schedule version")
+	}
+	schedules, err := e.st.ListSchedules(t.Context(), "u_"+testAlice)
+	if err != nil || len(schedules) != 1 {
+		t.Fatal(schedules, err)
+	}
+	schedules[0].Name = "Dinner"
+	if err := e.st.SaveSchedule(t.Context(), schedules[0]); err != nil {
+		t.Fatal(err)
+	}
+	remove := url.Values{"version": {version}}
+	if code, _ := postForm(t, e.ts, e.alice, scheduleURL+"/delete", remove); code != http.StatusConflict {
+		t.Fatalf("stale confirmation: %d", code)
+	}
+	if !strings.Contains(e.page(""), "Dinner") {
+		t.Fatal("changed schedule was removed")
+	}
+}
+
+func TestScheduleEditRejectsMovedServer(t *testing.T) {
+	e := newRuleUI(t)
+	e.addLunch()
+	ctx := t.Context()
+	old := store.UserUpstream{ID: ownLamp, UserID: "u_" + testAlice, Name: "kitchen", URL: e.lamp.URL}
+	if err := e.st.CreateUserUpstream(ctx, &old); err != nil {
+		t.Fatal(err)
+	}
+	schedules, err := e.st.ListSchedules(ctx, old.UserID)
+	if err != nil || len(schedules) != 1 {
+		t.Fatal(schedules, err)
+	}
+	cfg := old.Config()
+	rule := &store.ToolRule{ID: "r_kitchen", UserID: old.UserID, AllKeys: true, Schedule: schedules[0],
+		Tools: []store.ToolTarget{{Provider: cfg.Provider(), Server: old.Name, Tool: lampTool}}}
+	if err := e.st.SaveToolRule(ctx, rule, true); err != nil {
+		t.Fatal(err)
+	}
+	edit := lunchForm()
+	edit.Set("id", rule.Schedule.ID)
+	edit.Set("version", e.lunchValue())
+	edit.Set("minutes", "45")
+	next := old
+	next.ID, next.URL = "us_moved", toolsUpstream(t)
+	if err := e.st.ReplaceUserUpstreamURL(ctx, old.ID, &next); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := postForm(t, e.ts, e.alice, scheduleURL, edit); code != http.StatusConflict {
+		t.Fatalf("edit after provider change: %d", code)
+	}
+	if got := e.rules(testAlice)[0].Schedule; got.Minutes != 15 {
+		t.Fatal(got)
 	}
 }
 

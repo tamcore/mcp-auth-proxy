@@ -151,7 +151,7 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 			continue
 		}
 		if call.ReadOnly && errors.Is(err, upstream.ErrReadOnlyChanged) {
-			// Nothing was sent. Check the same provider once without the
+			// Check the same provider once without the
 			// stale hint so independent grants and normal approval still work.
 			target.Provider, call.ReadOnly = pinned, false
 			continue

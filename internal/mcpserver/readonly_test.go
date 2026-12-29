@@ -181,3 +181,82 @@ func TestScheduledSearchLimitsDiscoveryWait(t *testing.T) {
 		}
 	})
 }
+
+type refreshingReport struct {
+	reportServer
+	reject bool
+}
+
+func (s *refreshingReport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host == "token" {
+		time.Sleep(2 * time.Second)
+		rec := httptest.NewRecorder()
+		_, _ = rec.WriteString(`{"access_token":"refreshed","refresh_token":"rotated"}`)
+		return rec.Result(), nil
+	}
+	if s.reject && isToolsCall(r) {
+		s.reject = false
+		rec := httptest.NewRecorder()
+		rec.WriteHeader(http.StatusUnauthorized)
+		return rec.Result(), nil
+	}
+	return s.reportServer.RoundTrip(r)
+}
+
+// A refresh can span the last second of either a schedule or the hint's
+// lifetime. This applies both to the initial request and to the retry on 401.
+func TestScheduledSearchRechecksAfterTokenRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		retry, readOnly bool
+	}{
+		{"window", false, false}, {"window on retry", true, false},
+		{"hint", false, true}, {"hint on retry", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := &refreshingReport{reject: tc.retry}
+				e := newRefreshingReport(t, s)
+				defer e.ForgetUser(annID)
+				scheduledSearch(t, e.ruleEnv)
+				client := e.client(chatKey)
+				if !tc.readOnly {
+					schedules, err := e.store.ListSchedules(t.Context(), annID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					schedules[0].Minutes = 1
+					schedules[0].ReadOnly = false
+					if err := e.store.SaveSchedule(t.Context(), schedules[0]); err != nil {
+						t.Fatal(err)
+					}
+				}
+				time.Sleep(59 * time.Second)
+				e.want(client, ghSearch, false)
+				if s.calls.Load() != 0 || s.reject {
+					t.Fatalf("calls=%d, rejection pending=%v", s.calls.Load(), s.reject)
+				}
+				e.noSession(chatKey)
+			})
+		})
+	}
+}
+
+func newRefreshingReport(t *testing.T, s *refreshingReport) *linkEnv {
+	t.Helper()
+	const url = "http://reports/"
+	s.report(&mcp.ToolAnnotations{ReadOnlyHint: true})
+	transport := &http.Transport{}
+	transport.RegisterProtocol("http", s)
+	cfg := config.UpstreamConfig{Name: ghServer, URL: url, OAuth: &config.UpstreamOAuthConfig{
+		AuthorizeURL: "http://login/", TokenURL: "http://token/", ClientID: "c",
+	}}
+	e := &linkEnv{ruleEnv: newRuleEnvAt(t, url), server: cfg}
+	e.pool = upstream.NewPool(identified(cfg), e.store, &http.Client{Transport: transport}, e.logger)
+	ttl := 80 * time.Second // within 30 seconds of expiry when the call starts
+	if s.reject {
+		ttl = time.Hour
+	}
+	e.link(annID, "old", time.Now().Add(ttl))
+	return e
+}

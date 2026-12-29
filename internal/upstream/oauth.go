@@ -89,6 +89,15 @@ func (rt *authRoundTripper) send(req *http.Request, token string) (*http.Respons
 	if token != "" {
 		clone.Header.Set("Authorization", "Bearer "+token)
 	}
+	cs, _ := req.Context().Value(callStatusKey{}).(*callStatus)
+	if cs != nil && cs.beforeSend != nil && req.Method == http.MethodPost {
+		if err := cs.beforeSend(); err != nil {
+			if clone.Body != nil {
+				_ = clone.Body.Close()
+			}
+			return nil, err
+		}
+	}
 	resp, err := rt.base.RoundTrip(clone)
 	if err == nil {
 		noteStatus(req, resp.StatusCode)

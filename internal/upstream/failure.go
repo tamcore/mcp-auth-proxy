@@ -48,7 +48,10 @@ type callStatusKey struct{}
 
 // callStatus records the HTTP status of the last request one Call sent; the
 // SDK issues them with the call's context.
-type callStatus struct{ code atomic.Int32 }
+type callStatus struct {
+	code       atomic.Int32
+	beforeSend func() error // set only on a tool call, before handing it to the SDK
+}
 
 func withCallStatus(ctx context.Context) (context.Context, *callStatus) {
 	cs := &callStatus{}

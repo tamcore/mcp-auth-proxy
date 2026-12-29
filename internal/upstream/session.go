@@ -258,8 +258,12 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		defer whenDone(ctx, func() { u.watchChild(sess) })()
 	}
 	cctx, status := withCallStatus(ctx)
+	status.beforeSend = u.dispatchCheck(ctx, sess, name)
 	res, err := sess.CallTool(cctx, params)
 	if err != nil {
+		if errors.Is(err, ErrScheduleClosed) || errors.Is(err, ErrReadOnlyChanged) {
+			return nil, err // declined locally, not a lost session or an auth failure
+		}
 		err = status.wrap(ctx, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, status.describe(err)))
 		if ctx.Err() == nil && status.lost(err) {
 			err = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)

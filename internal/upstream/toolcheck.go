@@ -68,7 +68,14 @@ func (u *Upstream) checkTools(ctx context.Context, sess *mcp.ClientSession, old 
 	defer close(done)
 	ctx, cancel := context.WithTimeout(ctx, toolsCheckTime)
 	defer cancel()
+	if u.cfg.URL == "" {
+		defer whenDone(ctx, func() { u.watchChild(sess) })()
+	}
 	tools, err := listTools(ctx, sess, cmp.Or(u.toolListBudget, maxToolListBytes))
+	if u.cfg.URL == "" && sessionGone(err) {
+		u.drop(sess) // a dead child cannot answer a later discovery either
+		return
+	}
 	changed := err == nil && !sameTools(old, tools)
 	u.mu.Lock()
 	defer u.mu.Unlock()

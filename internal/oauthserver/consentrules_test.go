@@ -178,3 +178,40 @@ func TestConsentStaysValidWithoutAnEffectiveChange(t *testing.T) {
 		t.Errorf("the page promised for-alice__read: %v", err)
 	}
 }
+
+func TestConsentBindsSchedulesEvenOutsideTheWindow(t *testing.T) {
+	e := newRuleServer(t)
+	s := &store.Schedule{ID: "s_lunch", Name: "Lunch", UserID: e.alice.ID, Start: "2050-06-01T12:00", Zone: "UTC",
+		Repeat: "daily", Minutes: 15, ReadOnly: true}
+	ctx := t.Context()
+	if err := e.store.SaveSchedule(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	read := e.target(e.alice, forAlice, "read")
+	r := &store.ToolRule{ID: "r_lunch", UserID: e.alice.ID, AllKeys: true, Schedule: s, Tools: []store.ToolTarget{read},
+		Patterns: []store.ToolPattern{{Server: read.Server, Provider: read.Provider, Pattern: "list_*"}}}
+	if err := e.store.SaveToolRule(ctx, r, true); err != nil {
+		t.Fatal(err)
+	}
+	_, body := e.open()
+	for _, want := range []string{"for-alice__read", "for-alice__list_*", "Daily", "Read-only", "15 min"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, "at once, without a code") {
+		t.Fatal("future grant shown as unconditional")
+	}
+	form := openConsent(t, e.Server, authorizeQuery("v"))
+	rows, err := e.store.ListSchedules(ctx, e.alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[0].ReadOnly = false
+	if err := e.store.SaveSchedule(ctx, rows[0]); err != nil {
+		t.Fatal(err)
+	}
+	if rec := submitConsent(e.Server, form); rec.Code != http.StatusConflict {
+		t.Errorf("changed grant: %d", rec.Code)
+	}
+}

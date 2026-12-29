@@ -273,6 +273,7 @@ type ConsentData struct {
 	Patterns []ConsentPattern
 	// Conditional are those entries that also depend on the arguments.
 	Conditional []ConsentPattern
+	Scheduled   []ConsentWindow
 	// Grantee binds the form to the account and servers on the page.
 	Grantee string
 	// Changed says that they differ from those on the submitted page.

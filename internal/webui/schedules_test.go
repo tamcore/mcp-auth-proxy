@@ -58,6 +58,9 @@ func TestWhitelistScheduleLinkAndStaleForms(t *testing.T) {
 	if rule.Schedule == nil || !rule.Schedule.ReadOnly || rule.Schedule.Start != testNoon {
 		t.Fatal(rule)
 	}
+	if !strings.Contains(e.page("?edit="+rule.ID), `data-schedule-note></p>`) {
+		t.Fatal("only a script can keep the separate schedule note in sync with the selection")
+	}
 	remove := url.Values{"version": {e.lunchValue()}}
 	if code, _ := postForm(t, e.ts, e.alice, scheduleURL+"/delete", remove); code != 409 {
 		t.Fatal(code)

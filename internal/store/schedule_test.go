@@ -66,3 +66,32 @@ func TestScheduleRejectsInvalidWindows(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduleNamedZones(t *testing.T) {
+	s := Schedule{Name: "All day", Start: noonStart, Repeat: testDaily, Minutes: 1440}
+	now := time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)
+	for _, zone := range []string{"UTC", berlin, "America/Argentina/Buenos_Aires", "Etc/GMT+5", "US/Eastern", "Japan"} {
+		s.Zone = zone
+		if err := s.Validate(); err != nil || !s.Active(now) {
+			t.Errorf("rejected zone %q: %v", zone, err)
+		}
+	}
+	for _, zone := range []string{
+		"Local", "localtime", "./localtime", "LOCALTIME", "posixrules", "Factory",
+		"posix/Europe/Berlin", "right/UTC", "SystemV/EST5EDT", "Site/Office", "UTC\nUniversal",
+		"/etc/localtime", "./UTC", "Europe/./Berlin", "Europe//Berlin", "Europe/../UTC", "Europe/Berlin/",
+		`Europe\Berlin`, "Europe/Berlin\x00",
+	} {
+		// Many hosts have no such files. The name itself must be rejected.
+		if scheduleZoneName(zone) {
+			t.Errorf("passed %q to the time zone loader", zone)
+		}
+		s.Zone = zone
+		if s.Validate() == nil {
+			t.Errorf("accepted zone %q", zone)
+		}
+		if s.Active(now) {
+			t.Errorf("active with invalid stored zone %q", zone)
+		}
+	}
+}

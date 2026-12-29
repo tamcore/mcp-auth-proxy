@@ -14,6 +14,7 @@ const (
 	saveWindow   = "Save schedule"
 	startField   = "#schedule-start"
 	windowChoice = "#rule-schedule"
+	windowNote   = "[data-schedule-note]"
 )
 
 func addLunchWindow(t *testing.T, page playwright.Page) {
@@ -43,6 +44,7 @@ func TestUIWhitelistScheduledReadOnly(t *testing.T) {
 	addLunchWindow(t, page)
 	openRuleForm(t, page)
 	chooseLunch(t, page)
+	must(t, expect.Locator(page.Locator(windowNote)).ToContainText("Read-only"))
 	must(t, page.Locator("#new-pattern").Fill("github__pull_request_*"))
 	must(t, clickButton(page, selectMatches))
 	must(t, expect.Locator(page.Locator(ruleSummary)).ToContainText(lunchWindow))
@@ -79,4 +81,24 @@ func TestUIWhitelistScheduleWithoutScript(t *testing.T) {
 	must(t, clickButton(page, saveWindow))
 	must(t, expect.Locator(row).Not().ToContainText("Read-only"))
 	forgeCall(t, clients[0], issuesTool, true)
+
+	gotoPath(t, page, whitelistPath+"?schedule=new")
+	must(t, page.Locator("#schedule-name").Fill("Dinner"))
+	must(t, page.Locator(startField).Fill("2099-12-31T22:00"))
+	must(t, clickButton(page, saveWindow))
+	rule := editDigest(t, page)
+	choice := page.Locator(windowChoice)
+	selected := choice.Locator("option:checked")
+	must(t, expect.Locator(selected).ToContainText(lunchWindow+" · Daily at"))
+	_, err := choice.SelectOption(playwright.SelectOptionValues{Values: &[]string{""}})
+	must(t, err)
+	must(t, expect.Locator(selected).ToHaveText("Any time"))
+	must(t, expect.Locator(page.Locator(windowNote)).ToHaveText(""))
+	_, err = choice.SelectOption(playwright.SelectOptionValues{Indexes: &[]int{2}})
+	must(t, err)
+	must(t, expect.Locator(selected).ToContainText("Dinner · Once on 31 Dec 2099 at 22:00 UTC · 15 min · Read-only"))
+	must(t, expect.Locator(page.Locator(windowNote)).ToHaveText(""))
+	must(t, clickButton(page, saveRule))
+	must(t, expect.Locator(rule).ToContainText("Dinner"))
+	forgeCall(t, clients[0], issuesTool, false)
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	_ "embed"
 	"errors"
 	"strings"
 	"time"
@@ -25,6 +26,27 @@ func (s Schedule) Validate() error {
 	return err
 }
 
+// Use the names and aliases shipped with Go's tzdata. LoadLocation alone
+// also accepts files and custom aliases specific to the host. Refresh this
+// list with go generate ./internal/store when updating the Go toolchain.
+//
+//go:generate sh -c "unzip -Z1 '$GOROOT/lib/time/zoneinfo.zip' > schedule_zones.txt"
+//go:embed schedule_zones.txt
+var scheduleZones string
+
+func scheduleZoneName(name string) bool {
+	// Factory is the tzdb placeholder for an unconfigured zone.
+	if name == "" || name == "Factory" || len(name) > 100 {
+		return false
+	}
+	for line := range strings.Lines(scheduleZones) {
+		if strings.TrimSuffix(line, "\n") == name {
+			return true
+		}
+	}
+	return false
+}
+
 // calendar represents wall times in UTC for date arithmetic only.
 func (s Schedule) calendar() (time.Time, *time.Location, error) {
 	var zero time.Time
@@ -39,7 +61,7 @@ func (s Schedule) calendar() (time.Time, *time.Location, error) {
 	default:
 		return zero, nil, errors.New("choose how often the schedule repeats")
 	}
-	if s.Zone == "" || s.Zone == "Local" || len(s.Zone) > 100 {
+	if !scheduleZoneName(s.Zone) {
 		return zero, nil, errors.New("enter a time zone such as Europe/Berlin or UTC")
 	}
 	loc, err := time.LoadLocation(s.Zone)

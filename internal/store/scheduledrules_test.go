@@ -45,6 +45,12 @@ func TestScheduledRulesCheckOneCompleteGrant(t *testing.T) {
 	wrong := callWith(mixedArgs)
 	wrong.ReadOnly = true
 	check(issueRead, wrong, 0, "")
+	// A nonportable zone already in the database must disable its grant.
+	const changeZone = "UPDATE tool_schedules SET zone = 'Europe/./Berlin' WHERE id = ?"
+	if _, err := st.db.ExecContext(t.Context(), changeZone, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(search, wrong, 0, "")
 	saveRule(t, st, ToolRule{ID: secondRule, UserID: annID, AllKeys: true, Tools: []ToolTarget{target(search)}}, true)
 	check(search, wrong, -time.Hour, secondRule)
 	check(search, nil, 0, secondRule)

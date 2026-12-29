@@ -74,7 +74,7 @@
           <option value=""{{if not .ScheduleValue}} selected{{end}}>Any time</option>
           {{range $schedules}}<option value="{{.Value}}" data-window="{{.Summary}}" data-name="{{.Name}}"{{if eq .Value $e.ScheduleValue}} selected{{end}}>{{.Name}} · {{.Summary}}</option>{{end}}
         </select>
-        <p class="muted mt-2 wrap-anywhere" data-schedule-note>{{if $schedules}}{{range $schedules}}{{if eq .Value $e.ScheduleValue}}{{.Summary}}{{end}}{{end}}{{else}}Use Add schedule to create a time window before linking a rule.{{end}}</p>
+        <p class="muted mt-2 wrap-anywhere" data-schedule-note>{{if not $schedules}}Use Add schedule to create a time window before linking a rule.{{end}}</p>
       </div>
       <fieldset class="group/clients min-w-0">
         <legend class="field-label">AI clients</legend>

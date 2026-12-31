@@ -85,7 +85,7 @@ func TestPortalClientSetupOnlyWithNewToken(t *testing.T) {
 	data.NewToken = "mak_example"
 	created := page()
 	for client, setup := range map[string]string{
-		"Vibe": `vibe mcp add mcp-auth-proxy --url https://proxy.example/mcp --header "Authorization=Bearer mak_example"`,
+		"Vibe": `vibe mcp add mcp-auth-proxy --url 'https://proxy.example/mcp' --header "Authorization=Bearer mak_example"`,
 		"Codex": `[mcp_servers.mcp-auth-proxy]
 url = "https://proxy.example/mcp"
 http_headers = { Authorization = "Bearer mak_example" }`,
@@ -262,5 +262,24 @@ func TestTimesCarryMachineReadableUTC(t *testing.T) {
 	}})
 	if !strings.Contains(admin, `data-testid="stat-last-active"><time datetime="2026-12-23T20:51:07Z">`) {
 		t.Fatal("admin last-active stat escapes the time element")
+	}
+}
+
+func TestPortalQuotesShellEndpoints(t *testing.T) {
+	r := New(nil)
+	for endpoint, want := range map[string]string{
+		"http://[::1]:8080/mcp":   "'http://[::1]:8080/mcp'",
+		"https://a'b.example/mcp": "'https://a'\\''b.example/mcp'",
+	} {
+		data := PortalData{MCPEndpoint: endpoint, NewToken: "mak_example"}
+		_, body := render(t, r, "portal", Page{User: &User{Name: testUser}, Data: data})
+		for _, prefix := range []string{
+			"claude mcp add --transport http mcp-auth-proxy ",
+			"vibe mcp add mcp-auth-proxy --url ",
+		} {
+			if !strings.Contains(html.UnescapeString(body), prefix+want+" --header") {
+				t.Errorf("missing quoted endpoint in %s", prefix)
+			}
+		}
 	}
 }

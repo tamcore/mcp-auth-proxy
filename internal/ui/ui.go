@@ -88,10 +88,11 @@ func New(logger *slog.Logger) *Renderer {
 
 func templateFuncs(versions map[string]string) template.FuncMap {
 	return template.FuncMap{
-		"asset":  func(name string) string { return "/static/" + name + "?v=" + versions[name] },
-		"themes": func() []string { return []string{"auto", "light", "dark"} },
-		"list":   func(v ...any) []any { return v },
-		"ptr":    func(t time.Time) *time.Time { return &t },
+		"asset":      func(name string) string { return "/static/" + name + "?v=" + versions[name] },
+		"shellQuote": func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" },
+		"themes":     func() []string { return []string{"auto", "light", "dark"} },
+		"list":       func(v ...any) []any { return v },
+		"ptr":        func(t time.Time) *time.Time { return &t },
 		"initial": func(name string) string {
 			if name == "" {
 				return "?"

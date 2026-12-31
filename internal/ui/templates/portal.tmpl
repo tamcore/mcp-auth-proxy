@@ -86,8 +86,8 @@
   <h3 class="mt-5 mb-2 text-sm font-semibold">Client setup</h3>
   <p class="muted mb-3">Run the Claude Code or Vibe command in your terminal, or paste the Codex block into <code class="font-mono">~/.codex/config.toml</code>. These settings store the token in plain text. Your shell history may also keep a copy.</p>
   <dl class="space-y-3 text-sm">
-    {{template "copyrow" (list "Claude Code" (printf "claude mcp add --transport http mcp-auth-proxy %s --header \"Authorization: Bearer %s\"" .MCPEndpoint .NewToken))}}
-    {{template "copyrow" (list "Vibe" (printf "vibe mcp add mcp-auth-proxy --url %s --header \"Authorization=Bearer %s\"" .MCPEndpoint .NewToken))}}
+    {{template "copyrow" (list "Claude Code" (printf "claude mcp add --transport http mcp-auth-proxy %s --header \"Authorization: Bearer %s\"" (shellQuote .MCPEndpoint) .NewToken))}}
+    {{template "copyrow" (list "Vibe" (printf "vibe mcp add mcp-auth-proxy --url %s --header \"Authorization=Bearer %s\"" (shellQuote .MCPEndpoint) .NewToken))}}
     {{template "copyrow" (list "Codex" (printf "[mcp_servers.mcp-auth-proxy]\nurl = %q\nhttp_headers = { Authorization = \"Bearer %s\" }" .MCPEndpoint .NewToken))}}
   </dl>
   <h3 class="mt-5 mb-2 text-sm font-semibold">Only for clients that accept just a URL</h3>

@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-// AuditEntry is one recorded tool call.
+// AuditEntry records a tool call or a portal action. Portal actions have no
+// KeyID and use KeyLabel and ToolName for the acting admin and action.
 type AuditEntry struct {
 	ID        string
 	UserID    string
@@ -36,7 +37,7 @@ const (
 // auditTime has a fixed width, so that the text sorts as time.
 func auditTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z") }
 
-// AppendAudit records one proxied tool call. response may be nil.
+// AppendAudit records one event. Response may be nil.
 func (s *Store) AppendAudit(ctx context.Context, e *AuditEntry) error {
 	var resp any
 	if e.Response != nil {
@@ -113,7 +114,7 @@ func (s *Store) ListAuditForUser(ctx context.Context, userID string, q AuditQuer
 		if err != nil {
 			return nil, err
 		}
-		where += ` AND tool_name IN (SELECT value FROM json_each(?))`
+		where += ` AND key_id <> '' AND tool_name IN (SELECT value FROM json_each(?))`
 		args = append(args, string(names))
 	}
 	if q.Search != "" {

@@ -22,7 +22,7 @@ type AuditOptions struct {
 func (s *Store) auditKeys(ctx context.Context, userID, since string) ([]AuditKey, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT a.key_id, a.key_label, coalesce(k.rowid, 0), coalesce(k.created_at, '')
-FROM (SELECT DISTINCT key_id, key_label FROM audit_log WHERE user_id = ?1 AND created_at >= ?2) a
+FROM (SELECT DISTINCT key_id, key_label FROM audit_log WHERE user_id = ?1 AND created_at >= ?2 AND key_id <> '') a
 LEFT JOIN keys k ON k.id = a.key_id AND k.user_id = ?1
 ORDER BY a.key_label, a.key_id`, userID, since)
 	if err != nil {
@@ -56,7 +56,7 @@ func (s *Store) AuditOptionsForUser(ctx context.Context, userID string, since ti
 		return AuditOptions{}, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-SELECT DISTINCT tool_name FROM audit_log WHERE user_id = ? AND created_at >= ? ORDER BY tool_name`,
+SELECT DISTINCT tool_name FROM audit_log WHERE user_id = ? AND created_at >= ? AND key_id <> '' ORDER BY tool_name`,
 		userID, auditTime(since))
 	if err != nil {
 		return AuditOptions{}, err

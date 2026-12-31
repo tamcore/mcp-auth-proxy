@@ -211,7 +211,7 @@ Admins can open **Admin → Manage OAuth clients** to register a public client f
 
 **Edit** changes the name or redirect URIs. Existing tokens keep working, but anyone in the middle of signing in must start again. If another admin has already changed the registration, review the new values before saving. To change the ID, register a new client and remove the old one.
 
-**Delete** immediately revokes the client's identity keys for every account, deletes access tokens, ends sessions and closes pending requests. The service log records each registration, edit and deletion with the admin username and client ID. Change clients marked **Managed in config** in [the configuration](configuration.md#client-facing-oauth).
+**Delete** immediately revokes the client's identity keys for every account, deletes access tokens, ends sessions and closes pending requests. The service log records each registration, edit and deletion with the admin username and client ID. When `audit.enabled` is on, the admin who made the change also sees it in their portal **Audit log**. These entries follow the audit retention period and are excluded from tool call counts. Change clients marked **Managed in config** in [the configuration](configuration.md#client-facing-oauth).
 
 ## Upstream OAuth
 

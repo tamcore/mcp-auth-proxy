@@ -3,6 +3,8 @@ package webui
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -119,8 +121,28 @@ func (ui *WebUI) clientResult(w http.ResponseWriter, r *http.Request, admin *sto
 		ui.logger.Error("change OAuth client", "error", err)
 		http.Error(w, "could not change OAuth client", http.StatusInternalServerError)
 	default:
-		ui.logger.Info("OAuth client "+action, "user", admin.Username, clientIDField, id)
+		ui.auditClientChange(r.Context(), admin, id, "OAuth client "+action)
 		http.Redirect(w, r, clientsPath, http.StatusSeeOther)
+	}
+}
+
+func (ui *WebUI) auditClientChange(ctx context.Context, admin *store.User, id, action string) {
+	ui.logger.Info(action, "user", admin.Username, clientIDField, id)
+	if !ui.cfg.Audit.Enabled {
+		return
+	}
+	// The change has committed. Finish recording it even if the browser disconnects.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	args, err := json.Marshal(map[string]string{clientIDField: id})
+	if err == nil {
+		err = ui.store.AppendAudit(ctx, &store.AuditEntry{
+			ID: "a_" + rand.Text(), UserID: admin.ID, KeyLabel: admin.Username, ToolName: action,
+			Arguments: string(args), Outcome: store.AuditSuccess, CreatedAt: time.Now().UTC(),
+		})
+	}
+	if err != nil {
+		ui.logger.Error("audit OAuth client change", "error", err)
 	}
 }
 

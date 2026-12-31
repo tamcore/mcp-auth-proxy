@@ -2,6 +2,7 @@ package webui
 
 import (
 	"bytes"
+	"html"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 )
 
@@ -56,10 +58,46 @@ func TestClientForms(t *testing.T) {
 	}
 	form.Set(clientRevisionField, c.PortalRevision)
 	post("/delete", http.StatusSeeOther)
+	assertClientAudit(t, st, getBody(t, ts, admin, auditPath), log.String())
+	seedUser(t, st, testBob, linkPw)
+	if body := getBody(t, ts, login(t, ts, testBob, linkPw), auditPath); strings.Contains(body, "OAuth client created") {
+		t.Error("another user saw the admin's registration")
+	}
+}
+
+func assertClientAudit(t *testing.T, st *store.Store, page, log string) {
+	t.Helper()
 	for _, action := range []string{"created", "edited", "deleted"} {
-		if !strings.Contains(log.String(), "OAuth client "+action) || strings.Contains(log.String(), vibeRedirect) {
-			t.Fatalf("audit: %s", log.String())
+		if !strings.Contains(log, "OAuth client "+action) || strings.Count(page, "OAuth client "+action) != 1 {
+			t.Errorf("missing or duplicate client audit for %s", action)
 		}
+	}
+	if strings.Contains(log+page, vibeRedirect) || strings.Contains(page, "Renamed") ||
+		strings.Count(html.UnescapeString(page), `{"client_id":"vibe"}`) != 3 {
+		t.Error("expected only the client ID for each successful change")
+	}
+	opts, err := st.AuditOptionsForUser(t.Context(), userID(t, st, testAlice), time.Time{})
+	if err != nil || len(opts.Tools)+len(opts.Keys) != 0 {
+		t.Fatalf("admin changes in tool filters: %v %v", opts, err)
+	}
+	stats, err := st.ActivityStats(t.Context(), time.Now(), time.Time{})
+	if err != nil || stats.Total.ToolCalls != 0 {
+		t.Fatalf("admin changes counted as tool calls: %v %v", stats, err)
+	}
+}
+
+func TestClientPortalAuditDisabled(t *testing.T) {
+	st, ts := newTestUI(t, func(c *config.Config) { c.Audit.Enabled = false })
+	u := seedUser(t, st, testAlice, linkPw)
+	if _, err := st.EnsureConfigUsers(t.Context(), []string{testAlice}, []string{testAlice}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{clientIDField: {vibeID}, nameField: {vibeName}, redirectsField: {vibeRedirect}}
+	if code, _ := postForm(t, ts, login(t, ts, testAlice, linkPw), clientsPath, form); code != http.StatusSeeOther {
+		t.Fatalf("create client: %d", code)
+	}
+	if entries, err := st.ListAuditForUser(t.Context(), u.ID, store.AuditQuery{}); err != nil || len(entries) != 0 {
+		t.Fatalf("audit disabled: %v %v", entries, err)
 	}
 }
 

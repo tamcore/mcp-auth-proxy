@@ -98,9 +98,17 @@ jobs:
     if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-go
+      # Check the SDK's mixed Apache-2.0/MIT licence against the reviewed
+      # files and digests in internal/notices. CC-BY-4.0 applies only to
+      # documentation, which we do not distribute.
+      - name: Verify the licences and notices of all shipped modules
+        run: go run ./cmd/notices -o - | diff -u THIRD_PARTY_NOTICES.md -
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: low
+          # Only licence classification is handled above for the SDK.
+          allow-dependencies-licenses: pkg:golang/github.com/modelcontextprotocol/go-sdk
           # Matches the licenses of the current dependency set. A dependency
           # under anything else needs a decision, not an automatic pass.
           # The LicenseRef is the PATENTS grant of golang.org/x modules.

@@ -1,5 +1,10 @@
 package ui
 
+import (
+	"strconv"
+	"strings"
+)
+
 // WhitelistData feeds whitelist.tmpl. Editor is nil while the form is closed.
 type WhitelistData struct {
 	Rules          []Rule
@@ -21,6 +26,41 @@ type Rule struct {
 	// Stale says that at least one tool or pattern belongs to a removed or
 	// replaced server.
 	Stale bool
+}
+
+// ToolSummary counts the saved entries, including those grouped by conditions.
+// A short list fits in the space of the expanded panel and stays in view.
+func (r Rule) ToolSummary() string {
+	tools, patterns, groups := len(r.Tools), len(r.Patterns), len(r.Conditions)
+	damaged := false
+	for _, c := range r.Conditions {
+		tools += len(c.Tools)
+		patterns += len(c.Patterns)
+		damaged = damaged || c.Problem != ""
+	}
+	if tools+patterns+groups <= 4 {
+		return ""
+	}
+	var parts []string
+	add := func(n int, noun string) {
+		if n == 0 {
+			return
+		}
+		if n > 1 {
+			noun += "s"
+		}
+		parts = append(parts, strconv.Itoa(n)+" "+noun)
+	}
+	add(tools, "tool")
+	add(patterns, "pattern")
+	add(groups, "condition group")
+	if patterns > 0 {
+		parts = append(parts, "includes future matches")
+	}
+	if damaged {
+		parts = append(parts, "damaged conditions")
+	}
+	return strings.Join(parts, " · ")
 }
 
 // RuleKey is a key of a rule, or a choice in the editor.

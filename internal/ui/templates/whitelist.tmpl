@@ -26,23 +26,31 @@
         {{else}}{{range .Keys}}<li class="{{if .Revoked}}badge{{else}}badge-accent{{end}} max-w-full flex-wrap wrap-anywhere">{{.Label}} <span class="font-mono font-normal">#{{.Ref}}</span>{{if .Revoked}} (revoked){{end}}</li>
         {{else}}<li class="muted">No client left: the rule allows nothing.</li>{{end}}{{end}}
       </ul>
-      <ul class="col-span-2 row-start-3 flex min-w-0 flex-col items-start gap-1 md:col-span-1 md:row-start-auto" aria-label="Tools" data-testid="rule-tools">
-        {{range .Tools}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}</li>
+      <div class="col-span-2 row-start-3 min-w-0 md:col-span-1 md:row-start-auto">
+        {{$summary := .ToolSummary}}
+        {{if $summary}}
+        <details>
+          <summary class="text-sm font-medium text-blue-700 dark:text-blue-300">{{$summary}}</summary>
         {{end}}
-        {{range .Patterns}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code> <span class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40" data-testid="rule-future">and future tools</span>{{if .Missing}} <span class="badge">unavailable</span>{{end}}</li>
-        {{end}}
-        {{range .Conditions}}<li class="max-w-full" data-testid="rule-conditions">
-          <ul class="flex flex-col items-start gap-1">
-            {{range .Tools}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code></li>
+          <ul class="flex min-w-0 flex-col items-start gap-1{{if $summary}} mt-2 max-h-48 overflow-y-auto{{end}}" aria-label="Tools" data-testid="rule-tools"{{if $summary}} tabindex="0"{{end}}>
+            {{range .Tools}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}</li>
             {{end}}
-            {{range .Patterns}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code> <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-amber-50 text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40">and future tools</span></li>
+            {{range .Patterns}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code> <span class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40" data-testid="rule-future">and future tools</span>{{if .Missing}} <span class="badge">unavailable</span>{{end}}</li>
+            {{end}}
+            {{range .Conditions}}<li class="max-w-full" data-testid="rule-conditions">
+              <ul class="flex flex-col items-start gap-1">
+                {{range .Tools}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code></li>
+                {{end}}
+                {{range .Patterns}}<li class="max-w-full"><code class="mono inline-block wrap-anywhere">{{.Name}}</code> <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium bg-amber-50 text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40">and future tools</span></li>
+                {{end}}
+              </ul>
+              <p class="mt-1 text-xs">only with <code class="font-mono wrap-anywhere whitespace-break-spaces" data-testid="conditions-text">{{.Conditions}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}{{with .Problem}} <span class="badge">{{.}}</span>{{end}}</p>
+            </li>
             {{end}}
           </ul>
-          <p class="mt-1 text-xs">only with <code class="font-mono wrap-anywhere whitespace-break-spaces" data-testid="conditions-text">{{.Conditions}}</code>{{if .Missing}} <span class="badge">unavailable</span>{{end}}{{with .Problem}} <span class="badge">{{.}}</span>{{end}}</p>
-        </li>
-        {{end}}
-        {{if .Stale}}<li class="muted text-xs" data-testid="rule-stale">Unavailable: the server was removed or replaced, or its account or credential changed. The rule never covers another server or account. Edit it to select the tools again.</li>{{end}}
-      </ul>
+        {{if $summary}}</details>{{end}}
+        {{if .Stale}}<p class="muted mt-1 text-xs" data-testid="rule-stale">Unavailable: the server was removed or replaced, or its account or credential changed. The rule never covers another server or account. Edit it to select the tools again.</p>{{end}}
+      </div>
       <div class="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 md:col-start-auto md:row-start-auto">
         <a href="/portal/whitelist?edit={{.ID}}" class="btn-ghost no-underline" aria-label="Edit {{.Name}}">Edit</a>
         {{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/delete" "id" .Value "Remove" (printf "Remove rule %s?" .Name) "It stops allowing calls at once. Another rule for the same tools, and a session that is open, still apply.")}}

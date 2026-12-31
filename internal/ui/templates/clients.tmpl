@@ -1,0 +1,56 @@
+{{define "content"}}{{with .Data}}
+<h1>OAuth clients</h1>
+<p class="muted">All accounts can use these clients. Check each name and redirect URI before you save. Users still sign in and approve access.</p>
+{{with .Error}}<p class="alert-error" role="alert">{{.}}</p>{{end}}
+<section class="card" aria-labelledby="registration">
+  <h2 class="card-title wrap-anywhere" id="registration">{{if .Revision}}Edit {{.ClientID}}{{else}}Register a client{{end}}</h2>
+  <form method="post" action="/admin/clients{{if .Revision}}/edit{{end}}" class="space-y-4" data-once>
+    {{if .Revision}}<input type="hidden" name="revision" value="{{.Revision}}">{{else}}<input type="hidden" name="submission" value="{{.Submission}}">{{end}}
+    <div>
+      {{$id := .Form.Err "" "" "client_id"}}
+      <label class="field-label" for="client-id">Client ID</label>
+      <input class="field" id="client-id" name="client_id" required maxlength="128" value="{{.ClientID}}" {{if .Revision}}readonly{{end}}{{template "invalid" $id}}>
+      {{template "fielderr" $id}}
+      <p class="muted mt-2">Enter this exact ID in the client. You cannot change it later.</p>
+    </div>
+    <div>
+      {{$name := .Form.Err "" "" "name"}}
+      <label class="field-label" for="client-name">Name shown on the consent page</label>
+      <input class="field" id="client-name" name="name" required maxlength="100" value="{{.Name}}"{{template "invalid" $name}}>
+      {{template "fielderr" $name}}
+    </div>
+    <div>
+      {{$redirect := .Form.Err "" "" "redirect_uris"}}
+      <label class="field-label" for="redirect-uris">Redirect URIs</label>
+      <textarea class="field" id="redirect-uris" name="redirect_uris" rows="3" required spellcheck="false"{{template "invalid" $redirect}}>{{.Redirects}}</textarea>
+      {{template "fielderr" $redirect}}
+      <p class="muted mt-2">One exact HTTPS address per line. Native apps may use HTTP on a loopback IP, for example <code class="mono">http://127.0.0.1:47823/callback</code>.</p>
+    </div>
+    {{if .Revision}}
+    <p class="muted">Saving invalidates outstanding consent forms and codes. Existing access tokens stay active.</p>
+    <button class="btn">Save changes</button> <a class="btn-ghost" href="/admin/clients">Cancel</a>
+    {{else}}
+    <button class="btn">Register client</button>
+    {{end}}
+  </form>
+</section>
+<section class="card" aria-labelledby="registered">
+  <h2 class="card-title" id="registered">Registered clients</h2>
+  <ul class="divide-y divide-slate-200 dark:divide-slate-700">
+    {{range .Clients}}
+    <li class="space-y-2 py-4 wrap-anywhere" data-testid="oauth-client">
+      <strong>{{or .Name .ClientID}}</strong> <code class="badge">{{.ClientID}}</code>
+      {{range .RedirectURIs}}<div><code class="mono">{{.}}</code></div>{{end}}
+      {{if .PortalRevision}}
+      <div class="flex flex-wrap gap-2">
+        <a class="btn-ghost" href="/admin/clients?edit={{.ClientID}}" aria-label="Edit {{.ClientID}}">Edit</a>
+        {{template "confirm" (list (printf "delete-%s" .PortalRevision) "/admin/clients/delete" "client_id" .ClientID "Delete" (printf "Delete OAuth client %s?" .ClientID) "This revokes identity keys and tokens for all users of this client, ends their sessions and closes their pending requests." .PortalRevision)}}
+      </div>
+      {{else}}
+      <p class="muted">Managed in config</p>
+      {{end}}
+    </li>
+    {{else}}<li class="muted">No clients registered.</li>{{end}}
+  </ul>
+</section>
+{{end}}{{end}}

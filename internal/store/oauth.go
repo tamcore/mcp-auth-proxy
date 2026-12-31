@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// OAuthClient is a config-registered client of the client-facing
+// OAuthClient is a registered client of the client-facing
 // authorization server.
 type OAuthClient struct {
 	ClientID     string
@@ -16,6 +16,8 @@ type OAuthClient struct {
 	RedirectURIs []string
 	Confidential bool
 	CreatedAt    time.Time
+	// PortalRevision is empty only for declarative clients.
+	PortalRevision string
 }
 
 // UpsertOAuthClient registers a client from config.
@@ -28,21 +30,27 @@ func (s *Store) UpsertOAuthClient(ctx context.Context, c *OAuthClient) error {
 	if c.Confidential {
 		conf = 1
 	}
-	_, err = s.db.ExecContext(ctx, `
+	result, err := s.db.ExecContext(ctx, `
 INSERT INTO oauth_clients (client_id, name, redirect_uris, confidential, created_at) VALUES (?, ?, ?, ?, ?)
 ON CONFLICT (client_id) DO UPDATE SET name = excluded.name,
-    redirect_uris = excluded.redirect_uris, confidential = excluded.confidential`,
+    redirect_uris = excluded.redirect_uris, confidential = excluded.confidential WHERE portal_revision = ''`,
 		c.ClientID, c.Name, string(uris), conf, FormatTime(c.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("store: upsert oauth client: %w", err)
 	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return cmp.Or(err, fmt.Errorf("store: oauth client %q is already managed in the portal", c.ClientID))
+	}
 	return nil
 }
 
-// PruneOAuthClients deletes every client not in keep and the access tokens
+// PruneOAuthClients deletes every config client not in keep and the access tokens
 // issued to it, and revokes the identity keys those tokens belong to, so a
 // client removed from config stops working.
 func (s *Store) PruneOAuthClients(ctx context.Context, keep []string, at time.Time) error {
+	if keep == nil {
+		keep = []string{}
+	}
 	ids, err := json.Marshal(keep)
 	if err != nil {
 		return fmt.Errorf("store: marshal client ids: %w", err)
@@ -52,38 +60,39 @@ func (s *Store) PruneOAuthClients(ctx context.Context, keep []string, at time.Ti
 		return fmt.Errorf("store: prune oauth clients: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	const staleKeys = `SELECT key_id FROM access_tokens WHERE client_id NOT IN (SELECT value FROM json_each(?1))`
-	if err := retirePending(ctx, tx, staleKeys, string(ids), AllServers(), at); err != nil {
+	const removed = `SELECT client_id FROM oauth_clients
+WHERE portal_revision = '' AND client_id NOT IN (SELECT value FROM json_each(?1))`
+	if err := retireClients(ctx, tx, removed, string(ids), at); err != nil {
 		return err
 	}
-	for _, q := range []string{
-		`UPDATE keys SET revoked_at = ?2 WHERE kind = 'oauth' AND revoked_at IS NULL AND id IN (` + staleKeys + `)`,
-		`DELETE FROM sessions WHERE key_id IN (` + staleKeys + `)`,
-		`DELETE FROM access_tokens WHERE client_id NOT IN (SELECT value FROM json_each(?1))`,
-		`DELETE FROM oauth_clients WHERE client_id NOT IN (SELECT value FROM json_each(?1))`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, string(ids), FormatTime(at)); err != nil {
-			return fmt.Errorf("store: prune oauth clients: %w", err)
-		}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_clients WHERE client_id IN (`+removed+`)`,
+		string(ids)); err != nil {
+		return fmt.Errorf("store: prune oauth clients: %w", err)
 	}
 	return tx.Commit()
 }
 
+const readClients = `SELECT client_id, name, redirect_uris, confidential, created_at, portal_revision
+FROM oauth_clients`
+
 // OAuthClientByID loads a registered client.
 func (s *Store) OAuthClientByID(ctx context.Context, clientID string) (*OAuthClient, error) {
+	return scanClient(s.db.QueryRowContext(ctx, readClients+" WHERE client_id = ?", clientID))
+}
+
+func scanClient(row scanner) (*OAuthClient, error) {
 	var c OAuthClient
 	var uris, created string
-	var conf int
-	err := scanOne(ctx, s,
-		`SELECT client_id, name, redirect_uris, confidential, created_at FROM oauth_clients WHERE client_id = ?`,
-		[]any{clientID}, &c.ClientID, &c.Name, &uris, &conf, &created)
+	err := row.Scan(&c.ClientID, &c.Name, &uris, &c.Confidential, &created, &c.PortalRevision)
+	if isNoRows(err) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(uris), &c.RedirectURIs); err != nil {
 		return nil, fmt.Errorf("store: decode redirect uris: %w", err)
 	}
-	c.Confidential = conf == 1
 	if c.CreatedAt, err = ParseTime(created); err != nil {
 		return nil, fmt.Errorf("store: decode client created_at: %w", err)
 	}
@@ -92,28 +101,18 @@ func (s *Store) OAuthClientByID(ctx context.Context, clientID string) (*OAuthCli
 
 // ListOAuthClients returns all registered clients.
 func (s *Store) ListOAuthClients(ctx context.Context) ([]*OAuthClient, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT client_id, name, redirect_uris, confidential, created_at FROM oauth_clients ORDER BY client_id`)
+	rows, err := s.db.QueryContext(ctx, readClients+" ORDER BY client_id")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []*OAuthClient
 	for rows.Next() {
-		var c OAuthClient
-		var uris, created string
-		var conf int
-		if err := rows.Scan(&c.ClientID, &c.Name, &uris, &conf, &created); err != nil {
+		c, err := scanClient(rows)
+		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(uris), &c.RedirectURIs); err != nil {
-			return nil, err
-		}
-		c.Confidential = conf == 1
-		if c.CreatedAt, err = ParseTime(created); err != nil {
-			return nil, err
-		}
-		out = append(out, &c)
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }

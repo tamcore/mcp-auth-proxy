@@ -186,12 +186,12 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			token = pathToken(r)
 		}
 		if token == "" {
-			s.unauthorized(w)
+			s.unauthorized(w, r)
 			return
 		}
 		key, err := s.resolver.Resolve(r.Context(), token)
 		if errors.Is(err, identity.ErrUnauthorized) {
-			s.unauthorized(w)
+			s.unauthorized(w, r)
 			return
 		}
 		if err != nil {
@@ -307,9 +307,9 @@ func (s *Server) requireLogin(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) webuiStore() *store.Store { return s.webui.Store() }
 
-func (s *Server) unauthorized(w http.ResponseWriter) {
+func (s *Server) unauthorized(w http.ResponseWriter, r *http.Request) {
 	challenge := `Bearer realm="mcp-auth-proxy"`
-	if meta := s.as.ResourceMetadataURL(); meta != "" {
+	if meta := s.as.ResourceMetadataURL(r.Context()); meta != "" {
 		challenge += `, resource_metadata="` + meta + `"`
 	}
 	w.Header().Set("WWW-Authenticate", challenge)

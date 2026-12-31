@@ -1,7 +1,9 @@
 {{define "content"}}{{with .Data}}
+{{$actions := false}}
+{{range .Entries}}{{if not .KeyID}}{{$actions = true}}{{break}}{{end}}{{end}}
 <div class="flex flex-wrap items-end justify-between gap-2">
   <h1>Audit log</h1>
-  <p class="muted">Calls of the last {{.Retention}} · up to {{.PageSize}} per page · responses {{.Responses}}</p>
+  <p class="muted">{{if $actions}}Calls and OAuth client changes{{else}}Calls{{end}} of the last {{.Retention}} · up to {{.PageSize}} per page · responses {{.Responses}}</p>
 </div>
 {{$f := .Filters}}
 <form class="card grid gap-3" role="search" aria-label="Filter audit log" method="post" action="/portal/audit" autocomplete="off">
@@ -57,8 +59,8 @@
       <thead class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
         <tr class="border-b border-slate-200 dark:border-slate-700">
           <th scope="col" class="px-4 py-3 font-medium">Time</th>
-          <th scope="col" class="px-4 py-3 font-medium">Key</th>
-          <th scope="col" class="px-4 py-3 font-medium">Tool</th>
+          <th scope="col" class="px-4 py-3 font-medium">Key{{if $actions}} or admin{{end}}</th>
+          <th scope="col" class="px-4 py-3 font-medium">Tool{{if $actions}} or action{{end}}</th>
           <th scope="col" class="px-4 py-3 font-medium">Result</th>
           <th scope="col" class="sr-only">Arguments</th>
           <th scope="col" class="sr-only">Response</th>
@@ -68,8 +70,8 @@
         {{range .Entries}}
         <tr data-testid="audit-row">
           <td class="px-4" data-label="Time">{{stamp .CreatedAt}}</td>
-          <td class="px-4 wrap-anywhere" data-label="Key">{{.KeyLabel}}</td>
-          <td class="px-4" data-label="Tool"><span class="badge-accent wrap-anywhere rounded-lg">{{.ToolName}}</span></td>
+          <td class="px-4 wrap-anywhere" data-label="{{if .KeyID}}Key{{else}}Admin{{end}}">{{.KeyLabel}}</td>
+          <td class="px-4" data-label="{{if .KeyID}}Tool{{else}}Action{{end}}"><span class="badge-accent wrap-anywhere rounded-lg">{{.ToolName}}</span></td>
           <td class="px-4 whitespace-nowrap" data-label="Result" data-testid="audit-outcome">{{if eq .Outcome "success"}}<span class="badge-accent">success</span>{{else if eq .Outcome "tool_error"}}<span class="badge">tool error</span>{{else if eq .Outcome "failed"}}<span class="badge">no answer</span>{{else}}<span class="muted">not recorded</span>{{end}}</td>
           <td class="px-4 audit-detail" data-label="Arguments"><code class="mono">{{.Arguments}}</code></td>
           <td class="px-4 audit-detail{{if not .Response}} lg:hidden{{end}}" data-label="Response">{{with .Response}}<code class="mono">{{.}}</code>{{else}}<span class="muted">—</span>{{end}}</td>

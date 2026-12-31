@@ -116,9 +116,7 @@ func (ui *WebUI) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+auditPath, ui.handleAudit)
 	mux.HandleFunc("GET /invite/{token}", ui.handleInvitePage)
 	mux.HandleFunc("POST /invite/{token}", ui.handleInviteSet)
-	mux.HandleFunc("GET /admin", ui.handleAdmin)
-	mux.HandleFunc("POST /admin/disable", ui.handleAdminDisable)
-	mux.HandleFunc("POST /admin/invite", ui.handleAdminInvite)
+	ui.registerAdmin(mux)
 	mux.HandleFunc("POST /portal/upstream/link", ui.handleUpstreamLink)
 	mux.HandleFunc("GET /portal/upstream/callback", ui.handleUpstreamCallback)
 	mux.HandleFunc("POST /portal/upstream/unlink", ui.handleUpstreamUnlink)
@@ -143,3 +141,13 @@ func (ui *WebUI) Sessions() *Sessions { return ui.sessions }
 
 // Store exposes the store for the server package.
 func (ui *WebUI) Store() *store.Store { return ui.store }
+
+func (ui *WebUI) registerAdmin(mux *http.ServeMux) {
+	mux.HandleFunc("GET /admin", ui.handleAdmin)
+	mux.HandleFunc("GET "+clientsPath, ui.handleClients)
+	mux.HandleFunc("POST "+clientsPath, ui.handleChangeClient)
+	mux.HandleFunc("POST "+clientsPath+"/edit", ui.handleChangeClient)
+	mux.HandleFunc("POST "+clientsPath+"/delete", ui.handleChangeClient)
+	mux.HandleFunc("POST /admin/disable", ui.handleAdminDisable)
+	mux.HandleFunc("POST /admin/invite", ui.handleAdminInvite)
+}

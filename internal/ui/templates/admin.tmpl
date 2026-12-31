@@ -1,5 +1,6 @@
 {{define "content"}}{{with .Data}}
 <h1>Admin</h1>
+<div><a class="btn-ghost" href="/admin/clients">Manage OAuth clients</a></div>
 {{with .Notice}}<p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30" role="status" data-testid="invite-gone">{{.}}</p>{{end}}
 {{if .Invite}}
 <section class="card border-blue-300 ring-4 ring-blue-500/10 dark:border-blue-400/40" aria-labelledby="newinvite" data-testid="new-invite" data-one-time>

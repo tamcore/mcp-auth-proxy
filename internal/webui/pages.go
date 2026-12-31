@@ -53,9 +53,6 @@ func portalData(globals []config.UpstreamConfig, own []*store.UserUpstream,
 			d.Servers[i].UsedBy = usedBy(d.Servers[i].Name, d.Keys)
 		}
 	}
-	for _, c := range cfg.OAuth.Clients {
-		d.OAuthClients = append(d.OAuthClients, c.Name)
-	}
 	return d
 }
 

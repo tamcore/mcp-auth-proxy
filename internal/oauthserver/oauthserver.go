@@ -1,6 +1,6 @@
 // Package oauthserver is the client-facing OAuth 2.x authorization server:
 // authorization-code + PKCE S256 (plain is rejected), exact redirect_uri match,
-// only config-registered clients, 10-minute single-use in-memory authorization
+// only pre-registered clients, 10-minute single-use in-memory authorization
 // codes, and no refresh tokens in v1. It grants identity only; tool-call
 // authorization always goes through the OTP gate.
 package oauthserver
@@ -39,6 +39,7 @@ const (
 
 // authCode is a single-use, expiring in-memory authorization code.
 type authCode struct {
+	revision      string
 	clientID      string
 	redirectURI   string
 	codeChallenge string
@@ -67,9 +68,7 @@ type Server struct {
 	Offered func(context.Context, *store.User, []upstream.Reachable) map[string][]toolselect.Tool
 }
 
-// New builds the AS. The store's clients are synced to config: configured ones
-// are upserted, all others are removed with their access tokens, and their
-// identity keys are revoked.
+// New syncs declarative registrations without touching portal clients.
 func New(ctx context.Context, st *store.Store, cfg *config.Config, pages *ui.Renderer,
 	logger *slog.Logger) (*Server, error) {
 	if logger == nil {
@@ -106,7 +105,7 @@ func New(ctx context.Context, st *store.Store, cfg *config.Config, pages *ui.Ren
 
 // authorizeParams are the validated query parameters of an authorize request.
 type authorizeParams struct {
-	clientID      string
+	client        *store.OAuthClient
 	redirectURI   string
 	codeChallenge string
 	state         string
@@ -149,7 +148,7 @@ func (s *Server) validateAuthorize(ctx context.Context, q url.Values) (*authoriz
 		return nil, errors.New("code_challenge must be a base64url SHA-256 (43 chars)")
 	}
 	return &authorizeParams{
-		clientID:      clientID,
+		client:        client,
 		redirectURI:   redirectURI,
 		codeChallenge: q.Get("code_challenge"),
 		state:         q.Get("state"),
@@ -181,7 +180,7 @@ func (s *Server) HandleConsent(w http.ResponseWriter, r *http.Request) {
 		s.refuseWithoutAccount(w, err)
 		return
 	}
-	if r.PostForm.Get("grantee") != g.ref() {
+	if r.PostForm.Get("grantee") != g.ref(p.client) {
 		s.renderConsent(w, r, p, http.StatusConflict, g, true)
 		return
 	}
@@ -196,9 +195,9 @@ func (s *Server) refuseWithoutAccount(w http.ResponseWriter, err error) {
 func (s *Server) grant(w http.ResponseWriter, r *http.Request, p *authorizeParams, g *grantee) {
 	label := r.PostForm.Get("label")
 	if label == "" {
-		label = "oauth client " + p.clientID
+		label = "oauth client " + p.client.ClientID
 	}
-	key, err := s.createKey(r.Context(), label, g)
+	key, err := s.createKey(r.Context(), label, g, p.client)
 	if err != nil {
 		s.logger.Error("consent: create key", "error", err)
 		s.writeError(w, http.StatusInternalServerError, "server_error", "could not create identity")
@@ -212,7 +211,8 @@ func (s *Server) grant(w http.ResponseWriter, r *http.Request, p *authorizeParam
 	s.redirectToClient(w, r, p, "code", code)
 }
 
-func (s *Server) createKey(ctx context.Context, label string, g *grantee) (*store.Key, error) {
+func (s *Server) createKey(ctx context.Context, label string, g *grantee,
+	client *store.OAuthClient) (*store.Key, error) {
 	raw := make([]byte, 32)
 	if _, err := io.ReadFull(s.rand, raw); err != nil {
 		return nil, err
@@ -228,7 +228,7 @@ func (s *Server) createKey(ctx context.Context, label string, g *grantee) (*stor
 	if g.user != nil {
 		key.UserID = &g.user.ID
 	}
-	if err := s.store.CreateKey(ctx, key); err != nil {
+	if err := s.store.CreateOAuthKey(ctx, key, client); err != nil {
 		return nil, err
 	}
 	return key, nil
@@ -258,7 +258,8 @@ func (s *Server) mintCode(p *authorizeParams, keyID string) (string, error) {
 		}
 	}
 	s.codes[code] = &authCode{
-		clientID:      p.clientID,
+		revision:      p.client.PortalRevision,
+		clientID:      p.client.ClientID,
 		redirectURI:   p.redirectURI,
 		codeChallenge: p.codeChallenge,
 		keyID:         keyID,
@@ -305,7 +306,15 @@ func (s *Server) HandleToken(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "invalid_grant", "PKCE verification failed")
 		return
 	}
-	token, expires, err := s.issueToken(r.Context(), ac.keyID, ac.clientID)
+	s.respondWithToken(w, r, ac)
+}
+
+func (s *Server) respondWithToken(w http.ResponseWriter, r *http.Request, ac *authCode) {
+	token, expires, err := s.issueToken(r.Context(), ac)
+	if errors.Is(err, store.ErrNotFound) {
+		s.writeError(w, http.StatusBadRequest, "invalid_grant", "grant is no longer active")
+		return
+	}
 	if err != nil {
 		s.logger.Error("token: issue", "error", err)
 		s.writeError(w, http.StatusInternalServerError, "server_error", "could not issue token")
@@ -359,7 +368,7 @@ func verifyPKCE(verifier, challenge string) bool {
 	return base64.RawURLEncoding.EncodeToString(sum[:]) == challenge
 }
 
-func (s *Server) issueToken(ctx context.Context, keyID, clientID string) (string, time.Time, error) {
+func (s *Server) issueToken(ctx context.Context, ac *authCode) (string, time.Time, error) {
 	raw := make([]byte, 32)
 	if _, err := io.ReadFull(s.rand, raw); err != nil {
 		return "", time.Time{}, err
@@ -368,12 +377,12 @@ func (s *Server) issueToken(ctx context.Context, keyID, clientID string) (string
 	expires := s.now().Add(s.cfg.OAuth.TokenTTL)
 	at := &store.AccessToken{
 		TokenHash: store.HashSecret(token),
-		KeyID:     keyID,
-		ClientID:  clientID,
+		KeyID:     ac.keyID,
+		ClientID:  ac.clientID,
 		ExpiresAt: expires,
 		CreatedAt: s.now(),
 	}
-	if err := s.store.CreateAccessToken(ctx, at); err != nil {
+	if err := s.store.ExchangeOAuthCode(ctx, at, ac.revision); err != nil {
 		return "", time.Time{}, err
 	}
 	return token, expires, nil

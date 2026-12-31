@@ -130,7 +130,8 @@ FROM challenges c JOIN keys k ON k.id = c.key_id WHERE c.expires_at >= ?`,
 }
 
 func (s *Store) auditActivity(ctx context.Context, a *Activity, since time.Time) error {
-	return s.scanRows(ctx, `SELECT user_id, COUNT(*) FROM audit_log WHERE created_at >= ? GROUP BY user_id`,
+	return s.scanRows(ctx, `
+SELECT user_id, COUNT(*) FROM audit_log WHERE created_at >= ? AND key_id <> '' GROUP BY user_id`,
 		func(rows *sql.Rows) error {
 			var user string
 			var n int

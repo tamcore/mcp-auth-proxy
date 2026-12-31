@@ -21,6 +21,9 @@ func TestMetadataEndpointsAreTheServedOnes(t *testing.T) {
 		return doc
 	}
 	server := get(serverMetaPath)
+	if _, advertised := server["registration_endpoint"]; advertised {
+		t.Error("discovery advertises dynamic client registration")
+	}
 	for field, want := range map[string]any{"authorization_endpoint": s.cfg.BaseURL + "/oauth/authorize",
 		"token_endpoint": s.cfg.BaseURL + "/oauth/token", "authorization_response_iss_parameter_supported": true} {
 		if server[field] != want {
@@ -30,11 +33,13 @@ func TestMetadataEndpointsAreTheServedOnes(t *testing.T) {
 	if got := get(resourceMetaPath)["resource"]; got != s.cfg.BaseURL+resourcePath {
 		t.Errorf("resource %v", got)
 	}
-	if got, want := s.ResourceMetadataURL(), s.cfg.BaseURL+resourceMetaPath+resourcePath; got != want {
+	if got, want := s.ResourceMetadataURL(t.Context()), s.cfg.BaseURL+resourceMetaPath+resourcePath; got != want {
 		t.Errorf("metadata address %q, want %q", got, want)
 	}
-	s.cfg.OAuth.Clients = nil
-	if got := s.ResourceMetadataURL(); got != "" {
+	if err := s.store.PruneOAuthClients(t.Context(), []string{}, s.now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ResourceMetadataURL(t.Context()); got != "" {
 		t.Errorf("without clients the 401 answer names %q", got)
 	}
 }

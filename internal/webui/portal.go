@@ -78,6 +78,7 @@ func (ui *WebUI) renderPortal(w http.ResponseWriter, r *http.Request, user *stor
 		result.NewToken, linked, user.Admin)
 	data.Error, data.Form = result.Error, result.Form
 	data.Submission = newSubmission()
+	data.OAuthClients = ui.clientNames(r.Context())
 	data.View = ui.sessions.View(r)
 	if created := r.URL.Query().Get(createdParam); created != "" && result.NewToken == "" {
 		data.Notice = spentForm(data.Keys, created)

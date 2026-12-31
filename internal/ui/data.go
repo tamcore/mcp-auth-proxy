@@ -320,3 +320,12 @@ type RequestDetails struct {
 	Key, KeyRef, Tool, Server string
 	Expires                   time.Time
 }
+
+// ClientsData feeds the admin OAuth registration page.
+type ClientsData struct {
+	Clients                   []*store.OAuthClient
+	ClientID, Name, Redirects string
+	Revision, Submission      string
+	Error                     string
+	Form                      FormState
+}

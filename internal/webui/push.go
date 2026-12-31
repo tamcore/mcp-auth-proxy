@@ -46,7 +46,7 @@ type subscribeRequest struct {
 // proves the endpoint is a push service.
 func (s subscribeRequest) validate() error {
 	u, err := url.Parse(s.Endpoint)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(s.Endpoint) > maxEndpointLen {
+	if err != nil || u.Scheme != schemeHTTPS || u.Host == "" || u.User != nil || len(s.Endpoint) > maxEndpointLen {
 		return errors.New("the push endpoint must be an https URL")
 	}
 	p, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s.Keys.P256dh, "="))

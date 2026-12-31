@@ -58,6 +58,16 @@ Links right below the open requests go to the form for a new key and to the serv
 
 Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload, also while you fill in a form or have a dialog open. The oldest request is first, so a new one does not move the others. When something on the page moved, for example because a request went away, a click on a moved button in the second after that sends nothing, and the page says so. If the proxy does not answer, the page says that the list may be out of date. After a logout in another tab, the page goes to the login. Approving in the portal is equivalent to the Approve button in the push. **Always allow** is only here, see [Tool whitelist](#tool-whitelist).
 
+### Connect a client with a new key
+
+After you select **Create key**, copy the setup for your client from **New key, copy it now** before leaving the page. The portal shows the token only once.
+
+- **Claude Code** and **Vibe** provide a command to run in your terminal.
+- For **Codex**, paste the TOML block into `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`). Replace any existing `[mcp_servers.mcp-auth-proxy]` section. The `http_headers` setting supplies the bearer token.
+- For another client that supports Streamable HTTP, copy **Endpoint** and **Header** into its connection settings.
+
+The commands and the TOML block contain the token in plain text. Keep your client configuration private and check whether your shell saves commands in its history. Use the URL with the token in it only if the client cannot set a header, because URLs can appear in logs and browser history.
+
 ### Filter the audit log
 
 On **Audit log**, select a key, server, tool or result and choose **Apply filters**. You can combine filters. The choices for keys and tools come from all your retained calls, including calls made with deleted keys. The log stores the full tool name, so **Server** uses the part before the first `__`.

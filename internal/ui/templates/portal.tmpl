@@ -1,7 +1,7 @@
 {{define "copyrow"}}
     <div class="flex flex-wrap items-center gap-2">
       <dt class="w-24 font-medium">{{index . 0}}</dt>
-      <dd class="flex min-w-0 flex-1 items-center gap-2"><code class="mono min-w-0 flex-1"{{if eq (index . 0) "Token"}} data-testid="token"{{end}}>{{index . 1}}</code>
+      <dd class="flex min-w-0 flex-1 items-center gap-2"><code class="mono min-w-0 flex-1 whitespace-pre-wrap"{{if eq (index . 0) "Token"}} data-testid="token"{{end}}>{{index . 1}}</code>
         <button type="button" class="btn-ghost" data-copy="{{index . 1}}" aria-label="Copy {{index . 0}}">Copy</button></dd>
     </div>
 {{end}}
@@ -82,7 +82,13 @@
   <dl class="space-y-3 text-sm">
     {{template "copyrow" (list "Endpoint" .MCPEndpoint)}}
     {{template "copyrow" (list "Header" (printf "Authorization: Bearer %s" .NewToken))}}
-    {{template "copyrow" (list "Claude Code" (printf "claude mcp add --transport http mcp-auth-proxy %s --header \"Authorization: Bearer %s\"" .MCPEndpoint .NewToken))}}
+  </dl>
+  <h3 class="mt-5 mb-2 text-sm font-semibold">Client setup</h3>
+  <p class="muted mb-3">Run the Claude Code or Vibe command in your terminal, or paste the Codex block into <code class="font-mono">~/.codex/config.toml</code>. These settings store the token in plain text. Your shell history may also keep a copy.</p>
+  <dl class="space-y-3 text-sm">
+    {{template "copyrow" (list "Claude Code" (printf "claude mcp add --transport http mcp-auth-proxy %s --header \"Authorization: Bearer %s\"" (shellQuote .MCPEndpoint) .NewToken))}}
+    {{template "copyrow" (list "Vibe" (printf "vibe mcp add mcp-auth-proxy --url %s --header \"Authorization=Bearer %s\"" (shellQuote .MCPEndpoint) .NewToken))}}
+    {{template "copyrow" (list "Codex" (printf "[mcp_servers.mcp-auth-proxy]\nurl = %q\nhttp_headers = { Authorization = \"Bearer %s\" }" .MCPEndpoint .NewToken))}}
   </dl>
   <h3 class="mt-5 mb-2 text-sm font-semibold">Only for clients that accept just a URL</h3>
   <p class="muted mb-3">The token is part of this URL, so it can end up in proxy logs and browser history. Prefer the endpoint + header above.</p>

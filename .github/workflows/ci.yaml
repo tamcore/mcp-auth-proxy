@@ -23,7 +23,7 @@ env:
   # Pinned tool versions. CI must never resolve a floating "latest".
   GOLANGCI_LINT_VERSION: v2.16.0 # renovate: datasource=github-releases depName=golangci/golangci-lint
   GORELEASER_VERSION: v2.20.7 # renovate: datasource=github-releases depName=goreleaser/goreleaser
-  GOVULNCHECK_VERSION: v1.9.0 # renovate: datasource=go depName=golang.org/x/vuln
+  GOVULNCHECK_VERSION: v1.11.0 # renovate: datasource=go depName=golang.org/x/vuln
   TAILWIND_VERSION: v4.3.5 # renovate: datasource=github-releases depName=tailwindlabs/tailwindcss
 
 jobs:
@@ -350,7 +350,17 @@ jobs:
         run: go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
 
       - name: govulncheck
-        run: govulncheck ./...
+        shell: bash
+        run: |
+          # Surface scanner errors in the check summary and retain its exit status.
+          # The scanner probes Go with GO111MODULE=off, which can select the runner's older Go.
+          export PATH="$(go env GOROOT)/bin:$PATH"
+          govulncheck ./... 2> "$RUNNER_TEMP/scan.err" || {
+            status=$?
+            sed 's/%/%25/g; s/^/::error title=govulncheck::/' "$RUNNER_TEMP/scan.err"
+            exit "$status"
+          }
+          cat "$RUNNER_TEMP/scan.err" >&2
 
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}

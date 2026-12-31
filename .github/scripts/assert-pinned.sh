@@ -46,7 +46,7 @@ find_lines() {
 }
 
 toolchain() {
-  awk '$1 == "toolchain" { found = 1; print $2 } END { if (!found) print "(none)" }' go.mod
+  awk -f .github/actions/setup-go/version.awk go.mod
 }
 
 if [ "${#workflows[@]}" = 0 ]; then

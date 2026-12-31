@@ -47,7 +47,18 @@ broken "the BuildKit image is not pinned" "a default image" $release 's/driver-o
 broken "a download without a check" "actions/setup-go" $ci 's/\.\/\.github\/actions\/setup-go/actions\/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e/'
 broken "the Go tool is not pinned" "a Go tool at latest" $ci 's/(govulncheck)@\$.*/\1@latest/'
 broken "the version is not pinned" "a version without Renovate" $ci 's/(GOVULNCHECK_VERSION: v[0-9.]+).*/\1/'
-broken "Go in go.mod is not pinned" "go.mod without a toolchain" go.mod '/^toolchain/d'
+copy
+printf 'go 1.27\ntoolchain go1.27.5\n' >"$work/repo/go.mod"
+expect ok "an explicit toolchain with an unpatched go directive"
+copy
+printf 'go 1.27.5\n' >"$work/repo/go.mod"
+expect ok "a patch-level go directive without a toolchain"
+printf 'go 1.27\n' >"$work/repo/go.mod"
+expect "Go in go.mod is not pinned" "a minor-only go directive without a toolchain"
+printf 'go 1.27.5\ntoolchain default\n' >"$work/repo/go.mod"
+expect "Go in go.mod is not pinned" "an unpinned explicit toolchain"
+printf 'module example.com/test\n' >"$work/repo/go.mod"
+expect "Go in go.mod is not pinned" "go.mod without a version"
 broken "the default SBOM scanner" "the SBOM of GoReleaser" .goreleaser.yaml '/^    sbom:/d'
 broken "the SBOM scanner is not pinned" "a scanner by tag" .goreleaser.yaml 's/(syft-scanner:[0-9.]+)@sha256:[0-9a-f]+/\1/'
 

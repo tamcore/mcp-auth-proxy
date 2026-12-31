@@ -29,7 +29,7 @@ helm lint ./charts/mcp-auth-proxy --set config.baseURL=https://mcp.example --set
 
 | Input | Fixed by | Verified by |
 |---|---|---|
-| Go | `toolchain` in `go.mod` | the Go checksum database; the action `.github/actions/setup-go` lets the Go of the runner image download it as a module |
+| Go | `toolchain` in `go.mod`, or the patch-level `go` directive when `toolchain` is absent | the Go checksum database; the action `.github/actions/setup-go` lets the Go of the runner image download it as a module |
 | Go tools (Helm, golangci-lint, govulncheck) | version in `env` | the Go checksum database, because they are built from source |
 | Actions, garmin-mcp | commit | Git |
 | Images, also for QEMU, BuildKit and its SBOM scanner | digest | the registry client |

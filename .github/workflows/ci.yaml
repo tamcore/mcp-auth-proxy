@@ -349,11 +349,16 @@ jobs:
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
 
-      - name: Download modules for the source scan
-        run: go mod download
-
       - name: govulncheck
-        run: govulncheck ./...
+        shell: bash
+        run: |
+          # Surface scanner errors in the check summary and retain its exit status.
+          govulncheck ./... 2> "$RUNNER_TEMP/scan.err" || {
+            status=$?
+            sed 's/%/%25/g; s/^/::error title=govulncheck::/' "$RUNNER_TEMP/scan.err"
+            exit "$status"
+          }
+          cat "$RUNNER_TEMP/scan.err" >&2
 
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}

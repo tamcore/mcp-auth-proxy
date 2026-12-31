@@ -1,3 +1,47 @@
+// Only filter whole rules. Search the names even in closed disclosures and
+// leave the full grant, including any conditions, available for inspection.
+(() => {
+  const bar = document.querySelector("[data-rules-filter]");
+  if (!bar) return;
+  const search = bar.querySelector("input");
+  const status = bar.querySelector("[role=status]");
+  const list = document.querySelector("#rule-list");
+  const rows = [...list.children].map((row) => {
+    const names = row.querySelectorAll("h3, [data-rule-clients] li, [data-rule-tools] code:not([data-rule-expression])");
+    return { row, names: [...names].map((el) => el.textContent.toLowerCase()) };
+  });
+  const filter = () => {
+    const query = search.value.trim().toLowerCase();
+    let shown = 0;
+    for (const { row, names } of rows) {
+      row.hidden = !names.some((name) => name.includes(query));
+      if (!row.hidden) shown++;
+    }
+    status.textContent = shown ? `${shown} of ${rows.length} rule${rows.length === 1 ? "" : "s"}` : "No matching rules";
+  };
+  // A schedule can link to a rule hidden by the search. Reveal it before
+  // navigation, even if the URL already has the same fragment.
+  const reveal = (hash) => {
+    const target = document.getElementById(hash.slice(1));
+    if (target?.parentElement !== list || !target.hidden) return;
+    search.value = "";
+    filter();
+    target.scrollIntoView();
+  };
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (link) reveal(link.hash);
+  });
+  window.addEventListener("hashchange", () => reveal(location.hash));
+  window.addEventListener("pageshow", () => {
+    filter();
+    reveal(location.hash);
+  });
+  search.addEventListener("input", filter);
+  filter();
+  bar.hidden = false;
+})();
+
 // Filter, counts and the state of the save button in the rule form. The form
 // also works without this script, and the server checks every rule again.
 (() => {

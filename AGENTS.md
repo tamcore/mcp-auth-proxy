@@ -25,6 +25,7 @@ Only **Edit URL**, used by the signed-in owner on their own server, moves active
 2. TDD for each behavior: failing test, smallest implementation, refactor.
 3. Run `golangci-lint run` and `go vet ./...` before you commit.
 4. Conventional commits (`feat:`, `fix:`, `test:`, `ci:`, `docs:`, `chore:`), one behavior per commit, in small reviewable chunks.
+5. Work by an AI agent names the agent: every commit carries a `Co-authored-by:` trailer that names the agent, and every issue and PR body says that an AI agent prepared it.
 
 ## Package layout
 

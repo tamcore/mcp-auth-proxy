@@ -133,7 +133,7 @@ func TestIncompleteToolListIsNeverUsed(t *testing.T) {
 		"repeated cursor": {func(context.Context, string) (*mcp.ListToolsResult, error) { return first, nil }, "repeated"},
 		"page two fails": {func(context.Context, string) (*mcp.ListToolsResult, error) {
 			return nil, errors.New("boom")
-		}, "RPC error 0"},
+		}, "RPC error -32603"},
 		"page two stalls": {func(ctx context.Context, _ string) (*mcp.ListToolsResult, error) {
 			select {
 			case <-ctx.Done():

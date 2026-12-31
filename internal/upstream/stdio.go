@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	// answerTime is how long a stdio server may leave a ping unanswered after a
+	// answerTime is how long a stdio server may leave a probe unanswered after a
 	// call ended without an answer. Some servers do one thing at a time.
 	answerTime = 30 * time.Second
 	// closeTime is how long a stdio server may take to end. The SDK asks it to
@@ -200,7 +200,7 @@ func (u *Upstream) watchChild(sess *mcp.ClientSession) {
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(u.pingTimeout, answerTime))
 	defer cancel()
 	answered := make(chan error, 1)
-	go func() { answered <- sess.Ping(ctx, nil) }() // can block on a full pipe
+	go func() { answered <- probeChild(ctx, sess) }() // can block on a full pipe
 	var err error
 	select {
 	case err = <-answered:
@@ -212,4 +212,15 @@ func (u *Upstream) watchChild(sess *mcp.ClientSession) {
 	}
 	u.logger.Warn("upstream does not answer, replacing its process", "upstream", u.cfg.Name, "error", category(err, 0))
 	u.drop(sess)
+}
+
+// probeChild checks that the process answers without invoking a tool.
+// From 2026-07-28 the SDK rejects Ping locally. Ask for the first page
+// only. freshToolPages ensures the SDK cannot answer from its TTL cache.
+func probeChild(ctx context.Context, sess *mcp.ClientSession) error {
+	if !sessionless(sess) {
+		return sess.Ping(ctx, nil)
+	}
+	_, err := sess.ListTools(ctx, nil)
+	return err
 }

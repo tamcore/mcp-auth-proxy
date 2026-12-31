@@ -138,7 +138,11 @@ func TestHungStdioServerIsReplaced(t *testing.T) {
 	if _, err := u.Call(ctx, toolPID, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("the hung call: %v", err)
 	}
-	<-hung.gone // the check runs in the background
+	select {
+	case <-hung.gone: // the check runs in the background
+	case <-time.After(10 * time.Second):
+		t.Fatal("the unresponsive stdio server was not replaced")
+	}
 	wantGone(t, pid)
 	if next := childPID(t, u); next == pid {
 		t.Error("the next call used the old process")

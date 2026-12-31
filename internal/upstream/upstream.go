@@ -41,7 +41,9 @@ type Upstream struct {
 	child     *child             // the process of a stdio session
 	watched   *mcp.ClientSession // the session that watchChild checks
 	tools     []mcp.Tool
-	toolsAt   time.Time // when tools was read, or a check began
+	toolsAt   time.Time     // last successful discovery for this session
+	checkedAt time.Time     // last attempt, including failures, for background checks
+	checking  chan struct{} // one in-flight discovery for this session
 	closed    bool
 	// gen changes with every new or dropped session (see Generation).
 	gen uint64

@@ -21,8 +21,8 @@ concurrency:
 
 env:
   # Pinned tool versions. CI must never resolve a floating "latest".
-  GOLANGCI_LINT_VERSION: v2.15.0 # renovate: datasource=github-releases depName=golangci/golangci-lint
-  GORELEASER_VERSION: v2.20.0 # renovate: datasource=github-releases depName=goreleaser/goreleaser
+  GOLANGCI_LINT_VERSION: v2.16.0 # renovate: datasource=github-releases depName=golangci/golangci-lint
+  GORELEASER_VERSION: v2.20.7 # renovate: datasource=github-releases depName=goreleaser/goreleaser
   GOVULNCHECK_VERSION: v1.9.0 # renovate: datasource=go depName=golang.org/x/vuln
   TAILWIND_VERSION: v4.3.5 # renovate: datasource=github-releases depName=tailwindlabs/tailwindcss
 
@@ -98,7 +98,7 @@ jobs:
     if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: low
           # Matches the licenses of the current dependency set. A dependency
@@ -113,7 +113,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-go
 
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
           # The action does not verify the released binary; the Go checksum
@@ -417,8 +417,8 @@ jobs:
     env:
       # Helper images only (volume chown, probing from the server's network
       # namespace); never shipped, but pinned by digest all the same.
-      BUSYBOX_IMAGE: busybox:1.36.1@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
-      CURL_IMAGE: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+      BUSYBOX_IMAGE: busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+      CURL_IMAGE: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-go

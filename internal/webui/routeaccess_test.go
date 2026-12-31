@@ -33,7 +33,8 @@ func request(t *testing.T, ts *httptest.Server, cookie *http.Cookie,
 func TestSignedOutRequestsReachNoPortalRoute(t *testing.T) {
 	_, ts := newTestUI(t)
 	for _, route := range []string{
-		"GET /", "GET /portal/audit", "GET /portal/pending", "GET /portal/upstream/tools", "GET /portal/upstream/callback",
+		"GET /", "GET /portal/audit", "POST /portal/audit",
+		"GET /portal/pending", "GET /portal/upstream/tools", "GET /portal/upstream/callback",
 		"GET /settings", "GET /admin", "POST /admin/disable", "POST /admin/invite", "POST /settings/password",
 		"POST /settings/passkeys/begin", "POST /settings/passkeys/confirm",
 		"POST /settings/passkeys/finish", "POST /settings/passkeys/delete",
@@ -43,7 +44,8 @@ func TestSignedOutRequestsReachNoPortalRoute(t *testing.T) {
 		"POST " + editURLPath,
 		"POST /portal/upstream/link", "POST /portal/upstream/unlink", "POST /portal/notify",
 		"GET /portal/whitelist", "POST /portal/whitelist", "POST /portal/whitelist/delete", "POST /portal/pending/c1/allow",
-		"POST /portal/pending/c1/approve-all",
+		"POST /portal/pending/c1/approve",
+		"POST /portal/pending/c1/approve-all", "POST " + schedulePath, "POST " + schedulePath + "/delete",
 		"POST /portal/notify/delete", "POST /portal/push/subscribe", "POST /portal/push/delete",
 	} {
 		method, path, _ := strings.Cut(route, " ")

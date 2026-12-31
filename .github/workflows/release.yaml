@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GORELEASER_VERSION: v2.20.0 # renovate: datasource=github-releases depName=goreleaser/goreleaser
-  COSIGN_VERSION: v3.1.4 # renovate: datasource=github-releases depName=sigstore/cosign
+  GORELEASER_VERSION: v2.20.7 # renovate: datasource=github-releases depName=goreleaser/goreleaser
+  COSIGN_VERSION: v3.1.7 # renovate: datasource=github-releases depName=sigstore/cosign
   HELM_VERSION: v4.3.3 # renovate: datasource=go depName=helm.sh/helm/v4
 
 jobs:
@@ -57,7 +57,7 @@ jobs:
           cache: "false"
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: ${{ env.COSIGN_VERSION }}
 

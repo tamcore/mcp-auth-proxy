@@ -20,10 +20,11 @@
 {{if .Pending}}
 <section class="card requests" aria-labelledby="pending" data-testid="pending">
   <h2 id="pending" class="card-title">Pending authorization requests</h2>
-  <p class="muted mb-4">Approve here or give the client the code. Both authorize the key for the server on the button. <strong>The client can use every tool on that server, including tools that write or delete,</strong> until the session ends. After approval, ask the client to try again.</p>
-  <ul class="divide-y divide-slate-200 dark:divide-slate-700">
+  <p class="muted mb-4"><strong>Approval allows every tool on the chosen server, including tools that write or delete.</strong> {{if .ApprovalDurations}}Your duration choice applies to this approval only. {{end}}The code uses the key default for the requesting server only. Ask the client to retry.</p>
+  <ul class="@container divide-y divide-slate-200 dark:divide-slate-700">
+    {{$durations := .ApprovalDurations}}
     {{range .Pending}}
-    <li class="grid gap-3 py-4 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center" data-pending-id="{{.ID}}">
+    <li class="grid gap-3 py-4 first:pt-0 last:pb-0 @3xl:grid-cols-[minmax(14rem,1fr)_auto] @3xl:items-center" data-pending-id="{{.ID}}">
       <div class="min-w-0 space-y-1">
         <p class="wrap-anywhere"><strong data-testid="pending-key">{{.Key}}</strong></p>
         <p class="muted wrap-anywhere font-mono text-xs" data-testid="pending-key-ref">#{{.KeyRef}} · {{.KeyKind}}</p>
@@ -33,17 +34,26 @@
       </div>
       <div class="decisions items-center">
         {{if .Code}}<code class="mono text-lg tracking-widest" data-testid="pending-code">{{.Code}}</code>{{else}}<span class="muted max-w-xs text-xs" data-testid="code-unavailable">The proxy restarted: the code and the state of its notification are not available here. Approve or deny with the buttons.</span>{{end}}
-        <form method="post" action="{{.ApproveURL}}" data-once><button class="btn wrap-anywhere">Approve {{.Server}} only · {{.SessionTTL}}</button></form>
+        <form method="post" id="approve-{{.ID}}" action="/portal/pending/{{.ID}}/approve" class="approval" data-once>
+          <label class="min-w-0"{{if not $durations}} hidden{{end}}>
+            <span class="field-label">Duration<span class="sr-only"> for {{.Key}} #{{.KeyRef}}</span></span>
+            <select class="field" name="duration" required>
+              <option value="default">Default ({{.SessionTTL}})</option>
+              {{range $durations}}<option value="{{.}}">{{.}}</option>{{end}}
+            </select>
+          </label>
+          <button class="btn wrap-anywhere">Approve {{.Server}} only{{if not $durations}} · {{.SessionTTL}}{{end}}</button>
+        </form>
         <form method="post" action="{{.DenyURL}}" data-once><button class="btn-danger">Deny</button></form>
       </div>
       {{if .AllServers}}
-      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 lg:col-span-2 dark:border-slate-700" data-testid="approve-all">
-        <p class="muted min-w-0 flex-1 basis-72"><strong>Approve all servers</strong> authorizes every tool of every server of this key for {{.SessionTTL}}, not only {{.Server}}.</p>
-        <form method="post" action="/portal/pending/{{.ID}}/approve-all" data-once><button class="btn-ghost">Approve all servers · {{.SessionTTL}}</button></form>
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 @3xl:col-span-2 dark:border-slate-700" data-testid="approve-all">
+        <p class="muted min-w-0 flex-1 basis-72"><strong>Approve all servers</strong> authorizes every tool of every server of this key{{if $durations}} for the duration selected above{{else}} for {{.SessionTTL}}{{end}}.</p>
+        <button form="approve-{{.ID}}" formaction="/portal/pending/{{.ID}}/approve-all" class="btn-ghost">Approve all servers</button>
       </div>
       {{end}}
       {{if .CanAllow}}
-      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 lg:col-span-2 dark:border-slate-700" data-testid="always-allow">
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3 @3xl:col-span-2 dark:border-slate-700" data-testid="always-allow">
         <p class="muted min-w-0 flex-1 basis-72 wrap-anywhere"><strong>Always allow</strong> saves a rule for this key and <span class="font-mono text-xs">{{.Tool}}</span> only, with any arguments, until you remove it on the Whitelist page. Models that share the key share the rule. No session starts.</p>
         <form method="post" action="/portal/pending/{{.ID}}/allow" data-once><button class="btn-ghost">Always allow</button></form>
       </div>
@@ -92,7 +102,7 @@
         <div><dt class="font-medium">Key or sign-in</dt><dd>Says who the client is. It can list tools and ask for a code, but not call tools.</dd></div>
         <div><dt class="font-medium">Session</dt><dd>Starts when you approve a request or give the client the code, and covers the server of that request. Until it ends, the calls of this key to this server need no code. In the portal you can also start one for all servers.</dd></div>
         <div><dt class="font-medium">Pre-authorized network</dt><dd>You set it on a key. Calls of this key from there never need a code.</dd></div>
-        <div><dt class="font-medium">Whitelist rule</dt><dd>You set it on the <a href="/portal/whitelist">Whitelist</a> page or with Always allow. The selected clients can call the selected tools without a code, until you remove the rule.</dd></div>
+        <div><dt class="font-medium">Whitelist rule</dt><dd>You set it on the <a href="/portal/whitelist">Whitelist</a> page or with Always allow. The selected clients can call the selected tools without a code when the rule and any attached schedule apply.</dd></div>
       </dl>
     </details>
     <ul class="divide-y divide-slate-200 dark:divide-slate-700">
@@ -108,7 +118,7 @@
             <code class="muted font-mono text-xs" data-testid="key-ref">#{{.Ref}} · {{.Kind}}</code>
             {{range .Upstreams}}<span class="badge wrap-anywhere rounded-lg">{{.Name}}{{if .Missing}} (unavailable){{end}}</span>{{end}}
           </div>
-          <p class="muted mt-1.5 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}}{{if .Revoked}} · last success {{when .LastSuccess}}{{else}} · {{if .AuthorizedUntil}}all servers authorized until {{when .AuthorizedUntil}}{{else}}{{range .Sessions}}{{.Name}} authorized until {{when (ptr .Until)}}{{if .Unused}} (not used: the server changed){{end}} · {{end}}{{if .TrustedNetworks}}{{if .Sessions}}other {{end}}calls from outside its pre-authorized networks need a code{{else if .Sessions}}calls to other servers need a code{{else}}the next call needs a code{{end}}{{if .Whitelisted}}, except for tools on the <a href="/portal/whitelist">whitelist</a>{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
+          <p class="muted mt-1.5 text-xs" data-testid="key-activity">Last seen {{when .LastUsed}}{{if .Revoked}} · last success {{when .LastSuccess}}{{else}} · {{if .AuthorizedUntil}}all servers authorized until {{when .AuthorizedUntil}}{{else}}{{range .Sessions}}{{.Name}} authorized until {{when (ptr .Until)}}{{if .Unused}} (not used: the server changed){{end}} · {{end}}{{if .TrustedNetworks}}{{if .Sessions}}other {{end}}calls from outside its pre-authorized networks need a code{{else if .Sessions}}calls to other servers need a code{{else}}the next call needs a code{{end}}{{if .Whitelisted}}, except for tools on the <a href="/portal/whitelist">whitelist</a> that meet all rule conditions{{else if .ReadOnlyWindow}}, unless a <a href="/portal/whitelist">whitelist</a> rule matches and the server marks the tool read-only{{end}}{{end}}{{end}} · session {{.SessionTTL}}{{if not .CustomTTL}} (default){{end}}</p>
           {{if not .Revoked}}{{with .CodeWaitUntil}}<p class="alert-error mt-2" data-testid="key-wait">Too many wrong one-time codes. No code is accepted and no notification is sent until {{when .}}. If this is your client, you can authorize the key under Manage.</p>{{end}}{{end}}
           {{if or .AllowedNetworks .TrustedNetworks}}<p class="muted mt-1 text-xs wrap-anywhere" data-testid="key-networks">{{with .AllowedNetworks}}only from {{.}}{{end}}{{if and .AllowedNetworks .TrustedNetworks}} · {{end}}{{with .TrustedNetworks}}pre-authorized from {{.}}{{end}}</p>{{end}}
         </div>
@@ -292,9 +302,24 @@
           </div>
           <div>
             <label class="field-label" for="edit-bearer-{{.ID}}">Bearer token <span class="muted">(optional)</span></label>
-            <input class="field" id="edit-bearer-{{.ID}}" type="password" name="bearer" autocomplete="off" aria-describedby="token-note-{{.ID}}">
-            <p class="muted mt-1 text-xs" id="token-note-{{.ID}}">Enter a token if the new server needs one. The old token won’t be reused.</p>
+            {{$tokenError := $.Data.Form.Err "edit-url" .ID "bearer"}}
+            <input class="field" id="edit-bearer-{{.ID}}" type="password" name="bearer" autocomplete="new-password"{{if $tokenError}}{{template "invalid" $tokenError}}{{else}} aria-describedby="token-note-{{.ID}}"{{end}}>
+            {{template "fielderr" $tokenError}}
+            <p class="muted mt-1 text-xs" id="token-note-{{.ID}}">Enter a new token without the Bearer prefix.{{if .HasBearer}} Leave blank to use the option below or to remove the token.{{end}}</p>
           </div>
+          {{if .HasBearer}}
+          <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="preserve_credentials" value="1" autocomplete="off" class="mt-0.5 size-4 shrink-0 accent-blue-700 dark:accent-blue-400">
+            <span>Preserve credentials<span class="muted block text-xs">The proxy sends your saved bearer token to the new URL during the check, even if it fails. HTTP sends it without encryption.</span></span>
+          </label>
+          <div>
+            <label class="field-label" for="edit-current-{{.ID}}">Current portal password</label>
+            {{$passwordError := $.Data.Form.Err "edit-url" .ID "current"}}
+            <input class="field" id="edit-current-{{.ID}}" type="password" name="current" autocomplete="current-password"{{if $passwordError}}{{template "invalid" $passwordError}}{{else}} aria-describedby="password-note-{{.ID}}"{{end}}>
+            {{template "fielderr" $passwordError}}
+            <p class="muted mt-1 text-xs" id="password-note-{{.ID}}">Required only when you select Preserve credentials. Enter it again on each attempt.</p>
+          </div>
+          {{end}}
           <div class="form-actions sm:col-span-2"><button type="submit" class="btn">Save URL</button></div>
         </form>
       </details>
@@ -320,7 +345,7 @@
     </div>
     <div>
       <label class="field-label" for="up-bearer">Bearer token <span class="muted">(optional, for URL)</span></label>
-      <input class="field" id="up-bearer" type="password" name="bearer" autocomplete="off" placeholder="e.g. a long-lived access token"{{template "invalid" ($.Data.Form.Err "server" "" "bearer")}}>
+      <input class="field" id="up-bearer" type="password" name="bearer" autocomplete="new-password" placeholder="e.g. a long-lived access token"{{template "invalid" ($.Data.Form.Err "server" "" "bearer")}}>
       {{template "fielderr" ($.Data.Form.Err "server" "" "bearer")}}
     </div>
     {{if $.User.Admin}}

@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -25,9 +27,10 @@ type AuditEntry struct {
 
 // Audit outcomes.
 const (
-	AuditSuccess   = "success"
-	AuditToolError = "tool_error" // the server answered with an error
-	AuditFailed    = "failed"     // no answer from the server
+	AuditSuccess     = "success"
+	AuditToolError   = "tool_error"   // the server answered with an error
+	AuditFailed      = "failed"       // no answer from the server
+	AuditNotRecorded = "not_recorded" // filter for older entries with an empty outcome
 )
 
 // auditTime has a fixed width, so that the text sorts as time.
@@ -73,9 +76,11 @@ func ParseAuditCursor(text string) (AuditCursor, error) {
 // AuditQuery selects a part of a user's audit log. Zero values do not limit,
 // except Limit, which then is 100.
 type AuditQuery struct {
-	Since  time.Time    // no older entries
-	Before *AuditCursor // only entries after this position
-	Limit  int
+	Since                  time.Time    // no older entries
+	Before                 *AuditCursor // only entries after this position
+	Limit                  int
+	KeyID, Outcome, Search string
+	Tools                  []string // nil allows all tool names, an empty list matches none
 }
 
 // ListAuditForUser returns entries of one user, newest first.
@@ -88,12 +93,43 @@ func (s *Store) ListAuditForUser(ctx context.Context, userID string, q AuditQuer
 		where += ` AND (created_at, id) < (?, ?)`
 		args = append(args, auditTime(q.Before.At), q.Before.ID)
 	}
+	if q.KeyID != "" {
+		where += ` AND key_id = ?`
+		args = append(args, q.KeyID)
+	}
+	if q.Outcome != "" {
+		outcome := q.Outcome
+		if outcome == AuditNotRecorded {
+			outcome = ""
+		}
+		where += ` AND outcome = ?`
+		args = append(args, outcome)
+	}
+	if q.Tools != nil {
+		if len(q.Tools) == 0 {
+			return nil, nil
+		}
+		names, err := json.Marshal(q.Tools)
+		if err != nil {
+			return nil, err
+		}
+		where += ` AND tool_name IN (SELECT value FROM json_each(?))`
+		args = append(args, string(names))
+	}
+	if q.Search != "" {
+		where += ` AND (instr(lower(arguments), lower(?)) > 0 OR instr(lower(response), lower(?)) > 0)`
+		args = append(args, q.Search, q.Search)
+	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, user_id, key_id, key_label, tool_name, arguments, response, outcome, created_at
 FROM audit_log WHERE `+where+` ORDER BY created_at DESC, id DESC LIMIT ?`, append(args, q.Limit)...)
 	if err != nil {
 		return nil, err
 	}
+	return scanAuditEntries(rows)
+}
+
+func scanAuditEntries(rows *sql.Rows) ([]*AuditEntry, error) {
 	defer func() { _ = rows.Close() }()
 	var out []*AuditEntry
 	for rows.Next() {

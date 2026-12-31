@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,6 +40,8 @@ var (
 	// ErrServerChanged: the server of the challenge, its linked account or the
 	// servers of the key changed, so its approval would authorize something else.
 	ErrServerChanged = errors.New("gate: the server of the challenge changed")
+
+	ErrApprovalDuration = errors.New("gate: invalid approval duration")
 )
 
 // Gate is the OTP challenge/session state machine.
@@ -56,6 +59,8 @@ type Gate struct {
 	now           func() time.Time
 	newID         func() string
 	rand          io.Reader
+
+	approvalDurations []time.Duration
 
 	// codes holds the plaintext code of open challenges for the portal; it is
 	// never persisted, so a restart only loses the portal display.
@@ -80,6 +85,9 @@ type Options struct {
 	Now           func() time.Time
 	NewID         func() string
 	Rand          io.Reader
+
+	// ApprovalDurations lists the one-off choices allowed for pending requests.
+	ApprovalDurations []time.Duration
 }
 
 // New builds a Gate. Zero Now/NewID/Rand get production defaults.
@@ -98,6 +106,8 @@ func New(o Options) *Gate {
 		newID:         o.NewID,
 		rand:          o.Rand,
 		codes:         map[string]pendingCode{},
+
+		approvalDurations: slices.Clone(o.ApprovalDurations),
 	}
 	if g.now == nil {
 		g.now = func() time.Time { return time.Now().UTC() }

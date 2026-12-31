@@ -52,6 +52,7 @@ func (u *Upstream) connect(ctx context.Context) (sess *mcp.ClientSession, tools 
 	if err == nil && !closed {
 		u.client, u.session, u.tools, u.child = client, sess, tools, proc
 		u.toolsAt = time.Now()
+		u.checkedAt, u.checking = u.toolsAt, nil
 		u.gen++
 	}
 	u.mu.Unlock()
@@ -117,6 +118,7 @@ func (u *Upstream) slotsLocked() (dialing, done chan struct{}) {
 func (u *Upstream) dial(ctx context.Context) (*mcp.Client, *mcp.ClientSession, []mcp.Tool, *child, error) {
 	ctx, status := statusOf(ctx)
 	client := mcp.NewClient(version.Implementation(), nil)
+	client.AddSendingMiddleware(freshToolPages)
 	transport, proc, err := u.transport()
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -249,16 +251,20 @@ func (u *Upstream) Call(ctx context.Context, name string, args json.RawMessage) 
 		}
 		params.Arguments = args // raw: decoding would round numbers to float64
 	}
-	sess, lstatus, err := u.liveSession(ctx)
+	sess, err := u.sessionForCall(ctx, name)
 	if err != nil {
-		return nil, lstatus.wrap(ctx, err)
+		return nil, err
 	}
 	if u.cfg.URL == "" {
 		defer whenDone(ctx, func() { u.watchChild(sess) })()
 	}
 	cctx, status := withCallStatus(ctx)
+	status.beforeSend = u.dispatchCheck(ctx, sess, name)
 	res, err := sess.CallTool(cctx, params)
 	if err != nil {
+		if errors.Is(err, ErrScheduleClosed) || errors.Is(err, ErrReadOnlyChanged) {
+			return nil, err // declined locally, not a lost session or an auth failure
+		}
 		err = status.wrap(ctx, fmt.Errorf("upstream %s: call %s: %w", u.cfg.Name, name, status.describe(err)))
 		if ctx.Err() == nil && status.lost(err) {
 			err = fmt.Errorf("%w: %w", mcp.ErrSessionMissing, err)

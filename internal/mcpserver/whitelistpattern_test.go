@@ -39,15 +39,9 @@ func (e *ruleEnv) allowPattern(pattern string) {
 	e.t.Helper()
 	owner := annID
 	provider := e.providerOf(e.t.Context(), &store.Key{ID: probeKey, UserID: &owner}, ghServer)
-	rules, err := e.store.ListToolRules(e.t.Context(), owner)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	if err := e.store.SaveToolRule(e.t.Context(), &store.ToolRule{ID: digestID, UserID: owner, AllKeys: true,
+	e.saveDigest(&store.ToolRule{ID: digestID, UserID: owner, AllKeys: true,
 		Patterns:  []store.ToolPattern{{Provider: provider, Server: ghServer, Pattern: pattern}},
-		CreatedAt: time.Now()}, len(rules) == 0); err != nil {
-		e.t.Fatal(err)
-	}
+		CreatedAt: time.Now()})
 }
 
 func TestPatternFollowsNewToolsOfItsServerOnly(t *testing.T) {

@@ -66,6 +66,7 @@
         "baseURL": { "type": "string" },
         "listenAddr": { "type": "string" },
         "sessionTTL": { "$ref": "#/definitions/duration" },
+        "approvalDurations": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/definitions/duration" } },
         "otp": {
           "type": "object",
           "additionalProperties": false,

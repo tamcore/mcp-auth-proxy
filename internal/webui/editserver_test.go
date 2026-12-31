@@ -187,9 +187,38 @@ func TestEditServerLogsOnlyTheScrubbedAddressOnSuccess(t *testing.T) {
 	wantNoMarker(t, "service log", logs.String())
 	for _, line := range strings.Split(logs.String(), "\n") {
 		if strings.Contains(line, event) && strings.Contains(line, `"user":"alice"`) &&
-			strings.Contains(line, `"upstream":"mine"`) && strings.Contains(line, `"url":"`+base+`/…"`) {
+			strings.Contains(line, `"upstream":"mine"`) && strings.Contains(line, `"url":"`+base+`/…"`) &&
+			strings.Contains(line, `"preserved_credentials":false`) {
 			return
 		}
 	}
 	t.Error("missing log entry with user, server and scrubbed address")
+}
+
+func TestEditReportsUnauthorizedWithoutEchoingTheServer(t *testing.T) {
+	st, ts := newLinkUI(t, "https://idp/token")
+	bob := login(t, ts, testBob, linkPw)
+	old := savedBearerServer(t, st)
+	dst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, marker, http.StatusUnauthorized)
+	}))
+	t.Cleanup(dst.Close)
+	form := url.Values{"id": {old.ID}, urlField: {dst.URL}}
+	code, body := postForm(t, ts, bob, editURLPath, form)
+	wantNoMarker(t, "authentication error", body)
+	if code != http.StatusBadRequest || !strings.Contains(body, "HTTP 401") || len(invalidControls(body)) != 1 {
+		t.Errorf("missing authentication guidance for a refused edit, got status %d", code)
+	}
+}
+
+func TestReopenEditURLReturnsToServers(t *testing.T) {
+	_, ts := newLinkUI(t, "https://idp/token")
+	resp, err := noRedirectClient().Get(ts.URL + editURLPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/#servers" {
+		t.Errorf("expected a redirect to the server list, got status %d", resp.StatusCode)
+	}
 }

@@ -26,6 +26,18 @@ func (e *ruleServer) saveConditions(isNew bool, conditions string, patterns ...s
 		r.Patterns = append(r.Patterns, store.ToolPattern{Provider: t.Provider, Server: sharedServer, Pattern: p,
 			Conditions: conditions})
 	}
+	e.saveReviewed(r, isNew)
+}
+
+func (e *ruleServer) saveReviewed(r *store.ToolRule, isNew bool) {
+	e.t.Helper()
+	if !isNew {
+		rules, err := e.store.ListToolRules(e.t.Context(), r.UserID)
+		if err != nil || len(rules) != 1 {
+			e.t.Fatal(rules, err)
+		}
+		r.Revision = rules[0].Revision
+	}
 	if err := e.store.SaveToolRule(e.t.Context(), r, isNew); err != nil {
 		e.t.Fatal(err)
 	}

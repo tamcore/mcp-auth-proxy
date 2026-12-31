@@ -139,7 +139,7 @@ func TestWhitelistRuleCanBeEditedAndRemoved(t *testing.T) {
 	}
 	id := e.rules(testAlice)[0].ID
 	form := e.form(scopeAll, aliceKey) // a client of the hidden list does not count
-	form.Set("id", id)
+	form.Set("id", e.editValue(id))
 	if code, body := e.save(form); code != http.StatusSeeOther {
 		t.Fatalf("edit: %d %s", code, body)
 	}
@@ -149,7 +149,7 @@ func TestWhitelistRuleCanBeEditedAndRemoved(t *testing.T) {
 	if !strings.Contains(e.page(""), "All my clients</li>") {
 		t.Error("the list does not show the scope")
 	}
-	code, _ := postForm(t, e.ts, e.alice, whitelistPath+"/delete", url.Values{"id": {id}})
+	code, _ := postForm(t, e.ts, e.alice, whitelistPath+"/delete", url.Values{"id": {e.removeValue(id)}})
 	if code != http.StatusSeeOther {
 		t.Errorf("remove: %d", code)
 	}
@@ -224,7 +224,7 @@ func TestWhitelistKeepsWhatIsUnavailableUntilItIsCleared(t *testing.T) {
 		!strings.Contains(body, "removed or replaced") {
 		t.Errorf("the form does not keep the old tools: %s", body)
 	}
-	form.Set("id", id)
+	form.Set("id", e.editValue(id))
 	if code, body := e.save(form); code != http.StatusSeeOther {
 		t.Fatalf("keep: %d %s", code, body)
 	}
@@ -255,7 +255,7 @@ func TestWhitelistOfAnotherUserIsNotFound(t *testing.T) {
 		t.Errorf("edit form: %d", resp.StatusCode)
 	}
 	form := e.form(scopeSelected, bobKey)
-	form.Set("id", id)
+	form.Set("id", e.editValue(id))
 	for _, path := range []string{whitelistPath, whitelistPath + "/delete"} {
 		if code, _ := postForm(t, e.ts, bob, path, form); code != http.StatusNotFound {
 			t.Errorf("%s: %d", path, code)

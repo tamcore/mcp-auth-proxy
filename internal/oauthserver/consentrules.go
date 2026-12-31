@@ -22,9 +22,11 @@ type grantee struct {
 // effectiveRules is what the rules for all clients of a user cover for a new
 // key now, sorted and each entry once.
 type effectiveRules struct {
-	tools     []store.ToolTarget
-	patterns  []store.ToolPattern
-	reachable []upstream.Reachable
+	windows    []ui.ConsentWindow
+	windowRefs []string
+	tools      []store.ToolTarget
+	patterns   []store.ToolPattern
+	reachable  []upstream.Reachable
 }
 
 func (e *effectiveRules) toolNames() []string {
@@ -52,6 +54,10 @@ func (s *Server) allowedByRules(ctx context.Context, user *store.User, servers [
 	out := &effectiveRules{reachable: reachable}
 	for _, rule := range rules {
 		if !rule.AllKeys {
+			continue
+		}
+		if rule.Schedule != nil {
+			out.addWindow(rule, applies)
 			continue
 		}
 		for _, t := range rule.Tools {
@@ -129,4 +135,27 @@ func (s *Server) offeredFor(ctx context.Context, g *grantee) map[string][]toolse
 		return nil
 	}
 	return s.Offered(ctx, g.user, servers)
+}
+
+// A future window still belongs on the consent page. Bind the exact provider
+// and scope of each entry to that window in the consent reference.
+func (e *effectiveRules) addWindow(r *store.ToolRule, applies func(string, string) bool) {
+	w := ui.ConsentWindow{Summary: ui.ScheduleSummary(r.Schedule)}
+	ref := []string{"window", r.Schedule.ID, w.Summary}
+	for _, t := range r.Tools {
+		if applies(t.Provider, t.Server) {
+			w.Tools = append(w.Tools, t.FullName())
+			ref = append(ref, "tool", t.Provider, t.Server, t.Tool)
+		}
+	}
+	for _, p := range r.Patterns {
+		if applies(p.Provider, p.Server) {
+			w.Patterns = append(w.Patterns, p.FullName())
+			ref = append(ref, "pattern", p.Provider, p.Server, p.Pattern, p.Conditions)
+		}
+	}
+	if len(w.Tools)+len(w.Patterns) > 0 {
+		e.windows = append(e.windows, w)
+		e.windowRefs = append(e.windowRefs, ref...)
+	}
 }

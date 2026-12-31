@@ -36,6 +36,7 @@ type Server struct {
 	// CanEditURL is set only for an owned HTTP server. PlainURL is empty
 	// when the saved address might include a credential.
 	CanEditURL bool
+	HasBearer  bool
 	PlainURL   string
 	// Replaces is the kind of the configured server of the same name that this
 	// own one takes precedence over, empty for none.
@@ -80,8 +81,10 @@ type Key struct {
 	TrustedNetworks string
 	// NetworksRev identifies both lists, so that an outdated form is refused.
 	NetworksRev string
-	// Whitelisted says that a rule lets the key call some tools without a code.
+	// Whitelisted indicates a matching rule that does not require a read-only hint.
 	Whitelisted bool
+	// ReadOnlyWindow indicates a matching window that does require the hint.
+	ReadOnlyWindow bool
 }
 
 // KeySession is an open session of a key. Name is empty if it is for all servers.
@@ -129,6 +132,8 @@ type PortalData struct {
 	Form      FormState
 	NoChannel bool // neither an ntfy target nor a device
 	Pending   []Pending
+	// ApprovalDurations are optional one-off choices shared by all pending cards.
+	ApprovalDurations []string
 	// PendingRev changes with the open requests and what is known about their
 	// notifications.
 	PendingRev string
@@ -159,14 +164,13 @@ type Pending struct {
 	// Server is what an approval authorizes; AllServers offers the whole key.
 	Server     string
 	AllServers bool
-	// SessionTTL is how long an approval lasts.
+	// SessionTTL is the default length of an approval.
 	SessionTTL string
 	Expires    time.Time
 	Code       string
 	// Delivery says how the notification went, empty after a restart.
-	Delivery   string
-	ApproveURL string
-	DenyURL    string
+	Delivery string
+	DenyURL  string
 }
 
 // PasskeyView is one passkey on the settings page; ID is base64url.
@@ -204,12 +208,24 @@ type PushDevice struct {
 	Created time.Time
 }
 
+// AuditFilters holds the submitted fields, independent of the page cursor.
+type AuditFilters struct {
+	Key, Server, Tool, Result, Search string
+}
+
+func (f AuditFilters) Active() bool { return f != (AuditFilters{}) }
+
+type AuditKeyChoice struct{ Value, Label string }
+
 // AuditData feeds audit.tmpl.
 type AuditData struct {
-	Retention string
-	Responses string
-	Entries   []*store.AuditEntry
-	PageSize  int
+	Filters        AuditFilters
+	Keys           []AuditKeyChoice
+	Servers, Tools []string
+	Retention      string
+	Responses      string
+	Entries        []*store.AuditEntry
+	PageSize       int
 	// Paged marks a page after the first; Older is the address of the next one.
 	Paged bool
 	Older string
@@ -260,6 +276,7 @@ type ConsentData struct {
 	Patterns []ConsentPattern
 	// Conditional are those entries that also depend on the arguments.
 	Conditional []ConsentPattern
+	Scheduled   []ConsentWindow
 	// Grantee binds the form to the account and servers on the page.
 	Grantee string
 	// Changed says that they differ from those on the submitted page.

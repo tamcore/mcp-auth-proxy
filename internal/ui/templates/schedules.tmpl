@@ -1,0 +1,73 @@
+{{define "schedule-editor"}}
+<form class="card space-y-4" id="schedule-editor" method="post" action="/portal/whitelist/schedule" data-once>
+  <input type="hidden" name="id" value="{{if .ID}}{{.ID}}{{else}}new{{end}}">
+  <input type="hidden" name="version" value="{{.Value}}">
+  <h2 class="card-title">{{if .ID}}Edit schedule{{else}}Add schedule{{end}}</h2>
+  {{template "choiceerr" .Error}}
+  {{if .Links}}<p class="muted wrap-anywhere">Saving changes affects {{range $i,$r := .Links}}{{if $i}}, {{end}}<strong>{{$r.Name}}</strong>{{end}} immediately.</p>{{end}}
+  <div class="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+    <div class="min-w-0">
+      <label class="field-label" for="schedule-name">Schedule name</label>
+      <input class="field" id="schedule-name" name="name" maxlength="80" placeholder="e.g. Lunch digest" value="{{.Name}}"{{if not .Error}} autofocus{{end}} required>
+    </div>
+    <div class="min-w-0">
+      <label class="field-label" for="schedule-start">Starts</label>
+      <input class="field" id="schedule-start" type="datetime-local" name="start" value="{{.Start}}" required>
+    </div>
+  </div>
+  <div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
+    <div class="min-w-0">
+      <label class="field-label" for="schedule-repeat">Repeat</label>
+      <select class="field" id="schedule-repeat" name="repeat" required>
+        <option value="once"{{if eq .Repeat "once"}} selected{{end}}>Once</option>
+        <option value="daily"{{if eq .Repeat "daily"}} selected{{end}}>Daily</option>
+        <option value="weekly"{{if eq .Repeat "weekly"}} selected{{end}}>Weekly</option>
+        <option value="yearly"{{if eq .Repeat "yearly"}} selected{{end}}>Yearly</option>
+      </select>
+    </div>
+    <div class="min-w-0">
+      <label class="field-label" for="schedule-minutes">Duration (min)</label>
+      <input class="field" type="number" id="schedule-minutes" name="minutes" min="1" max="1440" value="{{.Minutes}}" required>
+    </div>
+    <div class="col-span-2 min-w-0 sm:col-span-1">
+      <label class="field-label" for="schedule-zone">Time zone</label>
+      <input class="field" id="schedule-zone" name="zone" list="time-zones"{{if not (or .ID .Error)}} data-browser-zone{{end}} value="{{.Zone}}" maxlength="100" placeholder="Europe/Berlin" autocapitalize="off" spellcheck="false" required>
+      <datalist id="time-zones"><option value="UTC"></option></datalist>
+    </div>
+  </div>
+  <p class="muted">Choose a time zone such as Europe/Berlin. Repeats follow the local start time and weekday or date.</p>
+  <label class="flex cursor-pointer items-start gap-2 text-sm">
+    <input type="checkbox" class="mt-0.5 size-4 shrink-0 accent-blue-700 dark:accent-blue-400" name="read_only"{{if .ReadOnly}} checked{{end}}>
+    <span><strong>Require read-only tools</strong><span class="muted mt-1 block">Only tools the server explicitly marks read-only qualify. This relies on the server’s declaration. Tools without a hint still need normal approval.</span></span>
+  </label>
+  <div class="flex flex-wrap justify-end gap-2">
+    <a class="btn-ghost no-underline" href="/portal/whitelist">Cancel</a>
+    <button class="btn">Save schedule</button>
+  </div>
+</form>
+{{end}}
+
+{{define "schedules"}}
+<section aria-labelledby="schedule-list" class="space-y-3">
+  <h2 id="schedule-list" class="card-title">Schedules</h2>
+  <p class="muted">A schedule limits when linked rules can skip approval. Edit a rule to link it or choose Any time to unlink it. Your automation still starts the job.</p>
+  <ul class="card divide-y divide-slate-200 p-0! dark:divide-slate-700">
+    {{range .}}
+    <li id="{{.ID}}" class="flex scroll-mt-4 flex-wrap items-center justify-between gap-3 p-4 sm:p-5" data-testid="schedule">
+      <div class="min-w-0 flex-1 basis-96 space-y-1.5 wrap-anywhere">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="min-w-0 font-semibold">{{.Name}}</h3>
+          {{if .Active}}<span class="badge-accent">In window</span>{{else}}<span class="badge">Outside window</span>{{end}}
+        </div>
+        <p class="text-sm">{{.Summary}}</p>
+        <p class="muted">{{if .Links}}Linked to {{range $i,$r := .Links}}{{if $i}}, {{end}}<a href="#{{$r.ID}}">{{$r.Name}}</a>{{end}}{{else}}No linked rules{{end}}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a class="btn-ghost no-underline" href="/portal/whitelist?schedule={{.ID}}#schedule-editor" aria-label="Edit schedule {{.Name}}">Edit</a>
+        {{if not .Links}}{{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/schedule/delete" "version" .Value "Remove" (printf "Remove schedule %s?" .Name) "No rules are linked to this schedule.")}}{{end}}
+      </div>
+    </li>
+    {{end}}
+  </ul>
+</section>
+{{end}}

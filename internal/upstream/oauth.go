@@ -89,6 +89,15 @@ func (rt *authRoundTripper) send(req *http.Request, token string) (*http.Respons
 	if token != "" {
 		clone.Header.Set("Authorization", "Bearer "+token)
 	}
+	cs, _ := req.Context().Value(callStatusKey{}).(*callStatus)
+	if cs != nil && cs.beforeSend != nil && req.Method == http.MethodPost {
+		if err := cs.beforeSend(); err != nil && !cancellationNotice(req) {
+			if clone.Body != nil {
+				_ = clone.Body.Close()
+			}
+			return nil, err
+		}
+	}
 	resp, err := rt.base.RoundTrip(clone)
 	if err == nil {
 		noteStatus(req, resp.StatusCode)
@@ -98,6 +107,22 @@ func (rt *authRoundTripper) send(req *http.Request, token string) (*http.Respons
 		resp.Body = http.MaxBytesReader(nil, resp.Body, maxResponseBytes)
 	}
 	return resp, err
+}
+
+// The SDK reuses the call's context for cancellation, even when the grant
+// has since expired. Older peers have no Mcp-Method header. Only inspect a
+// copy of the message on refusal and allow just this notification through.
+func cancellationNotice(req *http.Request) bool {
+	if req.GetBody == nil {
+		return false
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return false
+	}
+	defer func() { _ = body.Close() }()
+	var msg struct{ Method string }
+	return json.NewDecoder(body).Decode(&msg) == nil && msg.Method == "notifications/cancelled"
 }
 
 // isEventStream reports an SSE answer; media types compare case-insensitively.

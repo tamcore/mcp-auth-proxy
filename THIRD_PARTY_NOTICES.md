@@ -20,7 +20,7 @@ The set below is every module that reaches a released binary. It was derived wit
 | `github.com/dustin/go-humanize` | `v1.1.0` | `MIT` |
 | `github.com/fsnotify/fsnotify` | `v1.9.0` | `BSD-3-Clause` |
 | `github.com/fxamacker/cbor/v2` | `v2.9.4` | `MIT` |
-| `github.com/go-viper/mapstructure/v2` | `v2.5.0` | `MIT` |
+| `github.com/go-viper/mapstructure/v2` | `v2.6.0` | `MIT` |
 | `github.com/go-webauthn/webauthn` | `v0.18.2` | `BSD-3-Clause` |
 | `github.com/go-webauthn/x` | `v0.3.1` | `BSD-3-Clause` |
 | `github.com/golang-jwt/jwt/v5` | `v5.3.1` | `MIT` |
@@ -62,7 +62,7 @@ The set below is every module that reaches a released binary. It was derived wit
 | `modernc.org/libc` | `v1.80.1` | `BSD-3-Clause` |
 | `modernc.org/mathutil` | `v1.7.1` | `BSD-3-Clause` |
 | `modernc.org/memory` | `v1.12.1` | `BSD-3-Clause` |
-| `modernc.org/sqlite` | `v1.62.0` | `BSD-3-Clause` |
+| `modernc.org/sqlite` | `v1.64.0` | `BSD-3-Clause` |
 
 49 modules. Every licence was read from the module cache; none was inferred.
 
@@ -252,7 +252,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `github.com/go-viper/mapstructure/v2` v2.5.0
+### `github.com/go-viper/mapstructure/v2` v2.6.0
 
 SPDX identifier: `MIT`
 
@@ -3610,7 +3610,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 https://commons.wikimedia.org/wiki/File:Memory_infra_logo.png
 ```
 
-### `modernc.org/sqlite` v1.62.0
+### `modernc.org/sqlite` v1.64.0
 
 SPDX identifier: `BSD-3-Clause`
 

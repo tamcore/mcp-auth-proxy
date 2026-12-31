@@ -73,6 +73,30 @@ func TestEveryPageRendersSelfContained(t *testing.T) {
 	}
 }
 
+// Firefox can ignore autocomplete="off" and fill a saved portal password
+// into a token field when the URL is empty. Exercise all three rendered forms.
+func TestAccessTokensDoNotRequestSavedPasswords(t *testing.T) {
+	r := New(nil)
+	input := regexp.MustCompile(`<input\b[^>]*\sname="(?:bearer|token)"[^>]*>`)
+	check := func(page string, data any, want int) {
+		t.Helper()
+		_, body := render(t, r, page, Page{User: &User{Name: testUser}, Data: data})
+		fields := input.FindAllString(body, -1)
+		if len(fields) != want {
+			t.Errorf("%s: found %d token fields, want %d", page, len(fields), want)
+		}
+		for _, field := range fields {
+			if !strings.Contains(field, `autocomplete="new-password"`) {
+				t.Errorf("%s: an access token field must use autocomplete=new-password", page)
+			}
+		}
+	}
+	check("portal", PortalData{
+		Servers: []Server{{Name: "personal", ID: "us_edit", Kind: "own", CanEditURL: true, HasBearer: true}},
+	}, 2)
+	check("settings", SettingsData{}, 1)
+}
+
 func TestAdminLinkOnlyForAdmins(t *testing.T) {
 	r := New(nil)
 	_, plain := render(t, r, "portal", Page{User: &User{Name: "bob"}, Data: PortalData{}})

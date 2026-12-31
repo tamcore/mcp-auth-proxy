@@ -60,8 +60,13 @@ type ruleEnv struct {
 // of them from OAuth, and one of ben. Nobody has a session.
 func newRuleEnv(t *testing.T) *ruleEnv {
 	t.Helper()
-	p, ntf, _ := newTestProxy(t, echoUpstream(t).URL)
-	e := &ruleEnv{Proxy: p, t: t, url: githubUpstream(t), ntf: ntf, logs: &bytes.Buffer{}}
+	return newRuleEnvAt(t, githubUpstream(t))
+}
+
+func newRuleEnvAt(t *testing.T, url string) *ruleEnv {
+	t.Helper()
+	p, ntf, _ := newTestProxy(t, "")
+	e := &ruleEnv{Proxy: p, t: t, url: url, ntf: ntf, logs: &bytes.Buffer{}}
 	p.logger = slog.New(slog.NewTextHandler(e.logs, nil))
 	p.auditEnabled = false // its log line has the arguments
 	p.gate = gate.New(gate.Options{Store: p.store, Digits: 5, Expiry: 3 * time.Minute, MaxAttempts: 3,
@@ -106,9 +111,17 @@ func (e *ruleEnv) allow(keys []string, tools ...string) {
 		r.Tools = append(r.Tools, store.ToolTarget{Provider: e.providerOf(e.t.Context(), probe, ghServer),
 			Server: ghServer, Tool: tool})
 	}
-	rules, err := e.store.ListToolRules(e.t.Context(), owner)
+	e.saveDigest(r)
+}
+
+func (e *ruleEnv) saveDigest(r *store.ToolRule) {
+	e.t.Helper()
+	rules, err := e.store.ListToolRules(e.t.Context(), r.UserID)
 	if err != nil {
 		e.t.Fatal(err)
+	}
+	if len(rules) != 0 {
+		r.Revision = rules[0].Revision
 	}
 	if err := e.store.SaveToolRule(e.t.Context(), r, len(rules) == 0); err != nil {
 		e.t.Fatal(err)
@@ -215,7 +228,7 @@ func TestWhitelistChangesApplyToAnOpenConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.want(chat, "list_issues", true)
-	if err := e.store.DeleteToolRule(t.Context(), annID, digestID); err != nil {
+	if err := e.store.DeleteToolRule(t.Context(), annID, digestID, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	e.want(chat, "list_issues", false)
@@ -263,8 +276,8 @@ func TestWhitelistRuleNeverPassesToAReplacementServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.ruleAllows(t.Context(), k, store.ToolTarget{Provider: e.providerOf(t.Context(), k, ghServer),
-		Server: ghServer, Tool: ghSearch}, toolselect.Call{}) {
+	if e.matchingRule(t.Context(), k, store.ToolTarget{Provider: e.providerOf(t.Context(), k, ghServer),
+		Server: ghServer, Tool: ghSearch}, toolselect.Call{}).ID != "" {
 		t.Error("the rule covers the new address")
 	}
 	if _, err := e.forward(t.Context(), k, ghServer, ghSearch, "config:old", nil); !errors.Is(err, errProviderChanged) {
@@ -303,7 +316,7 @@ func TestBlockedCallIsBoundToItsServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := store.ToolTarget{Provider: e.providerOf(t.Context(), free, ghServer), Server: ghServer, Tool: ghSearch}
-	if target.Provider == "" || e.ruleAllows(t.Context(), free, target, toolselect.Call{}) {
+	if target.Provider == "" || e.matchingRule(t.Context(), free, target, toolselect.Call{}).ID != "" {
 		t.Errorf("a key without an owner: %+v", target)
 	}
 }

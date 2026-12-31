@@ -132,6 +132,8 @@ type PortalData struct {
 	Form      FormState
 	NoChannel bool // neither an ntfy target nor a device
 	Pending   []Pending
+	// ApprovalDurations are optional one-off choices shared by all pending cards.
+	ApprovalDurations []string
 	// PendingRev changes with the open requests and what is known about their
 	// notifications.
 	PendingRev string
@@ -162,14 +164,13 @@ type Pending struct {
 	// Server is what an approval authorizes; AllServers offers the whole key.
 	Server     string
 	AllServers bool
-	// SessionTTL is how long an approval lasts.
+	// SessionTTL is the default length of an approval.
 	SessionTTL string
 	Expires    time.Time
 	Code       string
 	// Delivery says how the notification went, empty after a restart.
-	Delivery   string
-	ApproveURL string
-	DenyURL    string
+	Delivery string
+	DenyURL  string
 }
 
 // PasskeyView is one passkey on the settings page; ID is base64url.

@@ -35,7 +35,7 @@ func (ui *WebUI) allowPending(ctx context.Context, user *store.User, id string) 
 	changed := view.ResultData{Tone: view.ToneError, Heading: "Server or key changed",
 		Message: "No rule was saved, because the server, its account or the key changed after this request. " +
 			"Tell the AI client to try again, then decide the new request."}
-	ch, key, err := ui.requestOf(ctx, user, id)
+	ch, key, err := ui.store.ChallengeForOwner(ctx, id, user.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return http.StatusNotFound, unknown, nil
 	}
@@ -69,22 +69,6 @@ func (ui *WebUI) allowPending(ctx context.Context, user *store.User, id string) 
 		Message: key.Label + " #" + key.Ref() + " can now call " + ch.ToolName + " without a code, until you remove " +
 			"the rule. No session started. The AI client does not continue by itself: tell it to try again.",
 		Link: whitelistPath + "#" + rule, LinkText: "View rule"}, nil
-}
-
-// requestOf loads a request on one of the user's keys.
-func (ui *WebUI) requestOf(ctx context.Context, user *store.User, id string) (*store.Challenge, *store.Key, error) {
-	ch, err := ui.store.ChallengeByID(ctx, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	key, err := ui.store.KeyByID(ctx, ch.KeyID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if key.UserID == nil || *key.UserID != user.ID {
-		return nil, nil, store.ErrNotFound
-	}
-	return ch, key, nil
 }
 
 // The portal has no live tool catalogue. Show read-only windows as conditional

@@ -40,6 +40,10 @@ func (g *Gate) openChallenge(ctx context.Context, id, sig string) (*store.Challe
 	if err != nil {
 		return nil, err
 	}
+	return g.pending(ch)
+}
+
+func (g *Gate) pending(ch *store.Challenge) (*store.Challenge, error) {
 	switch {
 	case ch.Status != store.ChallengePending:
 		return nil, closedError(ch.Status)

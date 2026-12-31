@@ -157,8 +157,8 @@ func TestApproveAllIsForTheOwnerOnly(t *testing.T) {
 	path := "/portal/pending/" + ch.ID + "/approve-all"
 	body := portalBody(t, e.ts, e.alice)
 	first := regexp.MustCompile(`<button class="btn wrap-anywhere">([^<]*)</button>`).FindStringSubmatch(body)
-	if len(first) != 2 || first[1] != "Approve lamp only · 8h" || !strings.Contains(body, path) ||
-		!strings.Contains(body, "Approve all servers · 8h") {
+	if len(first) != 2 || first[1] != "Approve lamp only" || !strings.Contains(body, path) ||
+		!strings.Contains(body, "Approve all servers") {
 		t.Errorf("the card offers %q", first)
 	}
 	if code, _ := postForm(t, e.ts, e.cookie(testBob), path, nil); code != http.StatusNotFound {

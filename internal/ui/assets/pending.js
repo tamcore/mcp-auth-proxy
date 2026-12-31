@@ -13,12 +13,15 @@
   const shown = () => [...region.querySelectorAll("[data-pending-id]")].map((e) => e.dataset.pendingId);
   const get = (url) => fetch(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
 
+  // Both approvals share one duration but submit to different actions.
+  const actionOf = (el) => el.hasAttribute("formaction") ? el.formAction : el.form.action;
+
   // Where each decision is.
   const places = () => {
     const at = new Map();
-    for (const f of region.querySelectorAll("form")) {
-      const { left, top } = f.getBoundingClientRect();
-      at.set(f.action, `${left} ${top}`);
+    for (const button of region.querySelectorAll("button")) {
+      const { left, top } = button.getBoundingClientRect();
+      at.set(actionOf(button), `${left} ${top}`);
     }
     return at;
   };
@@ -40,7 +43,7 @@
   // send what is there now. The keyboard keeps its focus, and a dialog its place.
   const holdMisplacedClick = (e) => {
     const button = e.target.closest("[data-pending-region] button");
-    if (button?.type !== "submit" || !e.detail || settled() || still.has(button.form.action)) return;
+    if (button?.type !== "submit" || !e.detail || settled() || still.has(actionOf(button))) return;
     e.preventDefault();
     moved.hidden = false;
   };
@@ -52,6 +55,17 @@
     clearInterval(timer);
     document.body.replaceChildren();
     location.replace(url);
+  };
+
+  // If a preset disappeared, require a new choice before either approval.
+  // Even a server with no presets keeps a hidden selector with the key default.
+  const restoreDuration = (select, value) => {
+    if (value === undefined) return;
+    select.value = value;
+    if (select.selectedIndex !== -1) return;
+    select.closest("label").hidden = false;
+    select.prepend(new Option("Choose again", ""));
+    select.selectedIndex = 0;
   };
 
   // Swap in the server's current region; the rest of the page, with a new token
@@ -70,16 +84,23 @@
       leave("/");
       return false;
     }
-    const focused = region.contains(document.activeElement) && document.activeElement.closest("form")?.action;
+    const active = document.activeElement;
+    const focused = region.contains(active) && active.form && actionOf(active);
+    const choices = new Map([...region.querySelectorAll("select[name=duration]")].map((s) => [s.form.action, s.value]));
     // A decision that still waits for its answer must not be sent again.
     const sent = [...region.querySelectorAll("form[data-sent]")].map((f) => f.action);
     change(() => {
       region.replaceChildren(...next.childNodes);
       for (const f of region.querySelectorAll("form")) if (sent.includes(f.action)) f.dataset.sent = "1";
+      for (const select of region.querySelectorAll("select[name=duration]")) {
+        restoreDuration(select, choices.get(select.form.action));
+      }
       region.hidden = next.hidden;
       region.dataset.rev = next.dataset.rev;
       window.proxyUI.localTimes();
-      if (focused) [...region.querySelectorAll("form")].find((f) => f.action === focused)?.querySelector("button").focus();
+      if (focused) {
+        [...region.querySelectorAll(active.localName)].find((el) => actionOf(el) === focused)?.focus();
+      }
     });
     return true;
   };

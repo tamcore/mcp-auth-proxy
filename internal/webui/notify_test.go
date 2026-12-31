@@ -104,7 +104,7 @@ func TestPendingRequestsInPortal(t *testing.T) {
 	code, _ := g.PendingCode(pending[0].ID)
 	page := portalBody(t, ts, cookie)
 	for _, want := range []string{`data-testid="pending"`, "pending-key", "echo__echo", code,
-		"/approve/" + pending[0].ID + "?sig=", "/deny/" + pending[0].ID + "?sig="} {
+		"/portal/pending/" + pending[0].ID + "/approve", "/deny/" + pending[0].ID + "?sig="} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("pending card missing %q", want)
 		}

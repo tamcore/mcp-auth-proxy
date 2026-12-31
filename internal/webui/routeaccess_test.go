@@ -44,6 +44,7 @@ func TestSignedOutRequestsReachNoPortalRoute(t *testing.T) {
 		"POST " + editURLPath,
 		"POST /portal/upstream/link", "POST /portal/upstream/unlink", "POST /portal/notify",
 		"GET /portal/whitelist", "POST /portal/whitelist", "POST /portal/whitelist/delete", "POST /portal/pending/c1/allow",
+		"POST /portal/pending/c1/approve",
 		"POST /portal/pending/c1/approve-all", "POST " + schedulePath, "POST " + schedulePath + "/delete",
 		"POST /portal/notify/delete", "POST /portal/push/subscribe", "POST /portal/push/delete",
 	} {

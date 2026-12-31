@@ -75,7 +75,7 @@ func TestAlwaysAllowSavesOneRuleAndEndsTheRequest(t *testing.T) {
 	ch := e.block(lampTool)
 	code, _ := e.g.PendingCode(ch.ID)
 	body := portalBody(t, e.ts, e.alice)
-	for _, text := range []string{allowPath(ch.ID), "#" + e.ref(aliceKey) + " · static", "Approve lamp only · 8h",
+	for _, text := range []string{allowPath(ch.ID), "#" + e.ref(aliceKey) + " · static", "Approve lamp only",
 		"No session starts."} {
 		if !strings.Contains(body, text) {
 			t.Errorf("the card does not have %q", text)

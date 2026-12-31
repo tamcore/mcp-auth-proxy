@@ -11,7 +11,7 @@ import (
 func saveLongRule(t *testing.T, page playwright.Page) {
 	t.Helper()
 	openRuleForm(t, page)
-	for _, name := range []string{issuesTool, pullsTool, searchTool, "issue_read", writeTool} {
+	for _, name := range []string{issuesTool, pullsTool, searchTool, issueReadTool, writeTool} {
 		must(t, checkbox(page, forgeServer+"__"+name).Check())
 	}
 	must(t, page.Locator("[data-rule-save]").Click())

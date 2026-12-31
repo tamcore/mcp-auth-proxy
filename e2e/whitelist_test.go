@@ -25,13 +25,14 @@ const (
 	issuesTool    = "list_issues"
 	pullsTool     = "list_pull_requests"
 	writeTool     = "issue_write"
+	issueReadTool = "issue_read"
 	forgeServer   = "github"
 )
 
 func forgeUpstream(t *testing.T) string {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: forgeServer, Version: "1"}, nil)
-	for _, name := range []string{searchTool, issuesTool, pullsTool, "issue_read", writeTool} {
+	for _, name := range []string{searchTool, issuesTool, pullsTool, issueReadTool, writeTool} {
 		mcp.AddTool(srv, &mcp.Tool{Name: name},
 			func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ran " + name}}}, nil, nil

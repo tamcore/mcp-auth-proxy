@@ -85,7 +85,7 @@ func TestUIWhitelistPatternSelectsAndFollows(t *testing.T) {
 	must(t, row.GetByRole("link", playwright.LocatorGetByRoleOptions{Name: "Edit"}).Click())
 	must(t, expect.Locator(pattern).ToHaveCount(1))
 	must(t, expect.Locator(future).ToBeChecked())
-	for _, tool := range []string{searchTool, issuesTool, pullsTool, "issue_read"} {
+	for _, tool := range []string{searchTool, issuesTool, pullsTool, issueReadTool} {
 		must(t, checkbox(page, forgeServer+"__"+tool).Uncheck())
 	}
 	must(t, expect.Locator(summary).ToHaveText("1 client · 2 tools and future matches · Until removed"))

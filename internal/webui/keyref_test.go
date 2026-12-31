@@ -53,7 +53,7 @@ func TestEqualLabelsAreToldApart(t *testing.T) {
 			if m := refRE.FindStringSubmatch(card); m == nil || m[1] != want[p.KeyID] {
 				t.Errorf("card of %s shows %v, its list entry %s", p.KeyID, m, want[p.KeyID])
 			}
-			for _, action := range []string{"/approve/" + p.ID, "/deny/" + p.ID} {
+			for _, action := range []string{"/portal/pending/" + p.ID + "/approve", "/deny/" + p.ID} {
 				if !strings.Contains(card, action) {
 					t.Errorf("card of %s has no %s", p.KeyID, action)
 				}
@@ -75,8 +75,8 @@ func TestKeyReferencesShowNoKeyID(t *testing.T) {
 	if strings.Contains(text, legacyID) || strings.Contains(text, freshID) {
 		t.Error("the page shows a key ID")
 	}
-	if got := strings.Count(body, "Approve echo only · 1m30s"); got != 2 {
-		t.Errorf("%d buttons name the 90 second session, want 2", got)
+	if got := strings.Count(body, "Default (1m30s)"); got != 2 {
+		t.Errorf("%d selectors name the 90 second session, want 2", got)
 	}
 }
 

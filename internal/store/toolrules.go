@@ -55,12 +55,15 @@ type ToolRule struct {
 	Tools            []ToolTarget
 	Patterns         []ToolPattern
 	CreatedAt        time.Time
+	Revision         int64     // version read by the owner before editing or deleting
+	Schedule         *Schedule // nil means no time restriction
+	PreviousSchedule *Schedule // link reviewed before replacing a rule
 }
 
 // ListToolRules returns the user's rules in the order of their creation.
 func (s *Store) ListToolRules(ctx context.Context, userID string) ([]*ToolRule, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT r.id, r.user_id, r.name, r.all_keys, r.created_at,
+SELECT r.id, r.user_id, r.name, r.all_keys, r.created_at, r.revision,
     (SELECT json_group_array(key_id) FROM tool_rule_keys WHERE rule_id = r.id),
     (SELECT json_group_array(json_object('Provider', provider, 'Server', server, 'Tool', tool)
         ORDER BY server, provider, tool) FROM tool_rule_tools WHERE rule_id = r.id),
@@ -68,8 +71,8 @@ SELECT r.id, r.user_id, r.name, r.all_keys, r.created_at,
         ORDER BY server, provider, pattern) FROM tool_rule_patterns WHERE rule_id = r.id),
     (SELECT json_group_array(json_object('Provider', provider, 'Server', server, 'Pattern', pattern,
         'Conditions', conditions) ORDER BY server, provider, conditions, pattern)
-        FROM tool_rule_conditions WHERE rule_id = r.id)
-FROM tool_rules r WHERE r.user_id = ? ORDER BY r.rowid`, userID)
+        FROM tool_rule_conditions WHERE rule_id = r.id), `+scheduleJSON+`
+FROM tool_rules r `+scheduleJoin+` WHERE r.user_id = ? ORDER BY r.rowid`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list tool rules: %w", err)
 	}
@@ -77,10 +80,10 @@ FROM tool_rules r WHERE r.user_id = ? ORDER BY r.rowid`, userID)
 	var out []*ToolRule
 	for rows.Next() {
 		var r ToolRule
-		var created, keys, tools, patterns, conditional string
+		var created, keys, tools, patterns, conditional, window string
 		var withConditions []ToolPattern
-		if err := rows.Scan(&r.ID, &r.UserID, &r.Name, &r.AllKeys, &created, &keys, &tools, &patterns,
-			&conditional); err != nil {
+		if err := rows.Scan(&r.ID, &r.UserID, &r.Name, &r.AllKeys, &created, &r.Revision, &keys, &tools,
+			&patterns, &conditional, &window); err != nil {
 			return nil, fmt.Errorf("store: scan tool rule: %w", err)
 		}
 		if r.CreatedAt, err = ParseTime(created); err != nil {
@@ -88,23 +91,27 @@ FROM tool_rules r WHERE r.user_id = ? ORDER BY r.rowid`, userID)
 		}
 		if err := errors.Join(json.Unmarshal([]byte(keys), &r.KeyIDs), json.Unmarshal([]byte(tools), &r.Tools),
 			json.Unmarshal([]byte(patterns), &r.Patterns),
-			json.Unmarshal([]byte(conditional), &withConditions)); err != nil {
+			json.Unmarshal([]byte(conditional), &withConditions), json.Unmarshal([]byte(window), &r.Schedule)); err != nil {
 			return nil, fmt.Errorf("store: decode tool rule: %w", err)
 		}
 		r.Patterns = append(r.Patterns, withConditions...)
+		r.PreviousSchedule = r.Schedule
 		out = append(out, &r)
 	}
 	return out, rows.Err()
 }
 
-// SaveToolRule creates the rule, or with isNew false replaces the owner's rule
-// of the same ID. A foreign or unknown rule or key returns ErrNotFound.
+// SaveToolRule creates a rule or replaces the reviewed revision. A stale
+// edit returns ErrChanged. A foreign or unknown rule or key returns ErrNotFound.
 func (s *Store) SaveToolRule(ctx context.Context, r *ToolRule, isNew bool) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin save tool rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := r.checkSchedules(ctx, tx); err != nil {
+		return err
+	}
 	if isNew {
 		err = insertToolRule(ctx, tx, r)
 	} else {
@@ -113,22 +120,31 @@ func (s *Store) SaveToolRule(ctx context.Context, r *ToolRule, isNew bool) error
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if isNew {
+		r.Revision = 1
+	} else {
+		r.Revision++
+	}
+	return nil
 }
 
 func insertToolRule(ctx context.Context, tx *sql.Tx, r *ToolRule) error {
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO tool_rules (id, user_id, name, all_keys, created_at) VALUES (?, ?, ?, ?, ?)`,
-		r.ID, r.UserID, r.Name, r.AllKeys, FormatTime(r.CreatedAt)); err != nil {
+		`INSERT INTO tool_rules (id, user_id, name, all_keys, created_at, schedule_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		r.ID, r.UserID, r.Name, r.AllKeys, FormatTime(r.CreatedAt), r.Schedule.link()); err != nil {
 		return fmt.Errorf("store: create tool rule: %w", err)
 	}
 	return insertRuleParts(ctx, tx, r)
 }
 
 func replaceToolRule(ctx context.Context, tx *sql.Tx, r *ToolRule) error {
-	if err := changeOne(ctx, tx, `UPDATE tool_rules SET name = ?, all_keys = ? WHERE id = ? AND user_id = ?`,
-		r.Name, r.AllKeys, r.ID, r.UserID); err != nil {
-		return err
+	if err := changeOne(ctx, tx, `UPDATE tool_rules SET name = ?, all_keys = ?, schedule_id = ?,
+ revision = revision + 1 WHERE id = ? AND user_id = ? AND schedule_id IS ? AND revision = ?`,
+		r.Name, r.AllKeys, r.Schedule.link(), r.ID, r.UserID, r.PreviousSchedule.link(), r.Revision); err != nil {
+		return ruleWriteError(ctx, tx, r.UserID, r.ID, err)
 	}
 	for _, q := range []string{
 		`DELETE FROM tool_rule_keys WHERE rule_id = ?`,
@@ -189,9 +205,34 @@ func changeOne(ctx context.Context, e execer, query string, args ...any) error {
 	return nil
 }
 
-// DeleteToolRule removes one of the user's rules.
-func (s *Store) DeleteToolRule(ctx context.Context, userID, id string) error {
-	return changeOne(ctx, s.db, `DELETE FROM tool_rules WHERE id = ? AND user_id = ?`, id, userID)
+// DeleteToolRule checks both the rule and its linked schedule at the revisions the owner confirmed.
+func (s *Store) DeleteToolRule(ctx context.Context, userID, id string, revision int64, schedule *Schedule) error {
+	var scheduleRevision int64
+	if schedule != nil {
+		scheduleRevision = schedule.Revision
+	}
+	err := changeOne(ctx, s.db, `DELETE FROM tool_rules WHERE id = ? AND user_id = ? AND revision = ?
+ AND schedule_id IS ? AND (schedule_id IS NULL OR EXISTS (
+    SELECT 1 FROM tool_schedules WHERE id = tool_rules.schedule_id AND user_id = tool_rules.user_id AND revision = ?
+ ))`, id, userID, revision, schedule.link(), scheduleRevision)
+	return ruleWriteError(ctx, s.db, userID, id, err)
+}
+
+// The write itself checks the revision. Only distinguish a stale version
+// from a missing rule for its owner.
+func ruleWriteError(ctx context.Context, q rowQuerier, userID, id string, err error) error {
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	var exists bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tool_rules WHERE user_id=? AND id=?)`,
+		userID, id).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return ErrChanged
+	}
+	return ErrNotFound
 }
 
 // AllowPendingTool is the owner's decision to always allow what a pending
@@ -216,13 +257,14 @@ func (s *Store) AllowPendingTool(ctx context.Context, challengeID string, t Tool
 	if err != nil {
 		return "", err
 	}
-	id, err := matchToolRule(ctx, tx, keyID, t, nil)
+	id, err := matchToolRule(ctx, tx, keyID, t, nil, time.Now)
 	if errors.Is(err, ErrNotFound) {
+		draft.Schedule = nil
 		draft.AllKeys, draft.KeyIDs, draft.Tools, draft.Patterns = false, []string{keyID}, []ToolTarget{t}, nil
 		if err := insertToolRule(ctx, tx, &draft); err != nil {
 			return "", err
 		}
-		id, err = matchToolRule(ctx, tx, keyID, t, nil) // not for a revoked key or one without the server
+		id, err = matchToolRule(ctx, tx, keyID, t, nil, time.Now) // not for a revoked key or one without the server
 	}
 	if err != nil {
 		return "", err

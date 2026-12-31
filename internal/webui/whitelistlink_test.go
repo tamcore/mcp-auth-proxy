@@ -56,7 +56,7 @@ func TestAnotherLinkNeedsANewRule(t *testing.T) {
 		t.Errorf("a form from before the new link: %d", code)
 	}
 	id := e.rules(testAlice)[0].ID
-	form.Set("id", id)
+	form.Set("id", e.editValue(id))
 	form.Set(toolField, e.ui.toolValue(store.ToolTarget{Provider: second, Server: lamp, Tool: lampTool}))
 	if code, _ := e.save(form); code != http.StatusSeeOther || strings.Contains(e.page(""), stale) {
 		t.Errorf("selecting the tool again: %d", code)

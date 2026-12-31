@@ -158,7 +158,8 @@ func TestUIPendingFirstAndKeyboardOrderWithManyKeys(t *testing.T) {
 			t.Errorf("%dpx: portal links precede the requests visually but follow them in the tab order", width)
 		}
 		must(t, page.GetByRole("link", playwright.PageGetByRoleOptions{Name: settingsLink}).Focus())
-		wantStops(t, page, "Approve echo only · 8h", "Deny", "Approve all servers · 8h",
+		const durations = "Default (8h) 1h4h8h24h"
+		wantStops(t, page, durations, "Approve echo only", "Deny", "Approve all servers",
 			"Always allow", createKeyButton, "Servers",
 			"When does a call need a code?")
 		must(t, key.GetByTestId("manage").Locator("> summary").Focus())

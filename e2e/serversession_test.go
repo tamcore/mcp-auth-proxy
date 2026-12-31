@@ -50,10 +50,10 @@ func TestUIApproveOneServerOrAll(t *testing.T) {
 	callTool(t, sess, echoTool, map[string]any{textArg: "hi"})
 	gotoPath(t, page, "/")
 	card := page.Locator("[data-pending-id]")
-	must(t, expect.Locator(card.GetByRole("button").First()).ToHaveText("Approve echo only · 8h"))
+	must(t, expect.Locator(card.GetByRole("button").First()).ToHaveText("Approve echo only"))
 	must(t, expect.Locator(card.GetByTestId("approve-all")).ToContainText("every tool of every server of this key"))
 	time.Sleep(time.Second) // a click on what has just appeared is held
-	must(t, button(card, "Approve echo only · 8h").Click())
+	must(t, button(card, "Approve echo only").Click())
 	must(t, expect.Locator(page.GetByTestId("session")).ToContainText("echo only"))
 	wantRuns(t, "echo approved", sess, true, false) // opens a request for private
 
@@ -62,7 +62,7 @@ func TestUIApproveOneServerOrAll(t *testing.T) {
 	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("echo authorized until"))
 	must(t, expect.Locator(key.GetByTestId("key-activity")).ToContainText("calls to other servers need a code"))
 	time.Sleep(time.Second)
-	must(t, button(card, "Approve all servers · 8h").Click())
+	must(t, button(card, "Approve all servers").Click())
 	must(t, expect.Locator(page.GetByTestId("session")).ToContainText("All servers of the key"))
 	wantRuns(t, "all approved", sess, true, true)
 

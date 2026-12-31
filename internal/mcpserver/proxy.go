@@ -132,16 +132,40 @@ func (p *Proxy) audit(ctx context.Context, key *store.Key,
 // callProxied sends the arguments of a call on as they are, if the gate lets it.
 func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 	upstreamName, toolName string, call toolselect.Call) (*mcp.CallToolResult, error) {
-	args := call.Arguments
-	fullName := upstreamName + NamespaceSep + toolName
 	who := metrics.WhoOf(ctx, p.store, key)
-	pinned, blocked := p.gateBlocked(ctx, key, who, upstreamName, toolName, call)
-	if blocked != nil {
-		return blocked, nil
+	target := store.ToolTarget{Server: upstreamName, Tool: toolName}
+	for {
+		pinned, rule, blocked := p.gateBlocked(ctx, key, who, target, call)
+		if blocked != nil {
+			return blocked, nil
+		}
+		send := ctx
+		if rule.Schedule != nil {
+			send = upstream.DuringSchedule(ctx, *rule.Schedule)
+		}
+		start := time.Now()
+		res, err := p.callUpstream(send, key, upstreamName, toolName, pinned, call.Arguments)
+		took := time.Since(start)
+		if errors.Is(err, upstream.ErrScheduleClosed) {
+			target.Provider = pinned // check again for another grant or ordinary approval
+			continue
+		}
+		if call.ReadOnly && errors.Is(err, upstream.ErrReadOnlyChanged) {
+			// Check the same provider once without the
+			// stale hint so independent grants and normal approval still work.
+			target.Provider, call.ReadOnly = pinned, false
+			continue
+		}
+		if rule.ID != "" {
+			p.logger.Info("gate skipped: tool whitelist", "key", key.ID, "tool", target.FullName(), "rule", rule.ID)
+		}
+		return p.finishCall(ctx, key, who, target, call.Arguments, res, err, took), nil
 	}
-	start := time.Now()
-	res, err := p.callUpstream(ctx, key, upstreamName, toolName, pinned, args)
-	took := time.Since(start)
+}
+
+func (p *Proxy) finishCall(ctx context.Context, key *store.Key, who metrics.Who, target store.ToolTarget,
+	args json.RawMessage, res *mcp.CallToolResult, err error, took time.Duration) *mcp.CallToolResult {
+	upstreamName, toolName, fullName := target.Server, target.Tool, target.FullName()
 	// The records are written also when the client gave up on the call, but
 	// never hold up its result for longer than recordTimeout.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.recordTimeout)
@@ -150,7 +174,7 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, 0)
 		p.audit(rctx, key, fullName, args, nil, store.AuditFailed)
 		msg := fmt.Sprintf("Tool %q failed: upstream %q is not configured.", fullName, upstreamName)
-		return errorResult(msg), nil
+		return errorResult(msg)
 	}
 	if err != nil {
 		p.logger.Error("upstream call failed", "upstream", upstreamName, "tool", toolName,
@@ -158,7 +182,7 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 		p.metrics.ToolCall(who, upstreamName, toolName, metrics.ToolUpstreamError, took)
 		p.audit(rctx, key, fullName, args, nil, store.AuditFailed)
 		msg := fmt.Sprintf("Tool %q failed on upstream %q: %s.", fullName, upstreamName, upstream.FailureReason(err))
-		return errorResult(msg), nil
+		return errorResult(msg)
 	}
 	outcome, audited := metrics.ToolSuccess, store.AuditSuccess
 	if res.IsError {
@@ -171,7 +195,7 @@ func (p *Proxy) callProxied(ctx context.Context, key *store.Key,
 			p.logger.Warn("mark key success", "key", key.ID, "error", err)
 		}
 	}
-	return res, nil
+	return res
 }
 
 // AuthInput is the auth tool's argument: one required otp string, 3..8 chars.

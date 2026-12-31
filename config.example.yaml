@@ -19,6 +19,9 @@ state_dir: ./data
 # How long a session stays valid after a successful auth (per-key override via
 # `key create --ttl`).
 session_ttl: 8h
+# One-off choices for pending approvals in the portal. Use distinct whole-second
+# durations from 1m to 168h, or [] to offer only the key default.
+approval_durations: [1h, 4h, 8h, 24h]
 
 # SSRF guard for destinations that users control (own upstreams, ntfy servers,
 # Web Push endpoints). Off by default: users are trusted. When true, those

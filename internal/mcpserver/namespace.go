@@ -18,7 +18,8 @@ func (p *Proxy) addUpstreamTools(srv *mcp.Server, key *store.Key, name string, t
 	for _, tool := range tools {
 		call := func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			return p.callProxied(ctx, key, name, tool.Name,
-				toolselect.Call{Arguments: req.Params.Arguments, Schema: tool.InputSchema})
+				toolselect.Call{Arguments: req.Params.Arguments, Schema: tool.InputSchema,
+					ReadOnly: tool.Annotations != nil && tool.Annotations.ReadOnlyHint})
 		}
 		if err := addTool(srv, namespaced(name, &tool), call); err != nil {
 			p.logger.Warn("upstream tool left out", "key", key.ID, "upstream", name, "tool", tool.Name, "error", err)
@@ -43,8 +44,8 @@ func addTool(srv *mcp.Server, tool *mcp.Tool, call mcp.ToolHandler) (err error) 
 // namespaced returns the definition that a key's client sees for an upstream
 // tool: name, title, description, both schemas and the behavior hints. The
 // name and the title carry the upstream's name, so one upstream cannot pose as
-// another. Everything here is the upstream's own claim and never decides
-// access. _meta and icons are left out: _meta has no meaning beyond the
+// another. A read-only schedule relies on the upstream's explicit hint, which
+// is checked again before dispatch. _meta has no meaning beyond the
 // upstream, and icons make the client load addresses of the upstream's choice.
 func namespaced(upstreamName string, t *mcp.Tool) *mcp.Tool {
 	out := &mcp.Tool{

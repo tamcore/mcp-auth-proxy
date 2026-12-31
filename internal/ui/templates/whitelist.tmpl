@@ -1,9 +1,13 @@
 {{define "content"}}{{with .Data}}
 <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-  <h1>Tool whitelist</h1>
-  <a href="/portal/whitelist?add=1" class="btn ml-auto no-underline sm:row-span-2">+ Add rule</a>
-  <p class="muted w-full">Matching calls skip the one-time code until you remove the rule.</p>
+  <h1 class="mr-auto">Tool whitelist</h1>
+  <div class="flex flex-wrap items-center gap-2">
+  <a href="/portal/whitelist?schedule=new#schedule-editor" class="btn-ghost no-underline">+ Add schedule</a>
+  <a href="/portal/whitelist?add=1" class="btn no-underline">+ Add rule</a>
+  </div>
+  <p class="muted w-full">Matching calls skip the one-time code. Add a schedule to limit when a rule applies.</p>
 </div>
+{{with .ScheduleEditor}}{{template "schedule-editor" .}}{{end}}
 <section class="card p-0! sm:p-0!" aria-labelledby="rules">
   <h2 id="rules" class="sr-only">Your rules</h2>
   {{if .Rules}}
@@ -13,7 +17,10 @@
   <ul class="divide-y divide-slate-200 md:border-t md:border-slate-200 dark:divide-slate-700 dark:md:border-slate-700">
     {{range .Rules}}
     <li id="{{.ID}}" class="grid scroll-mt-4 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 p-5 last:rounded-b-2xl target:bg-blue-50 md:grid-cols-[0.9fr_1.2fr_1.7fr_10.5rem] dark:target:bg-blue-400/10" data-testid="rule">
-      <h3 class="min-w-0 font-semibold wrap-anywhere" data-testid="rule-name">{{.Name}}</h3>
+      <div class="min-w-0 wrap-anywhere">
+        <h3 class="font-semibold" data-testid="rule-name">{{.Name}}</h3>
+        {{if .ScheduleID}}<a class="text-sm" href="#{{.ScheduleID}}">{{.ScheduleName}}</a>{{else}}<span class="muted text-xs">Any time</span>{{end}}
+      </div>
       <ul class="col-span-2 row-start-2 flex min-w-0 flex-wrap gap-1.5 md:col-span-1 md:row-start-auto" aria-label="AI clients" data-testid="rule-clients">
         {{if .AllKeys}}<li class="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900 ring-1 ring-amber-300 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/40">All my clients</li>
         {{else}}{{range .Keys}}<li class="{{if .Revoked}}badge{{else}}badge-accent{{end}} max-w-full flex-wrap wrap-anywhere">{{.Label}} <span class="font-mono font-normal">#{{.Ref}}</span>{{if .Revoked}} (revoked){{end}}</li>
@@ -38,17 +45,18 @@
       </ul>
       <div class="col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 md:col-start-auto md:row-start-auto">
         <a href="/portal/whitelist?edit={{.ID}}" class="btn-ghost no-underline" aria-label="Edit {{.Name}}">Edit</a>
-        {{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/delete" "id" .ID "Remove" (printf "Remove rule %s?" .Name) "It stops allowing calls at once. Another rule for the same tools, and a session that is open, still apply.")}}
+        {{template "confirm" (list (printf "remove-%s" .ID) "/portal/whitelist/delete" "id" .Value "Remove" (printf "Remove rule %s?" .Name) "It stops allowing calls at once. Another rule for the same tools, and a session that is open, still apply.")}}
       </div>
     </li>
     {{end}}
   </ul>
   {{else}}<p class="muted p-5" data-testid="no-rules">No rules yet. Add a rule to allow specific tools without a code.</p>{{end}}
 </section>
+{{$schedules := .Schedules}}
 {{with .Editor}}{{$e := .}}
 <form method="post" action="/portal/whitelist" class="card" id="rule-editor" data-rule-form data-once>
   <h2 class="card-title">{{if .ID}}Edit rule{{else}}Add rule{{end}}</h2>
-  <input type="hidden" name="id" value="{{.ID}}">
+  <input type="hidden" name="id" value="{{.Value}}">
   {{if .Editing}}{{template "edit-entry" .}}<div hidden>{{end}}
   {{if .Previewed}}<p class="muted mt-2" role="status">Changes previewed. Review the {{if .Conditions}}<a href="#conditions">tools with conditions</a>{{else}}<a href="#patterns">patterns</a>{{end}} before saving.</p>{{end}}
   <button hidden data-rule-default></button>
@@ -58,6 +66,15 @@
         <label class="field-label" for="rule-name">Rule name <span class="muted">(optional)</span></label>
         <input class="field" id="rule-name" type="text" name="name" value="{{.Name}}" maxlength="80" placeholder="e.g. GitHub digest"{{if not (or .Message .Editing .Previewed)}} autofocus{{end}}{{template "invalid" (.Err "name")}}>
         {{template "fielderr" (.Err "name")}}
+      </div>
+      <input type="hidden" name="previous_schedule" value="{{.PreviousSchedule}}">
+      <div class="min-w-0">
+        <label class="field-label" for="rule-schedule">Schedule</label>
+        <select class="field" id="rule-schedule" name="schedule">
+          <option value=""{{if not .ScheduleValue}} selected{{end}}>Any time</option>
+          {{range $schedules}}<option value="{{.Value}}" data-window="{{.Summary}}" data-name="{{.Name}}"{{if eq .Value $e.ScheduleValue}} selected{{end}}>{{.Name}} · {{.Summary}}</option>{{end}}
+        </select>
+        <p class="muted mt-2 wrap-anywhere" data-schedule-note>{{if not $schedules}}Use Add schedule to create a time window before linking a rule.{{end}}</p>
       </div>
       <fieldset class="group/clients min-w-0">
         <legend class="field-label">AI clients</legend>
@@ -104,7 +121,7 @@
         {{else}}<p class="muted p-3">You have no servers.</p>{{end}}
         <p class="muted p-3" data-rule-none hidden>No tool matches. Clear the search or show all tools.</p>
       </div>
-      <p class="muted mt-2">A tool that is selected here is allowed with any arguments. New tools of a server are never added by themselves, except where you choose it for a pattern.</p>
+      <p class="muted mt-2">A selected tool accepts any arguments when the rule and its schedule apply. New tools of a server are never added by themselves, except where you choose it for a pattern.</p>
       <div class="mt-4 scroll-mt-4" id="patterns">
         <label class="field-label" for="new-pattern">Select by pattern</label>
         <div class="flex items-center gap-2">
@@ -141,7 +158,7 @@
   </div>
   {{if or .Conditions .Sample}}{{template "conditions" .}}{{end}}
   <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
-    <p class="text-sm font-medium" role="status" data-rule-summary></p>
+    <p class="min-w-0 text-sm font-medium wrap-anywhere" role="status" data-rule-summary></p>
     <div class="ml-auto flex gap-2 max-sm:w-full">
       <a href="/portal/whitelist" class="btn-ghost no-underline max-sm:flex-1">Cancel</a>
       <button class="btn disabled:cursor-default disabled:opacity-50 max-sm:flex-1" data-rule-save>{{if $e.ID}}Save changes{{else}}Add rule{{end}}</button>
@@ -149,7 +166,8 @@
   </div>
   {{if .Editing}}</div>{{end}}
 </form>
-<script defer src="{{asset "whitelist.js"}}"></script>
 {{end}}
+{{with .Schedules}}{{template "schedules" .}}{{end}}
+{{if or .Editor .ScheduleEditor}}<script defer src="{{asset "whitelist.js"}}"></script>{{end}}
 <p class="muted">Whitelisted calls never start or extend a session. Other calls follow the usual approval rules.</p>
 {{end}}{{end}}

@@ -54,3 +54,33 @@ func parseDuration(raw any) (time.Duration, error) {
 	}
 	return 0, errNoUnit
 }
+
+const (
+	keyApprovalDurations = "approval_durations"
+	MinKeyTTL            = time.Minute
+	MaxKeyTTL            = 7 * 24 * time.Hour
+)
+
+// ValidKeyTTL bounds explicit session lengths, including one-off approvals.
+func ValidKeyTTL(d time.Duration) bool {
+	return d >= MinKeyTTL && d <= MaxKeyTTL && d%time.Second == 0
+}
+
+func readApprovalDurations(v *viper.Viper) ([]time.Duration, error) {
+	values := v.GetStringSlice(keyApprovalDurations)
+	if values == nil {
+		return nil, fmt.Errorf("config: %s must be a list of durations", keyApprovalDurations)
+	}
+	out := make([]time.Duration, 0, len(values))
+	seen := make(map[time.Duration]bool, len(values))
+	for _, value := range values {
+		d, err := parseDuration(value)
+		if err != nil || !ValidKeyTTL(d) || seen[d] {
+			return nil, fmt.Errorf("config: %s must contain distinct durations in whole seconds from 1m to 168h",
+				keyApprovalDurations)
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	return out, nil
+}

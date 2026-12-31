@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/tamcore/mcp-auth-proxy/internal/store"
 	"github.com/tamcore/mcp-auth-proxy/internal/toolselect"
@@ -126,6 +127,16 @@ func (l *whitelist) judge(rule *store.ToolRule, out *view.RuleSample) {
 }
 
 func (l *whitelist) judgeTool(rule *store.ToolRule, server *upstream.Reachable, t listedTool, out *view.RuleSample) {
+	if s := rule.Schedule; s != nil {
+		if !s.Active(time.Now()) {
+			out.Reasons = append(out.Reasons, "The schedule is outside its window.")
+			return
+		}
+		if s.ReadOnly && !t.readOnly {
+			out.Reasons = append(out.Reasons, "The server does not mark this tool read-only.")
+			return
+		}
+	}
 	target := store.ToolTarget{Provider: server.Identity, Server: server.Name, Tool: t.Name}
 	if allowsAny(rule, target) {
 		out.IsAllowed = true

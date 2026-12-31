@@ -44,7 +44,13 @@ At `{base_url}/login` a user logs in with username and password, or with a passk
 
 Config upstreams may be global or restricted via `users: [alice]`; a user's own upstreams always win over same-named global ones.
 
-To move your own server to a new address, open **MCP servers → Edit URL**, enter the full endpoint and choose **Save URL**. If the new server needs a bearer token, enter it here. The proxy never sends the saved token to the new address. If the check fails, the old address and token stay in use.
+To move your own server, open **MCP servers → Edit URL** and enter the full endpoint. Choose how to authenticate before selecting **Save URL**.
+
+- To reuse a saved bearer token, select **Preserve credentials**, leave the token field blank and enter your **current portal password**. The proxy confirms your password before it reads the token or contacts the destination. The same limit on wrong passwords applies as for a password change. The proxy sends the token to the new URL during the check, even if the check fails. Verify the destination first. Plain HTTP does not encrypt the token.
+- To replace the token, enter the new token without the `Bearer` prefix and leave **Preserve credentials** unchecked.
+- To use no token, leave the field blank and the checkbox unchecked.
+
+If the check fails, the old address and token stay in use. The form clears both password fields and resets the checkbox. To preserve the token on a retry, select the option again and confirm your password.
 
 Your keys keep the same server name and use the new endpoint on their next request. Active sessions keep their original expiry times. Whitelist rules carry over with the same keys, tool names, patterns and conditions, so only move to a server you trust. The move closes pending requests for the old endpoint. Their codes and links stop working, and the next call that needs approval can request a new code immediately. Deleting a server and adding another with the same name does not transfer permissions.
 
@@ -52,12 +58,44 @@ Links right below the open requests go to the form for a new key and to the serv
 
 Open requests are always listed at the top of the portal with their code and Approve/Deny buttons; the list updates itself when requests appear or resolve, without a page reload, also while you fill in a form or have a dialog open. The oldest request is first, so a new one does not move the others. When something on the page moved, for example because a request went away, a click on a moved button in the second after that sends nothing, and the page says so. If the proxy does not answer, the page says that the list may be out of date. After a logout in another tab, the page goes to the login. Approving in the portal is equivalent to the Approve button in the push. **Always allow** is only here, see [Tool whitelist](#tool-whitelist).
 
+### Filter the audit log
+
+On **Audit log**, select a key, server, tool or result and choose **Apply filters**. You can combine filters. The choices for keys and tools come from all your retained calls, including calls made with deleted keys. The log stores the full tool name, so **Server** uses the part before the first `__`.
+
+Pick a recorded tool or type a case-sensitive pattern. Use `*` for any number of characters. A pattern with `__` matches the full name, so `github__list_*` finds list calls on GitHub. A pattern without `__` matches only the tool part, so `list_*` finds list calls across servers.
+
+If a recorded tool name contains a literal `*`, the picker adds `=` before the full name for an exact match. For example, `=github__list_*` selects only the tool named `github__list_*`.
+
+**Arguments or response** looks for a literal substring in either field. It ignores case for ASCII letters. Only saved responses are searchable. Search text stays out of the URL. **Older calls** and **Newest calls** keep your filters. **Clear filters** returns to the latest calls.
+
 ## Tool whitelist
 
-A whitelist rule lets clients call tools without a one-time code, also without a session, until you remove it. Use it for jobs that run while nobody can approve, for example a daily summary of issues. On the **Whitelist** page you see, add, edit and remove all your rules. A rule has:
+A whitelist rule lets clients call tools without a one-time code, even without a session. A schedule can limit this permission to certain times. Use it for jobs that run while nobody can approve, for example a daily summary of issues. On the **Whitelist** page you see, add, edit and remove all your rules. A rule has:
 
-- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools, the patterns for future tools and the conditions with which the new client can call at once. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
+- **AI clients**: selected keys, or **All my clients**. The second one covers every current and future key of your account, also a client that you connect later; the OAuth consent page then names the tools, the patterns for future tools and the conditions and any schedules that apply to the new client. If this list changes while the page is open, nothing is granted, and the page shows the new list. Selecting each key covers only these keys. A client is its key: models that share a key share the permission, and equal labels do not matter.
 - **Tools**: exact tools of exact servers, with any arguments unless you add conditions. New tools of a server are never added by themselves, except with a pattern for future tools, see below.
+- **Schedule** is optional. Leave **Any time** selected for a rule that can apply at all times. Existing rules keep this setting after an upgrade.
+
+If a rule changes while its editor or removal confirmation is open, the portal refuses the old submission. Reload **Whitelist** and review the current clients, tools and schedule before trying again. Moving a selected server with **Edit URL** or permanently removing a selected key also invalidates the old form.
+
+### Schedule whitelist access
+
+Open **Whitelist → Add schedule**. Give the window a name, choose a local start date and time, and set its duration in minutes (1 to 1440). Pick **Once**, **Daily**, **Weekly** or **Yearly**. Choose an IANA time zone such as `Europe/Berlin` or `UTC`. The form suggests the browser’s time zone when available and otherwise uses UTC. The proxy rejects file paths and host-specific names such as `Local` and `localtime`. If an existing schedule uses one, its rules cannot skip approval until you correct the zone.
+
+In **Add rule** or **Edit**, choose the schedule, select the keys and tools, then save. One schedule can serve multiple rules. A rule has one schedule. For a second window, create a second rule. The rules and schedules link to each other on the whitelist page. Editing a schedule affects every linked rule on the next call. Remove or reassign those rules before deleting the schedule. Choosing **Any time** removes the time restriction. If the schedule or its linked rules change while you have a form open, reload the page and review the changes before saving or deleting. This includes moving a linked server with **Edit URL**.
+
+**Require read-only tools** is on by default for new schedules. The tool registered with the proxy must declare `readOnlyHint: true`, including for wildcard matches and tools added later. The proxy relies on this hint only if it successfully read the current connection’s tool list less than a minute ago. Otherwise it waits up to 15 seconds for a fresh list before sending the call, even on a server without sessions. If the check fails, the hint is missing or false, or the schedule has ended, the call needs normal approval unless another grant covers it. A hint is the server’s claim about the tool. A misleading hint cannot prevent a write, so choose trusted servers and specific tools or argument conditions.
+
+| Job | Example schedule | Rule |
+|---|---|---|
+| Garmin year in review | Once on 31 December at 22:00 for 30 minutes | Choose the report client and the Garmin activity and statistics tools it needs. Choose **Yearly** to repeat on that date. |
+| GitHub digest | Daily at 12:00 for 15 minutes | Choose the digest client and the tools for listing issues and pull requests. Limit repository arguments where supported. |
+
+Your job runner starts the report or digest. The proxy checks each call from the start of the window up to, but excluding, its end. At 12:15 the example digest rule stops applying. Outside a window the usual approval flow applies. An independent rule, an existing session or a pre-authorized network may still allow the call.
+
+Repeats follow the local clock in the chosen zone. Weekly windows use the start weekday. Yearly windows use the same month and day and skip years without that date. A missing local time during a clock change skips that occurrence. A repeated time starts the window only on its first occurrence. Duration always counts elapsed minutes.
+
+### Select tools
 
 **Select by pattern** ticks many tools at once. Enter the name of one of your servers, two underscores and a pattern for the tool; `*` stands for any characters, also none, and everything else is literal:
 
@@ -71,7 +109,7 @@ A whitelist rule lets clients call tools without a one-time code, also without a
 The server cannot have a wildcard. **Select matches** shows the tools and marks those that the server does not call read-only (that is the claim of the server). It saves nothing: check the selection, clear what you do not want, then save.
 
 - By default, the rule has only the tools that you see selected. A tool that the server adds later is not part of it, also if it matches.
-- **Include future matching tools** is a separate choice for each pattern. Then every tool of this server that matches can be called without a code as soon as the server offers it, also one that changes or deletes data. The list marks such a rule with "and future tools". In the form, each tool that such a pattern allows is marked "allowed by …", also if its own box is clear. To take the access away, clear the choice at the pattern; the tools with a ticked box stay. This choice is independent of **All my clients**, which is about future keys.
+- **Include future matching tools** is a separate choice for each pattern. Future matches must still meet the rule’s argument conditions, schedule and read-only requirements. Without a read-only restriction, a pattern can also cover tools that change or delete data. The list marks such a rule with "and future tools". In the form, each tool that such a pattern allows is marked "allowed by …", also if its own box is clear. To take the access away, clear the choice at the pattern; the tools with a ticked box stay. This choice is independent of **All my clients**, which is about future keys.
 - When you save, the proxy asks the server again. If the matches changed, or the server does not answer, it saves nothing and shows what changed. To give more clients to a rule, everything that the rule has must be available and seen like this too. Renaming the rule, or removing clients or tools, also works while a server is away.
 
 **Conditions** limit a pattern or a tool to calls with matching arguments. Put them in parentheses after it:
@@ -107,7 +145,7 @@ How a rule applies:
 
 An OAuth client that signs in again gets a new key, and a rule for selected clients does not cover it. Select the new key, or use a static key for unattended jobs.
 
-**Always allow** on an open request in the portal saves a rule for exactly the key and the tool on that card, and ends the request without a session: its code and links stop working. Tell the client to try again; the proxy never repeats a blocked call. If a rule already covers the call, no second one is added. The button is missing if the server or the linked account changed after the request. Codes and the links in notifications cannot make a rule.
+**Always allow** on an open request in the portal saves a rule for exactly the key and the tool on that card, and ends the request without a session: its code and links stop working. Tell the client to try again; the proxy never repeats a blocked call. If an unscheduled rule already covers that key and tool with any arguments, no second one is added. A scheduled rule alone never counts as **Always allow**. The button is missing if the server or the linked account changed after the request. Codes and the links in notifications cannot make a rule.
 
 The service log has a line `gate skipped: tool whitelist` with the rule ID, the key ID and the tool for every allowed call, and a line for every saved or removed rule. The audit log shows the calls like all others.
 
@@ -128,7 +166,9 @@ Under **Settings** (`/settings`) users change their password (all their other br
 
    > Blocked: tool "echo__echo" on key "claude-laptop" requires a one-time code. Ask the owner for the 5-digit code from their phone notification or the web portal (expires …). Then call the `auth` tool with that code (argument `otp`) and retry this exact tool call. The code covers the server "echo" only; tools of other servers need their own.
 
-3. You get an ntfy push with the 5-digit code (3-minute expiry, 3 attempts) and Approve/Deny buttons; the portal shows the same request. The code and Approve both authorize the key for **one server**, the one of the tool that asked, for the session length of the key. Until then, the client can use every tool of the key on this server, also those that write or delete. To approve all servers of the key at once, use **Approve all servers** in the portal; a code, a notification or a link never does this. A key has one open request: while you have not decided about one server, a call to another server is blocked without a request of its own, and the message tells the client to wait. An opened Approve or Deny link first shows the key, the tool, the server, the expiry and the session length, and decides nothing until you confirm. A decision that is sent again names the earlier one, "Already approved" or "Already denied", and changes nothing. A new blocked call within 30s does not push again, also if the request was denied or its attempts are used up.
+3. You get an ntfy push with the 5-digit code (3-minute expiry, 3 attempts) and Approve/Deny buttons; the portal shows the same request. The code and the notification’s Approve button both authorize the key for **one server**, the one of the tool that asked, for the session length of the key. Until then, the client can use every tool of the key on this server, also those that write or delete. To approve all servers of the key at once, use **Approve all servers** in the portal; a code, a notification or a link never does this. A key has one open request: while you have not decided about one server, a call to another server is blocked without a request of its own, and the message tells the client to wait. An opened Approve or Deny link first shows the key, the tool, the server, the expiry and the session length, and decides nothing until you confirm. A decision that is sent again names the earlier one, "Already approved" or "Already denied", and changes nothing. A new blocked call within 30s does not push again, also if the request was denied or its attempts are used up.
+
+   In the portal, choose **Duration** once per pending request, then press **Approve … only** or **Approve all servers**. Both buttons use the same selection, initially the key default. A preset can shorten or extend this session, starting when you approve. It leaves the key default and whitelist unchanged. The result shows the scope and expiry. The server checks your choice against [`approval_durations`](configuration.md). Codes and signed links always use the key default.
 
    Wrong codes also count for the key, over all its requests, until it gets a session, also one for another server. After every 3 wrong codes (`otp.attempts`), the key gets no new request and no code is accepted for a time: 1 minute, then twice as long each time, up to 24 hours. The client and the portal name the end of this time. The owner can authorize the key in the portal, or with the Approve button of an open request, at any time.
 4. The client calls `auth` with `{"otp": "12345"}`. On success:
@@ -176,7 +216,7 @@ A client sees each upstream tool under its namespaced name with this part of the
 | behavior hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) | unchanged |
 | `_meta`, icons | not passed on: icons would make the client load addresses that the upstream chooses |
 
-The hints are claims of the upstream. The proxy never uses them for access: a tool that calls itself read-only needs the one-time code like any other. The Tools dialog in the portal shows titles, hints and the input schema.
+The hints are claims of the upstream. A hint alone never grants access. A [schedule that requires read-only tools](#schedule-whitelist-access) uses `readOnlyHint: true` as an additional requirement. Other hints do not affect approval. The Tools dialog in the portal shows titles, hints and the input schema.
 
 Structured results pass through, but integers beyond ±2^53 in them lose precision, because the MCP library decodes them as floating point. The text content of the same result is not affected.
 

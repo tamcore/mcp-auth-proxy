@@ -257,15 +257,38 @@
       @apply py-1.5;
     }
     td[data-label] {
-      @apply grid grid-cols-[7rem_minmax(0,1fr)] items-start justify-items-start gap-3;
-      /* The dark variant does not reach a pseudo-element. */
-      @apply [--label-color:var(--color-slate-500)] dark:[--label-color:var(--color-slate-400)];
+      @apply labelled-cell;
     }
-    td[data-label]::before {
-      @apply text-xs font-medium;
-      color: var(--label-color);
-      content: attr(data-label);
+  }
+}
+
+@utility labelled-cell {
+  @apply grid grid-cols-[7rem_minmax(0,1fr)] items-start justify-items-start gap-3;
+  /* The dark variant does not reach a pseudo-element. */
+  @apply [--label-color:var(--color-slate-500)] dark:[--label-color:var(--color-slate-400)];
+  &::before {
+    @apply text-xs font-medium;
+    color: var(--label-color);
+    content: attr(data-label);
+  }
+}
+
+/* Long JSON values get their own line so they cannot squeeze the key and tool. */
+@layer components {
+  @media (width >= 64rem) {
+    .audit-table, .audit-table thead, .audit-table tbody { display: block; }
+    .audit-table tr {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr 2fr 8rem;
+      align-items: start;
     }
+    .audit-table tbody tr { padding-block: .75rem; row-gap: .5rem; }
+    .audit-table .audit-detail {
+      @apply labelled-cell;
+      grid-column: 1 / -1;
+      grid-template-columns: 5rem minmax(0, 1fr);
+    }
+    .audit-detail .mono { word-break: normal; }
   }
 }
 

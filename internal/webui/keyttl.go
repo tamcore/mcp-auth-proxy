@@ -7,12 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tamcore/mcp-auth-proxy/internal/config"
 	view "github.com/tamcore/mcp-auth-proxy/internal/ui"
 )
 
 const (
-	minKeyTTL = time.Minute
-	maxKeyTTL = 7 * 24 * time.Hour
+	minKeyTTL = config.MinKeyTTL
+	maxKeyTTL = config.MaxKeyTTL
 	ttlField  = "ttl"
 )
 
@@ -26,7 +27,7 @@ func parseKeyTTL(s string) (int64, error) {
 		return 0, nil
 	}
 	d, err := time.ParseDuration(s)
-	if err != nil || d < minKeyTTL || d > maxKeyTTL || d%time.Second != 0 {
+	if err != nil || !config.ValidKeyTTL(d) {
 		return 0, errKeyTTL
 	}
 	return int64(d / time.Second), nil

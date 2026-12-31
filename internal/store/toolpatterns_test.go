@@ -65,6 +65,7 @@ func TestPatternsAreEditedAndSurviveARestart(t *testing.T) {
 BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 		t.Fatal(err)
 	}
+	r.Revision = rules[0].Revision
 	wider := r
 	wider.Patterns = []ToolPattern{pattern("*")}
 	if err := st.SaveToolRule(t.Context(), &wider, false); err == nil {
@@ -77,7 +78,7 @@ BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
 	saveRule(t, st, r, false)
 	wantMatch(t, st, annKey, target("list_new"), "")
 	wantMatch(t, st, annKey, target(listIssues), patternRule)
-	if err := st.DeleteToolRule(t.Context(), annID, patternRule); err != nil {
+	if err := st.DeleteToolRule(t.Context(), annID, patternRule, r.Revision+1, nil); err != nil {
 		t.Fatal(err)
 	}
 	wantMatch(t, st, annKey, target(listIssues), "")

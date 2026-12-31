@@ -40,6 +40,8 @@ config:
   # The container port follows it; service.port is independent.
   listenAddr: "0.0.0.0:8080"
   sessionTTL: 8h
+  # Pending approval presets, in whole seconds from 1m to 168h. [] keeps only the key default.
+  approvalDurations: [1h, 4h, 8h, 24h]
   # One-time codes: length, lifetime, wrong attempts before a code is used up,
   # and the time in which a new blocked call does not send another push.
   otp:

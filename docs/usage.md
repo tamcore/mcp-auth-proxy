@@ -86,6 +86,10 @@ A whitelist rule lets clients call tools without a one-time code, even without a
 - **Tools**: exact tools of exact servers, with any arguments unless you add conditions. New tools of a server are never added by themselves, except with a pattern for future tools, see below.
 - **Schedule** is optional. Leave **Any time** selected for a rule that can apply at all times. Existing rules keep this setting after an upgrade.
 
+Open the count in **Tools** to review a long list. The totals count saved tool and pattern entries, including those under each condition group. The full list is scrollable and works without JavaScript.
+
+With JavaScript enabled, **Search rules** filters the list by rule name, client label, server or tool name, including names inside closed lists. Search matches the displayed text, ignoring case. Search for `All my clients` to find rules that apply to every key. Matching rules keep their full lists. Clearing the search shows every rule again.
+
 If a rule changes while its editor or removal confirmation is open, the portal refuses the old submission. Reload **Whitelist** and review the current clients, tools and schedule before trying again. Moving a selected server with **Edit URL** or permanently removing a selected key also invalidates the old form.
 
 ### Schedule whitelist access

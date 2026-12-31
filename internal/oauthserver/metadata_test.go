@@ -21,6 +21,9 @@ func TestMetadataEndpointsAreTheServedOnes(t *testing.T) {
 		return doc
 	}
 	server := get(serverMetaPath)
+	if _, advertised := server["registration_endpoint"]; advertised {
+		t.Error("discovery advertises dynamic client registration")
+	}
 	for field, want := range map[string]any{"authorization_endpoint": s.cfg.BaseURL + "/oauth/authorize",
 		"token_endpoint": s.cfg.BaseURL + "/oauth/token", "authorization_response_iss_parameter_supported": true} {
 		if server[field] != want {

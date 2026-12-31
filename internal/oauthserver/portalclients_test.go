@@ -58,3 +58,30 @@ func TestPortalClientDiscoveryAndConsent(t *testing.T) {
 		t.Fatalf("old code: %d", rec.Code)
 	}
 }
+
+func TestStartupRejectsConfigCollisionWithPortalClient(t *testing.T) {
+	ctx, s := t.Context(), newTestServer(t)
+	if err := s.store.PruneOAuthClients(ctx, []string{}, s.now()); err != nil {
+		t.Fatal(err)
+	}
+	c := &store.OAuthClient{ClientID: testClientID, Name: "Portal app",
+		RedirectURIs: []string{testRedirect}, CreatedAt: s.now()}
+	if err := s.store.CreatePortalClient(ctx, c, "original"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.store.OAuthClientByID(ctx, c.ClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = New(ctx, s.store, s.cfg, s.pages, nil)
+	if err == nil || !strings.Contains(err.Error(), "managed in the portal") {
+		t.Fatalf("expected a portal registration conflict, got %v", err)
+	}
+	saved, err := s.store.OAuthClientByID(ctx, c.ClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Name != c.Name || saved.PortalRevision != before.PortalRevision {
+		t.Fatal("startup changed the portal registration")
+	}
+}

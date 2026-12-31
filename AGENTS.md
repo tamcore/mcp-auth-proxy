@@ -44,6 +44,7 @@ internal/
   toolselect/            tool selectors of whitelist rules: parser, wildcard matcher, conditions on arguments
   mcpserver/             per-key MCP server, namespaced tools, auth tool
   ui/                    HTML templates, Tailwind CSS, theme JS; /static/ handler
+  webui/                 portal handlers: login, keys, whitelist, admin, settings, audit
   oauthserver/           client-facing OAuth AS + consent page
   upstream/              MCP client pool + OAuth linking/refresh
   server/                app mux (/mcp, /oauth, /approve, /deny, UI) + ops mux (/metrics, /healthz, /readyz)

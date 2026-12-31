@@ -353,6 +353,8 @@ jobs:
         shell: bash
         run: |
           # Surface scanner errors in the check summary and retain its exit status.
+          # The scanner probes Go with GO111MODULE=off, which can select the runner's older Go.
+          export PATH="$(go env GOROOT)/bin:$PATH"
           govulncheck ./... 2> "$RUNNER_TEMP/scan.err" || {
             status=$?
             sed 's/%/%25/g; s/^/::error title=govulncheck::/' "$RUNNER_TEMP/scan.err"

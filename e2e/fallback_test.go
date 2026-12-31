@@ -10,7 +10,9 @@ import (
 )
 
 // copyNames are the values of a new key, in the order of their copy buttons.
-func copyNames() []string { return []string{"Token", "Endpoint", "Header", "Claude Code", "URL"} }
+func copyNames() []string {
+	return []string{"Token", "Endpoint", "Header", "Claude Code", "Vibe", "Codex", "URL"}
+}
 
 // failOnPageError fails the test on an uncaught script error.
 func failOnPageError(t *testing.T, page playwright.Page) {
@@ -111,9 +113,16 @@ func TestUICopyAnnouncesSuccess(t *testing.T) {
 	card := page.GetByTestId("new-key")
 	status := card.GetByRole("status")
 	must(t, expect.Locator(status).ToHaveText(""))
-	for _, what := range []string{"Endpoint", "Token"} {
+	for i, what := range copyNames() {
 		must(t, clickButton(page, "Copy "+what))
 		must(t, expect.Locator(status).ToHaveText(what+" copied."))
+		want, err := card.Locator("dd code").Nth(i).InnerText()
+		must(t, err)
+		got, err := page.Evaluate("navigator.clipboard.readText()")
+		must(t, err)
+		if got != want {
+			t.Errorf("%s clipboard contents differ from the displayed value", what)
+		}
 	}
 }
 

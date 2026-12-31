@@ -1,6 +1,6 @@
 name: Set up Go
 description: >-
-  Uses exactly the version of the toolchain line in go.mod. The go command of
+  Uses the toolchain or exact go version in go.mod. The go command of
   the runner image downloads it as a module and checks it against the Go
   checksum database. actions/setup-go does not check its download.
 inputs:
@@ -23,10 +23,14 @@ runs:
     - shell: bash
       run: |
         set -euo pipefail
-        want=$(awk '$1 == "toolchain" { print $2 }' go.mod)
+        want=$(awk -f "$GITHUB_ACTION_PATH/version.awk" go.mod)
+        if [[ ! "$want" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::go.mod must pin an exact Go version"
+          exit 1
+        fi
         export GOTOOLCHAIN="$want" GOSUMDB=sum.golang.org
         got=$(go env GOVERSION)
-        if [ -z "$want" ] || [ "$got" != "$want" ]; then
+        if [ "$got" != "$want" ]; then
           echo "::error::go.mod wants the toolchain '$want', this is '$got'"
           exit 1
         fi

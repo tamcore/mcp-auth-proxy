@@ -205,7 +205,7 @@ Instead of the code you can tap **Approve** in the notification; the button URL 
 Admins can open **Admin → Manage OAuth clients** to register a public client for all accounts without restarting the proxy.
 
 1. Choose a unique, case-sensitive client ID of up to 128 ASCII letters, digits, dots, underscores or hyphens. Enter the name users should see when they consent.
-2. Enter one exact redirect URI per line, up to 16. Use HTTPS or, for a native app, HTTP on a loopback IP. Verify each address with the client vendor. The port and path must match. Omit credentials and fragments.
+2. Enter one exact redirect URI per line, up to 16. Use HTTPS or, for a native app, HTTP on a loopback IP or the exact hostname `localhost`. Verify each address with the client vendor. The port and path must match. Omit credentials and fragments.
 3. Select **Register client**. Configure the app with `{base_url}/mcp` and the same client ID. For example, for Vibe CLI you can register `vibe` with `http://127.0.0.1:47823/callback` and set `client_id` to `vibe` in its MCP configuration. Adjust the port if you changed it in Vibe. Clients that try to register themselves will still fail.
 4. Sign in and review the consent page. This uses authorization code with PKCE S256. A token grants an identity. The same tool approval rules apply.
 

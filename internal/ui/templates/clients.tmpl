@@ -24,7 +24,7 @@
       <label class="field-label" for="redirect-uris">Redirect URIs</label>
       <textarea class="field" id="redirect-uris" name="redirect_uris" rows="3" required spellcheck="false"{{template "invalid" $redirect}}>{{.Redirects}}</textarea>
       {{template "fielderr" $redirect}}
-      <p class="muted mt-2">One exact HTTPS address per line. Native apps may use HTTP on a loopback IP, for example <code class="mono">http://127.0.0.1:47823/callback</code>.</p>
+      <p class="muted mt-2">One exact HTTPS address per line. Native apps may use HTTP on a loopback IP or the exact hostname <code class="mono">localhost</code>, for example <code class="mono">http://127.0.0.1:47823/callback</code>.</p>
     </div>
     {{if .Revision}}
     <p class="muted">Saving invalidates outstanding consent forms and codes. Existing access tokens stay active.</p>

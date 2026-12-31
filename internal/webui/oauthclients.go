@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	schemeHTTPS         = "https"
 	clientsPath         = "/admin/clients"
 	clientIDField       = "client_id"
 	redirectsField      = "redirect_uris"
@@ -138,7 +139,7 @@ func parseClient(data view.ClientsData) (*store.OAuthClient, *fieldError) {
 			continue
 		}
 		if !validClientRedirect(address) {
-			return nil, &fieldError{redirectsField, "Use HTTPS or HTTP on a loopback IP. Omit credentials and fragments."}
+			return nil, &fieldError{redirectsField, "Use HTTPS or loopback HTTP without credentials or fragments."}
 		}
 		c.RedirectURIs = append(c.RedirectURIs, address)
 	}
@@ -153,7 +154,9 @@ func validClientID(id string) bool {
 		return false
 	}
 	for _, r := range id {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-", r)) {
+		letter := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+		digit := r >= '0' && r <= '9'
+		if !letter && !digit && !strings.ContainsRune("._-", r) {
 			return false
 		}
 	}
@@ -169,14 +172,22 @@ func validClientRedirect(address string) bool {
 	if err != nil || u.Hostname() == "" || u.User != nil || strings.HasSuffix(u.Host, ":") {
 		return false
 	}
-	if !validClientPort(u.Port()) {
+	// The OAuth response adds parameters with URL.Query, which silently drops invalid pairs.
+	if _, err := url.ParseQuery(u.RawQuery); err != nil || !validClientPort(u.Port()) {
 		return false
 	}
-	if u.Scheme == "https" {
+	if u.Scheme == schemeHTTPS {
+		return true
+	}
+	return u.Scheme == "http" && loopbackClientHost(u)
+}
+
+func loopbackClientHost(u *url.URL) bool {
+	if u.Host == "localhost" || u.Host == "localhost:"+u.Port() {
 		return true
 	}
 	ip, err := netip.ParseAddr(u.Hostname())
-	return err == nil && u.Scheme == "http" && ip.IsLoopback() && ip.Zone() == ""
+	return err == nil && ip.IsLoopback() && ip.Zone() == ""
 }
 
 func validClientPort(port string) bool {

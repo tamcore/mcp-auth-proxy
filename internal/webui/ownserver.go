@@ -242,7 +242,7 @@ func (ui *WebUI) checkOwnServer(r *http.Request, user *store.User, up *store.Use
 
 func (ui *WebUI) checkServerURL(r *http.Request, user *store.User, up *store.UserUpstream, preserved bool) *fieldError {
 	u, err := url.Parse(up.URL)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Hostname() == "" || (u.Scheme != schemeHTTPS && u.Scheme != "http") {
 		return &fieldError{urlField, "Enter the URL of the server, starting with https:// or http://."}
 	}
 	if err := ui.probeMCP(r.Context(), up); err != nil {

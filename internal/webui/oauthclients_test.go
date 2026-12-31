@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	vibeName     = "Vibe"
 	vibeID       = "vibe"
 	vibeRedirect = "http://127.0.0.1:47823/callback"
 )
@@ -83,7 +84,7 @@ func TestAdminOnlyClientRegistration(t *testing.T) {
 		t.Fatal("missing config client")
 	}
 	for _, suffix := range []string{"", "/edit", "/delete"} {
-		form := url.Values{clientIDField: {vibeID}, nameField: {"Vibe"}, redirectsField: {vibeRedirect}}
+		form := url.Values{clientIDField: {vibeID}, nameField: {vibeName}, redirectsField: {vibeRedirect}}
 		if code, _ := postForm(t, ts, admin, clientsPath+suffix, form); code != http.StatusConflict {
 			t.Fatalf("config client POST %s: %d", suffix, code)
 		}
@@ -95,12 +96,13 @@ func TestClientValidation(t *testing.T) {
 	for field, values := range map[string][]string{
 		clientIDField: {"", "a b", strings.Repeat("a", 129)},
 		nameField:     {"", "\u202eCLI", strings.Repeat("a", 101)},
-		redirectsField: {"", "http://example.org/", "http://127.0.0.1.evil/", "javascript:alert(1)",
+		redirectsField: {"", "http://example.org/", "http://127.0.0.1.evil/", "http://localhost.evil/",
+			"http://localhost./", "http://[localhost]/", "http://evil.localhost/", "javascript:alert(1)",
 			"https://example.org/#", "https://user@example.org", "https://", "https://*.example.org/",
 			"https://example.org:90000", vibeRedirect + "\nhttp://[::]/"},
 	} {
 		for _, v := range values {
-			form := url.Values{clientIDField: {vibeID}, nameField: {"Vibe"}, redirectsField: {vibeRedirect}}
+			form := url.Values{clientIDField: {vibeID}, nameField: {vibeName}, redirectsField: {vibeRedirect}}
 			form.Set(field, v)
 			code, page := postForm(t, ts, cookie, clientsPath, form)
 			if code != http.StatusBadRequest || !strings.Contains(page, `aria-invalid="true"`) {
@@ -111,9 +113,34 @@ func TestClientValidation(t *testing.T) {
 	if clients, err := st.ListOAuthClients(t.Context()); err != nil || len(clients) != 0 {
 		t.Fatal("stored invalid input")
 	}
-	for _, address := range []string{"http://[::1]:47823/cb", vibeRedirect, "https://example.org/cb?tenant=x"} {
+	for _, address := range []string{"http://[::1]:47823/cb", vibeRedirect, "https://example.org/cb?tenant=x",
+		"http://localhost:47823/cb", "http://localhost/cb"} {
 		if !validClientRedirect(address) {
 			t.Errorf("rejected %q", address)
 		}
+	}
+}
+
+func TestClientRejectsMalformedRedirectQueries(t *testing.T) {
+	st, ts, admin := newAdminUI(t)
+	form := url.Values{clientIDField: {vibeID}, nameField: {vibeName}, redirectsField: {vibeRedirect}}
+	for _, path := range []string{clientsPath, clientsPath + "/edit"} {
+		if path != clientsPath {
+			if code, _ := postForm(t, ts, admin, clientsPath, form); code != http.StatusSeeOther {
+				t.Fatalf("create client: %d", code)
+			}
+			client, err := st.OAuthClientByID(t.Context(), vibeID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			form.Set(clientRevisionField, client.PortalRevision)
+		}
+		for _, query := range []string{"tenant=%zz", "tenant=alpha;group=blue"} {
+			form.Set(redirectsField, vibeRedirect+"?"+query)
+			if code, _ := postForm(t, ts, admin, path, form); code != http.StatusBadRequest {
+				t.Errorf("POST %s with query %q: got %d", path, query, code)
+			}
+		}
+		form.Set(redirectsField, vibeRedirect)
 	}
 }

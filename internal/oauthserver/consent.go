@@ -1,6 +1,7 @@
 package oauthserver
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/url"
@@ -28,11 +29,6 @@ func AuthorizeURI(r *http.Request) string {
 // list tools and ask for authorization), never the authorization to call tools.
 func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *authorizeParams, status int,
 	g *grantee, changed bool) {
-	client, err := s.store.OAuthClientByID(r.Context(), p.clientID)
-	name := p.clientID
-	if err == nil && client.Name != "" {
-		name = client.Name
-	}
 	account := ""
 	if g.user != nil {
 		account = g.user.Username
@@ -46,8 +42,8 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 		}
 	}
 	s.pages.Render(w, status, "consent", ui.Page{Title: "Authorize identity", Data: ui.ConsentData{
-		Client:        name,
-		ClientID:      p.clientID,
+		Client:        cmp.Or(p.client.Name, p.client.ClientID),
+		ClientID:      p.client.ClientID,
 		RedirectURI:   p.redirectURI,
 		CodeChallenge: p.codeChallenge,
 		State:         p.state,
@@ -58,7 +54,7 @@ func (s *Server) renderConsent(w http.ResponseWriter, r *http.Request, p *author
 		Patterns:      patterns,
 		Conditional:   conditional,
 		SessionTTL:    ui.FormatDuration(s.cfg.SessionTTL),
-		Grantee:       g.ref(),
+		Grantee:       g.ref(p.client),
 		Changed:       changed,
 		Label:         r.PostForm.Get("label"),
 	}})
@@ -82,11 +78,11 @@ func (s *Server) granteeOf(r *http.Request) (*grantee, error) {
 	return &grantee{user: u, servers: servers, effective: *allowed}, nil
 }
 
-// ref identifies the account, the servers, the tools and the patterns, with
+// ref identifies the client, the account, the servers, the tools and the patterns, with
 // their conditions, that a consent page showed, so that its form cannot grant anything else. A pattern
 // covers tools that come later, so its current matches are not part of it.
-func (g *grantee) ref() string {
-	parts := slices.Clone(g.servers)
+func (g *grantee) ref(c *store.OAuthClient) string {
+	parts := append(slices.Clone(g.servers), "client", c.ClientID, c.Name, c.PortalRevision)
 	if g.user != nil {
 		parts = append(parts, "", g.user.ID)
 	}

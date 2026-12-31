@@ -1,6 +1,7 @@
 package oauthserver
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 )
@@ -15,10 +16,7 @@ const (
 // server (RFC 9728 and RFC 8414). Without registered clients nobody can use the
 // flow, so there is nothing to find.
 func (s *Server) RegisterDiscovery(mux *http.ServeMux) {
-	if !s.discoverable() {
-		return
-	}
-	resource := publicJSON(map[string]any{
+	resource := s.publicJSON(map[string]any{
 		"resource":                 s.cfg.BaseURL + resourcePath,
 		"resource_name":            "mcp-auth-proxy",
 		"authorization_servers":    []string{s.cfg.BaseURL},
@@ -26,7 +24,7 @@ func (s *Server) RegisterDiscovery(mux *http.ServeMux) {
 	})
 	mux.Handle("GET "+resourceMetaPath, resource)
 	mux.Handle("GET "+resourceMetaPath+resourcePath, resource)
-	mux.Handle("GET "+serverMetaPath, publicJSON(map[string]any{
+	mux.Handle("GET "+serverMetaPath, s.publicJSON(map[string]any{
 		"issuer":                                s.cfg.BaseURL,
 		"authorization_endpoint":                s.cfg.BaseURL + "/oauth/authorize",
 		"token_endpoint":                        s.cfg.BaseURL + "/oauth/token",
@@ -41,19 +39,31 @@ func (s *Server) RegisterDiscovery(mux *http.ServeMux) {
 }
 
 // ResourceMetadataURL is for the WWW-Authenticate header of /mcp, or empty.
-func (s *Server) ResourceMetadataURL() string {
-	if !s.discoverable() {
+func (s *Server) ResourceMetadataURL(ctx context.Context) string {
+	if !s.discoverable(ctx) {
 		return ""
 	}
 	return s.cfg.BaseURL + resourceMetaPath + resourcePath
 }
 
-func (s *Server) discoverable() bool { return len(s.cfg.OAuth.Clients) > 0 }
+func (s *Server) discoverable(ctx context.Context) bool {
+	ok, err := s.store.HasOAuthClients(ctx)
+	if err != nil {
+		s.logger.Error("check OAuth registrations", "error", err)
+		return false
+	}
+	return ok
+}
 
 // publicJSON answers with doc, also to scripts of other sites: MCP clients can
 // run in a browser, and the document has nothing private.
-func publicJSON(doc map[string]any) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) publicJSON(doc map[string]any) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !s.discoverable(r.Context()) {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(doc)

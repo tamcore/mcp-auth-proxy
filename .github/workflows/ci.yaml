@@ -349,6 +349,9 @@ jobs:
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@${{ env.GOVULNCHECK_VERSION }}
 
+      - name: Download modules for the source scan
+        run: go mod download
+
       - name: govulncheck
         run: govulncheck ./...
 
